@@ -709,6 +709,16 @@ object Styles {
     const val studyAdventureReview = "study-adventure-review"
     const val studyAdventureReviewSentence = "study-adventure-review-sentence"
     const val studyAdventureReviewWord = "study-adventure-review-word"
+    const val studyAdventureFlashGrid = "study-adventure-flash-grid"
+    const val studyAdventureFlashItem = "study-adventure-flash-item"
+    const val studyAdventureFlashcard = "study-adventure-flashcard"
+    const val studyAdventureFlashInner = "study-adventure-flash-inner"
+    const val studyAdventureFlashFlipped = "study-adventure-flash-flipped"
+    const val studyAdventureFlashFace = "study-adventure-flash-face"
+    const val studyAdventureFlashWord = "study-adventure-flash-word"
+    const val studyAdventureFlashMeaning = "study-adventure-flash-meaning"
+    const val studyAdventureFlashImage = "study-adventure-flash-image"
+    const val studyAdventureFlashMeaningText = "study-adventure-flash-meaning-text"
     const val studyAdventurePrimary = "study-adventure-primary"
     const val studyAdventurePlay = "study-adventure-play"
     const val studyAdventureBackdrop = "study-adventure-backdrop"
@@ -5937,7 +5947,14 @@ object Styles {
             line-height: 1.4;
             animation: adventure-slide-in 350ms ease 2s backwards;
         }
-        .study-adventure-review { gap: 24px; }
+        .study-adventure-review {
+            flex: 1 1 0;
+            justify-content: flex-start;
+            gap: 16px;
+            min-height: 0;
+            max-height: min(72vh, 720px);
+            overflow: hidden;
+        }
         .study-adventure-review-sentence {
             max-width: 900px;
             margin: 0;
@@ -5958,6 +5975,95 @@ object Styles {
             text-underline-offset: 5px;
         }
         .study-adventure-review-word:hover { color: #c4b5fd; }
+        .study-adventure-flash-grid {
+            display: grid;
+            flex: 1 1 0;
+            grid-template-columns: repeat(auto-fill, minmax(min(150px, 40vw), 1fr));
+            align-content: start;
+            gap: 14px;
+            width: 100%;
+            max-width: 1100px;
+            min-height: 0;
+            margin: 0;
+            padding: 8px;
+            overflow-x: hidden;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+        }
+        .study-adventure-flash-item {
+            min-width: 0;
+            perspective: 1000px;
+        }
+        .study-adventure-flash-item:nth-child(4n + 2) { transform: translateY(12px) rotate(1deg); }
+        .study-adventure-flash-item:nth-child(4n + 3) { transform: translateY(-4px) rotate(-.6deg); }
+        .study-adventure-flash-item:nth-child(4n) { transform: translateY(8px) rotate(.6deg); }
+        .study-adventure-flashcard {
+            display: block;
+            position: relative;
+            width: 100%;
+            height: clamp(120px, 16vw, 172px);
+            padding: 0;
+            border: 0;
+            border-radius: 18px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            text-align: center;
+            cursor: pointer;
+            transition: filter 150ms ease;
+        }
+        .study-adventure-flashcard:hover { filter: brightness(1.12); }
+        .study-adventure-flashcard:focus-visible {
+            outline: 2px solid rgba(255,255,255,.9);
+            outline-offset: 4px;
+        }
+        .study-adventure-flash-inner {
+            position: absolute;
+            inset: 0;
+            transform-style: preserve-3d;
+            transition: transform 500ms cubic-bezier(.2,.7,.25,1);
+        }
+        .study-adventure-flash-flipped { transform: rotateY(180deg); }
+        .study-adventure-flash-face {
+            display: grid;
+            position: absolute;
+            inset: 0;
+            place-items: center;
+            overflow: hidden;
+            padding: 16px;
+            border: 1px solid rgba(255,255,255,.2);
+            border-radius: 18px;
+            background: linear-gradient(145deg, #343357, #202039);
+            box-shadow: 0 8px 20px rgba(0,0,0,.24);
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+        }
+        .study-adventure-flash-word {
+            font-size: clamp(19px, 2.4vw, 28px);
+            font-weight: 850;
+            line-height: 1.2;
+            overflow-wrap: anywhere;
+        }
+        .study-adventure-flash-meaning { transform: rotateY(180deg); background: #17172a; }
+        .study-adventure-flash-image {
+            position: absolute;
+            z-index: 0;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            opacity: .5;
+            pointer-events: none;
+        }
+        .study-adventure-flash-meaning-text {
+            z-index: 1;
+            font-size: clamp(16px, 2vw, 22px);
+            font-weight: 800;
+            line-height: 1.25;
+            overflow-wrap: anywhere;
+            text-shadow: 0 2px 8px rgba(0,0,0,.9), 0 0 18px rgba(0,0,0,.7);
+        }
         .study-adventure-stage {
             margin: 0;
             color: #c4b5fd;
@@ -6168,7 +6274,10 @@ object Styles {
             .study-adventure-shell { min-height: 340px; padding: 12px; }
             .study-adventure-level { min-height: 105px; padding: 11px; }
             .study-adventure-play { min-height: 330px; padding: 16px; }
+            .study-adventure-flash-grid { grid-template-columns: repeat(auto-fill, minmax(min(132px, 40vw), 1fr)); gap: 10px; }
+            .study-adventure-flashcard { height: 124px; }
         }
+        .study-adventure-shell.study-adventure-fullscreen .study-adventure-review { max-height: none; }
         .study-adventure-shell.study-adventure-fullscreen .study-adventure-words {
             display: flex;
             flex-wrap: wrap;

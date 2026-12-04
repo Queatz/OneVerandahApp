@@ -34,7 +34,7 @@ class StudyAdventureLogicTest {
                     imageUrl = "https://example.test/park.jpg",
                     translation = "Children are playing in the garden.",
                     tokens = listOf(
-                        StudyToken("In", literalMeaning = "in", contextualMeaning = "inside"),
+                        StudyToken("In", literalMeaning = "in", contextualMeaning = "inside", imageUrl = "https://example.test/in-word.jpg"),
                         StudyToken("the", status = StudyTokenStatus.PLAIN),
                         StudyToken("park", literalMeaning = "garden", contextualMeaning = "garden", exampleSentences = listOf(example, example)),
                         StudyToken("later", status = StudyTokenStatus.PENDING, contextualMeaning = "after"),
@@ -54,6 +54,7 @@ class StudyAdventureLogicTest {
         assertEquals("https://example.test/park.jpg", levels.single().imageUrl)
         assertEquals(listOf("In", "park"), levels.single().sentence.words.map { it.targetText })
         assertEquals(listOf("in; inside", "garden"), levels.single().sentence.words.map { it.sourceText })
+        assertEquals("https://example.test/in-word.jpg", levels.single().sentence.words.first().imageUrl)
         assertEquals("Children are playing in the garden.", levels.single().sentence.translation)
         assertEquals(listOf("In the park, children play.", "Children are playing."), levels.single().sentences.map { it.text })
         assertEquals(listOf("kids", "are", "playing a game"), levels.single().sentences.last().words.map { it.sourceText })
@@ -61,24 +62,35 @@ class StudyAdventureLogicTest {
     }
 
     @Test
-    fun `level review shuffles every word and flips between target and meaning`() {
+    fun `level review makes paired shuffled cards and flips between target and meaning`() {
         val words = listOf(
             AdventureWord("one", "meaning one"),
-            AdventureWord("ONE", "meaning one"),
+            AdventureWord("ONE", "meaning one", imageUrl = "https://example.test/one-word.jpg"),
             AdventureWord("two", "meaning two"),
             AdventureWord("three", "meaning three"),
             AdventureWord("four", "meaning four"),
             AdventureWord("five", "meaning five"),
         )
 
-        val shuffled = shuffledAdventureReviewWords(words, Random(1))
-        val uniqueWords = words.distinctBy { it.targetText.trim().lowercase() to it.sourceText.trim().lowercase() }
+        val deck = adventureReviewDeck(words, Random(1))
+        val keys = words.map { it.targetText.trim().lowercase() to it.sourceText.trim().lowercase() }.distinct()
 
-        assertEquals(uniqueWords.size, shuffled.size)
-        assertEquals(uniqueWords.toSet(), shuffled.toSet())
-        assertTrue(shuffled != uniqueWords)
+        assertEquals(keys.size * 2, deck.size)
+        assertEquals(keys.toSet(), deck.map { it.word.targetText.trim().lowercase() to it.word.sourceText.trim().lowercase() }.toSet())
+        keys.forEach { (target, source) ->
+            val pairedCards = deck.filter {
+                it.word.targetText.trim().lowercase() == target && it.word.sourceText.trim().lowercase() == source
+            }
+            assertEquals(2, pairedCards.size)
+            assertEquals(setOf(false, true), pairedCards.map { it.startsOnMeaning }.toSet())
+        }
+        assertEquals("https://example.test/one-word.jpg", deck.first { it.word.targetText.equals("one", ignoreCase = true) }.word.imageUrl)
         assertEquals("one", adventureReviewCardText(words.first(), flipped = false))
         assertEquals("meaning one", adventureReviewCardText(words.first(), flipped = true))
+        assertEquals(false, adventureReviewCardShowingMeaning(AdventureReviewCard(words.first(), false), toggled = false))
+        assertEquals(true, adventureReviewCardShowingMeaning(AdventureReviewCard(words.first(), false), toggled = true))
+        assertEquals(true, adventureReviewCardShowingMeaning(AdventureReviewCard(words.first(), true), toggled = false))
+        assertEquals(false, adventureReviewCardShowingMeaning(AdventureReviewCard(words.first(), true), toggled = true))
         assertEquals(true, toggleAdventureReviewCard(false))
         assertEquals(false, toggleAdventureReviewCard(true))
     }

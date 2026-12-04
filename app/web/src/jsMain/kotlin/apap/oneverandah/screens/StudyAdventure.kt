@@ -34,6 +34,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.web.attributes.ref
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Img
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
@@ -54,6 +55,12 @@ internal data class AdventureClickResult(
 internal data class AdventureWord(
     val targetText: String,
     val sourceText: String,
+    val imageUrl: String? = null,
+)
+
+internal data class AdventureReviewCard(
+    val word: AdventureWord,
+    val startsOnMeaning: Boolean,
 )
 
 internal data class AdventureSentence(
@@ -72,12 +79,28 @@ internal data class AdventureLevel(
         get() = sentence.imageUrl
 }
 
-internal fun shuffledAdventureReviewWords(
+internal fun adventureReviewDeck(
     words: List<AdventureWord>,
     random: Random = Random.Default,
-): List<AdventureWord> = words
-    .distinctBy { it.targetText.trim().lowercase() to it.sourceText.trim().lowercase() }
-    .shuffled(random)
+): List<AdventureReviewCard> {
+    val uniqueWords = linkedMapOf<Pair<String, String>, AdventureWord>()
+    words.forEach { word ->
+        val key = word.targetText.trim().lowercase() to word.sourceText.trim().lowercase()
+        val existing = uniqueWords[key]
+        if (existing == null || (existing.imageUrl.isNullOrBlank() && !word.imageUrl.isNullOrBlank())) {
+            uniqueWords[key] = word
+        }
+    }
+    return uniqueWords.values.flatMap { word ->
+        listOf(
+            AdventureReviewCard(word = word, startsOnMeaning = false),
+            AdventureReviewCard(word = word, startsOnMeaning = true),
+        )
+    }.shuffled(random)
+}
+
+internal fun adventureReviewCardShowingMeaning(card: AdventureReviewCard, toggled: Boolean): Boolean =
+    card.startsOnMeaning xor toggled
 
 internal fun adventureReviewCardText(word: AdventureWord, flipped: Boolean): String =
     if (flipped) word.sourceText else word.targetText
@@ -115,7 +138,7 @@ private fun adventureWordFromToken(token: StudyToken): AdventureWord? {
         .distinct()
         .joinToString("; ")
         .takeIf(String::isNotEmpty) ?: return null
-    return AdventureWord(targetText = target, sourceText = source)
+    return AdventureWord(targetText = target, sourceText = source, imageUrl = token.imageUrl)
 }
 
 private fun adventureExampleSentence(
@@ -250,7 +273,7 @@ internal fun StudyAdventureTab(
     var loadingAudioCount by remember(session.text) { mutableStateOf(0) }
     var totalAudioCount by remember(session.text) { mutableStateOf(0) }
     var audioReady by remember(session.text) { mutableStateOf(false) }
-    var reviewWords by remember(session.text) { mutableStateOf(emptyList<AdventureWord>()) }
+    var reviewCards by remember(session.text) { mutableStateOf(emptyList<AdventureReviewCard>()) }
     val flippedReviewCards = remember(session.text) { mutableStateMapOf<Int, Boolean>() }
     var adventureElement by remember { mutableStateOf<HTMLElement?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
@@ -291,7 +314,7 @@ internal fun StudyAdventureTab(
         val unlocked = adventureUnlockedLevels(progress, levels.size)
         if (levelIndex !in unlocked) return
         activeLevelIndex = levelIndex
-        reviewWords = shuffledAdventureReviewWords(levels[levelIndex].sentences.flatMap { it.words })
+        reviewCards = adventureReviewDeck(levels[levelIndex].sentences.flatMap { it.words })
         flippedReviewCards.clear()
         screen = AdventureScreen.INTRO
         val shouldResume = progress?.levelIndex == levelIndex && levelIndex == progress.completedLevels
@@ -358,7 +381,7 @@ internal fun StudyAdventureTab(
         } else {
             AdventureSfx.levelClear()
             val completed = maxOf(progress?.completedLevels ?: 0, levelIndex + 1).coerceAtMost(levels.size)
-            reviewWords = shuffledAdventureReviewWords(currentLevel.sentences.flatMap { it.words })
+            reviewCards = adventureReviewDeck(currentLevel.sentences.flatMap { it.words })
             flippedReviewCards.clear()
             savePointer(levelIndex + 1, 0, 1, completed)
             screen = if (levelIndex == levels.lastIndex) AdventureScreen.COMPLETE else AdventureScreen.LEVEL_COMPLETE
@@ -731,25 +754,27 @@ internal fun StudyAdventureTab(
                 val nextExists = (activeLevelIndex ?: 0) < levels.lastIndex
                 AdventureLevelReview(
                     title = copy.levelComplete((activeLevelIndex ?: 0) + 1),
-                    words = reviewWords,
+                    cards = reviewCards,
                     flippedCards = flippedReviewCards,
                     flipHint = copy.flipHint,
                     action = if (nextExists) copy.nextLevel else copy.adventureComplete,
                     onFlip = { index ->
                         flippedReviewCards[index] = toggleAdventureReviewCard(flippedReviewCards[index] == true)
                     },
+                    onSpeak = { speakTargetWord(it) },
                     onAction = ::goToNextLevel,
                 )
             }
             AdventureScreen.COMPLETE -> AdventureLevelReview(
                 title = copy.adventureComplete,
-                words = reviewWords,
+                cards = reviewCards,
                 flippedCards = flippedReviewCards,
                 flipHint = copy.flipHint,
                 action = copy.returnToOverworld,
                 onFlip = { index ->
                     flippedReviewCards[index] = toggleAdventureReviewCard(flippedReviewCards[index] == true)
                 },
+                onSpeak = { speakTargetWord(it) },
                 onAction = ::exitToOverworld,
             )
         }
@@ -759,25 +784,51 @@ internal fun StudyAdventureTab(
 @Composable
 private fun AdventureLevelReview(
     title: String,
-    words: List<AdventureWord>,
+    cards: List<AdventureReviewCard>,
     flippedCards: Map<Int, Boolean>,
     flipHint: String,
     action: String,
     onFlip: (Int) -> Unit,
+    onSpeak: (AdventureWord) -> Unit,
     onAction: () -> Unit,
 ) {
     Div(attrs = { classes(Styles.studyAdventureCard, Styles.studyAdventureMessage, Styles.studyAdventureReview) }) {
         P(attrs = { classes(Styles.studyAdventureMessageTitle) }) { Text(title) }
         P(attrs = { classes(Styles.studyAdventureTranslation) }) { Text(flipHint) }
-        Div(attrs = { classes(Styles.studyAdventureWords) }) {
-            words.forEachIndexed { index, word ->
-                val flipped = flippedCards[index] == true
-                Button(attrs = {
-                    classes(Styles.studyAdventureReviewWord)
-                    attr("type", "button")
-                    attr("aria-label", "${word.targetText}: ${adventureReviewCardText(word, !flipped)}")
-                    onClick { onFlip(index) }
-                }) { Text(adventureReviewCardText(word, flipped)) }
+        Div(attrs = { classes(Styles.studyAdventureFlashGrid) }) {
+            cards.forEachIndexed { index, card ->
+                val word = card.word
+                val showingMeaning = adventureReviewCardShowingMeaning(card, flippedCards[index] == true)
+                Div(attrs = { classes(Styles.studyAdventureFlashItem) }) {
+                    Button(attrs = {
+                        classes(Styles.studyAdventureFlashcard)
+                        attr("type", "button")
+                        attr("aria-label", "${word.targetText}: ${word.sourceText}")
+                        attr("aria-pressed", showingMeaning.toString())
+                        onClick {
+                            onSpeak(word)
+                            onFlip(index)
+                        }
+                    }) {
+                        Div(attrs = {
+                            classes(Styles.studyAdventureFlashInner)
+                            if (showingMeaning) classes(Styles.studyAdventureFlashFlipped)
+                        }) {
+                            Div(attrs = { classes(Styles.studyAdventureFlashFace, Styles.studyAdventureFlashWord) }) {
+                                Span { Text(word.targetText) }
+                            }
+                            Div(attrs = { classes(Styles.studyAdventureFlashFace, Styles.studyAdventureFlashMeaning) }) {
+                                word.imageUrl?.let { imageUrl ->
+                                    Img(src = imageUrl, alt = "", attrs = {
+                                        classes(Styles.studyAdventureFlashImage)
+                                        attr("aria-hidden", "true")
+                                    })
+                                }
+                                Span(attrs = { classes(Styles.studyAdventureFlashMeaningText) }) { Text(word.sourceText) }
+                            }
+                        }
+                    }
+                }
             }
         }
         Button(attrs = {
