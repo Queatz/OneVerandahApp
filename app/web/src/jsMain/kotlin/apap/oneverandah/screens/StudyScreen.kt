@@ -29,6 +29,7 @@ import apap.oneverandah.api.StudyComprehendBuildStatus
 import apap.oneverandah.api.StudyComprehendGenerateRequest
 import apap.oneverandah.api.StudyComprehendJobResponse
 import apap.oneverandah.api.mergeStudyBreakdownProgress
+import apap.oneverandah.api.mergeStudyQaTurns
 import apap.oneverandah.api.LanguageStudyMiniApp
 import apap.oneverandah.api.SaveStudySessionRequest
 import apap.oneverandah.api.SavedStudySession
@@ -38,6 +39,9 @@ import apap.oneverandah.api.SpeechResponse
 import apap.oneverandah.api.SpeechTimingAligner
 import apap.oneverandah.api.SpeechWordTiming
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyInspection
+import apap.oneverandah.api.StudyInspectionSentence
+import apap.oneverandah.api.StudyInspectionToken
 import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExamBeatScore
 import apap.oneverandah.api.StudyExamGrade
@@ -57,6 +61,7 @@ import apap.oneverandah.api.StudyPlayTurnRequest
 import apap.oneverandah.api.StudyPlaygroundImageStatus
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyTalkWorld
 import apap.oneverandah.api.sentenceImageUrls
 import apap.oneverandah.api.StudyStoryCharacter
@@ -573,8 +578,19 @@ fun StudyScreen(
 
 
     fun replaceStudySession(messageId: String, session: StudySessionResponse) {
-        studyCache[messageId] = session
-        if (studyTarget?.id == messageId) studySession = session
+        val current = studyCache[messageId]
+        val updated = mergeStudySessionSnapshot(current, session)
+        studyCache[messageId] = updated
+        if (studyTarget?.id == messageId) studySession = updated
+    }
+
+    fun updateStudySession(messageId: String, incoming: StudySessionResponse) {
+        val current = studyCache[messageId]
+            ?: studySession?.takeIf { studyTarget?.id == messageId }
+        val updated = mergeStudySessionSnapshot(current, incoming)
+        studyCache[messageId] = updated
+        if (studyTarget?.id == messageId) studySession = updated
+        persistStudySession(messageId, updated)
     }
 
     fun updateSavedStudySummary(saved: SavedStudySession) {
@@ -660,6 +676,7 @@ fun StudyScreen(
                 StudyBuildElementKind.CHUNKS,
                 StudyBuildElementKind.EXAMPLE_DISSECT,
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
+                StudyBuildElementKind.INSPECTION,
                 -> Unit
             }
         }
@@ -697,6 +714,7 @@ fun StudyScreen(
                 StudyBuildElementKind.CHUNKS,
                 StudyBuildElementKind.EXAMPLE_DISSECT,
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
+                StudyBuildElementKind.INSPECTION,
                 -> Unit
             }
         }
@@ -1400,6 +1418,10 @@ fun StudyScreen(
                     val targetId = studyTarget?.id ?: return@StudySessionPane
                     appendPracticeSentences(targetId, extras)
                 },
+                onSessionUpdate = { incoming ->
+                    val targetId = studyTarget?.id ?: return@StudySessionPane
+                    updateStudySession(targetId, incoming)
+                },
                 onExamScoreFinished = { grade ->
                     val targetId = studyTarget?.id ?: return@StudySessionPane
                     val savedId = activeStudySessionItem?.id
@@ -1457,6 +1479,22 @@ fun StudyScreen(
         strings = strings,
         onDismiss = { pendingStudyLanguageClone = false },
         onConfirm = ::startStudyInAnotherLanguage,
+    )
+}
+
+private fun mergeStudySessionSnapshot(
+    current: StudySessionResponse?,
+    incoming: StudySessionResponse,
+): StudySessionResponse {
+    if (current == null || current.text != incoming.text || current.textLanguageTag != incoming.textLanguageTag) {
+        return incoming
+    }
+    val inspection = current.inspection ?: incoming.inspection
+    return incoming.copy(
+        qa = mergeStudyQaTurns(current.qa, incoming.qa),
+        inspection = inspection,
+        inspectionAttempted = current.inspectionAttempted || incoming.inspectionAttempted || inspection != null,
+        inspectionFailed = inspection == null && (current.inspectionFailed || incoming.inspectionFailed),
     )
 }
 
@@ -1983,6 +2021,7 @@ private fun StudySessionPane(
     onPlayScenarioUpdate: (String, (StudyPlayScenario) -> StudyPlayScenario) -> Unit,
     onPlayMessageImage: (scenarioId: String, imageId: String, imageUrl: String?) -> Unit,
     onPracticeSentences: (List<StudyExampleSentence>) -> Unit,
+    onSessionUpdate: (StudySessionResponse) -> Unit,
     onExamScoreFinished: (StudyExamGrade) -> Unit,
 ) {
     // A server build in PREPARING has a placeholder record without sentences; it is not a session yet.
@@ -2049,6 +2088,7 @@ private fun StudySessionPane(
                         onPlayScenarioUpdate = onPlayScenarioUpdate,
                         onPlayMessageImage = onPlayMessageImage,
                         onPracticeSentences = onPracticeSentences,
+                        onSessionUpdate = onSessionUpdate,
                         onExamScoreFinished = onExamScoreFinished,
                     )
                 } else if (!progress.visible) {
@@ -2176,6 +2216,7 @@ private fun StudySessionContent(
     onPlayScenarioUpdate: (String, (StudyPlayScenario) -> StudyPlayScenario) -> Unit,
     onPlayMessageImage: (scenarioId: String, imageId: String, imageUrl: String?) -> Unit,
     onPracticeSentences: (List<StudyExampleSentence>) -> Unit,
+    onSessionUpdate: (StudySessionResponse) -> Unit,
     onExamScoreFinished: (StudyExamGrade) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -2360,72 +2401,115 @@ private fun StudySessionContent(
         }
     }
 
-    Div(attrs = { classes(Styles.studyModeTabs) }) {
-        StudySessionMode.entries.forEach { tabMode ->
-            Button(attrs = {
-                classes(Styles.chip)
-                if (mode == tabMode) classes(Styles.chipActive)
-                attr("type", "button")
+    val tabGroups = studySessionModeGroups()
+    Div(attrs = {
+        classes(Styles.studyModeTabs)
+        style {
+            property("align-items", "flex-start")
+            property("gap", "12px")
+        }
+    }) {
+        tabGroups.forEach { group ->
+            Div(attrs = {
                 style {
-                    property("display", "inline-flex")
+                    property("display", "flex")
                     property("flex-direction", "column")
-                    property("align-items", "center")
-                    property("justify-content", "center")
-                    property("line-height", "1.2")
-                }
-                onClick {
-                    mode = tabMode
-                    if (tabMode == StudySessionMode.TALK) onOpenTalk()
-                    if (tabMode != StudySessionMode.ALL &&
-                        tabMode != StudySessionMode.STUDY &&
-                        tabMode != StudySessionMode.VISUALIZE &&
-                        tabMode != StudySessionMode.WORDS
-                    ) {
-                        selectedRef = null
-                    }
+                    property("gap", "4px")
                 }
             }) {
-                Span { Text(tabMode.tabLabel(strings)) }
                 Span(attrs = {
                     style {
                         property("font-size", "11px")
-                        property("font-weight", "400")
-                        property("opacity", "0.5")
-                        property("margin-top", "2px")
+                        property("font-weight", "700")
+                        property("opacity", "0.65")
+                        property("text-transform", "uppercase")
                     }
-                }) {
-                    Text(tabMode.skillPracticed(strings))
+                }) { Text(group.group.label(strings)) }
+                Div(attrs = { classes(Styles.studyModeTabs) }) {
+                    group.modes.forEach { tabMode ->
+                        Button(attrs = {
+                            classes(Styles.chip)
+                            if (mode == tabMode) classes(Styles.chipActive)
+                            attr("type", "button")
+                            style {
+                                property("display", "inline-flex")
+                                property("flex-direction", "column")
+                                property("align-items", "center")
+                                property("justify-content", "center")
+                                property("line-height", "1.2")
+                            }
+                            onClick {
+                                mode = tabMode
+                                if (tabMode == StudySessionMode.TALK) onOpenTalk()
+                                if (tabMode != StudySessionMode.ALL &&
+                                    tabMode != StudySessionMode.STUDY &&
+                                    tabMode != StudySessionMode.VISUALIZE &&
+                                    tabMode != StudySessionMode.WORDS
+                                ) {
+                                    selectedRef = null
+                                }
+                            }
+                        }) {
+                            Span { Text(tabMode.tabLabel(strings)) }
+                            Span(attrs = {
+                                style {
+                                    property("font-size", "11px")
+                                    property("font-weight", "400")
+                                    property("opacity", "0.5")
+                                    property("margin-top", "2px")
+                                }
+                            }) {
+                                Text(tabMode.skillPracticed(strings))
+                            }
+                        }
+                    }
                 }
             }
         }
-        Button(attrs = {
-            classes(Styles.chip, Styles.studyWorksheetPrint)
-            attr("type", "button")
-            onClick {
-                val worksheet = buildStudyWorksheetHtml(
-                    session = session,
-                    labels = StudyWorksheetLabels(
-                        title = strings.chatWorksheetTitle,
-                        instructions = strings.chatWorksheetInstructions,
-                        vocabulary = strings.chatWorksheetVocabulary,
-                        phrases = strings.chatWorksheetPhrases,
-                        answerKey = strings.chatWorksheetAnswerKey,
-                    ),
-                )
-                if (worksheet == null) {
-                    Toaster.show(strings.chatWorksheetEmpty)
-                } else if (!openStudyWorksheet(worksheet)) {
-                    Toaster.show(strings.chatWorksheetPopupBlocked)
-                }
+        Div(attrs = {
+            style {
+                property("display", "flex")
+                property("flex-direction", "column")
+                property("gap", "4px")
             }
         }) {
-            MaterialSymbol("print")
-            Text(strings.chatWorksheetPrint)
+            Span(attrs = {
+                style {
+                    property("font-size", "11px")
+                    property("font-weight", "700")
+                    property("opacity", "0.65")
+                    property("text-transform", "uppercase")
+                }
+            }) { Text(StudySessionTabGroup.TOOLS.label(strings)) }
+            Button(attrs = {
+                classes(Styles.chip, Styles.studyWorksheetPrint)
+                attr("type", "button")
+                onClick {
+                    val worksheet = buildStudyWorksheetHtml(
+                        session = session,
+                        labels = StudyWorksheetLabels(
+                            title = strings.chatWorksheetTitle,
+                            instructions = strings.chatWorksheetInstructions,
+                            vocabulary = strings.chatWorksheetVocabulary,
+                            phrases = strings.chatWorksheetPhrases,
+                            answerKey = strings.chatWorksheetAnswerKey,
+                        ),
+                    )
+                    if (worksheet == null) {
+                        Toaster.show(strings.chatWorksheetEmpty)
+                    } else if (!openStudyWorksheet(worksheet)) {
+                        Toaster.show(strings.chatWorksheetPopupBlocked)
+                    }
+                }
+            }) {
+                MaterialSymbol("print")
+                Text(strings.chatWorksheetPrint)
+            }
         }
     }
 
     val modesToRender = if (mode == StudySessionMode.ALL) {
-        StudySessionMode.entries.filter { it != StudySessionMode.ALL }
+        tabGroups.flatMap { it.modes }.filter { it != StudySessionMode.ALL }
     } else {
         listOf(mode)
     }
@@ -2626,6 +2710,23 @@ private fun StudySessionContent(
                     }
                 }
             }
+            StudySessionMode.QA -> StudyQaTab(
+                session = session,
+                sessionId = examScoreSessionId,
+                strings = strings,
+                onSessionUpdate = onSessionUpdate,
+            )
+            StudySessionMode.TRANSLATION -> StudyTranslationTab(
+                session = session,
+                strings = strings,
+            )
+            StudySessionMode.EMPHASIS -> StudyEmphasisTab(
+                session = session,
+                messageId = messageId,
+                wordImageFailed = wordImageFailed,
+                strings = strings,
+                onRetryWordImage = onRetryWordImage,
+            )
             StudySessionMode.WORDS -> {
                 StudyWordsTab(
                     rows = studyVocabularyRows(session.sentences),
@@ -2870,7 +2971,58 @@ internal fun StudySentenceVisual(
     }
 }
 
-private enum class StudySessionMode { ALL, WATCH, STUDY, STORY, ADVENTURE, VISUALIZE, WORDS, LISTEN, SPEAK, RECALL, READ, WRITE, EXPRESS, PLAY, TALK, COMPREHEND, TEST }
+internal enum class StudySessionMode {
+    ALL, WATCH, QA, TRANSLATION, STUDY, STORY, ADVENTURE, WORDS, READ,
+    LISTEN, SPEAK, RECALL, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
+}
+
+internal enum class StudySessionTabGroup { START, EXPOSURE, PRACTICE, CHALLENGE, FINISH, TOOLS }
+
+internal data class StudySessionModeGroup(
+    val group: StudySessionTabGroup,
+    val modes: List<StudySessionMode>,
+)
+
+internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
+    StudySessionModeGroup(StudySessionTabGroup.START, listOf(StudySessionMode.ALL, StudySessionMode.WATCH, StudySessionMode.QA)),
+    StudySessionModeGroup(
+        StudySessionTabGroup.EXPOSURE,
+        listOf(
+            StudySessionMode.TRANSLATION,
+            StudySessionMode.STUDY,
+            StudySessionMode.STORY,
+            StudySessionMode.ADVENTURE,
+            StudySessionMode.WORDS,
+            StudySessionMode.READ,
+        ),
+    ),
+    StudySessionModeGroup(
+        StudySessionTabGroup.PRACTICE,
+        listOf(
+            StudySessionMode.LISTEN,
+            StudySessionMode.SPEAK,
+            StudySessionMode.RECALL,
+            StudySessionMode.WRITE,
+            StudySessionMode.EXPRESS,
+            StudySessionMode.EMPHASIS,
+            StudySessionMode.VISUALIZE,
+        ),
+    ),
+    StudySessionModeGroup(
+        StudySessionTabGroup.CHALLENGE,
+        listOf(StudySessionMode.PLAY, StudySessionMode.TALK, StudySessionMode.COMPREHEND),
+    ),
+    StudySessionModeGroup(StudySessionTabGroup.FINISH, listOf(StudySessionMode.TEST)),
+)
+
+private fun StudySessionTabGroup.label(strings: UiStrings): String = when (this) {
+    StudySessionTabGroup.START -> strings.chatStudyTabGroups.start
+    StudySessionTabGroup.EXPOSURE -> strings.chatStudyTabGroups.exposure
+    StudySessionTabGroup.PRACTICE -> strings.chatStudyTabGroups.practice
+    StudySessionTabGroup.CHALLENGE -> strings.chatStudyTabGroups.challenge
+    StudySessionTabGroup.FINISH -> strings.chatStudyTabGroups.finish
+    StudySessionTabGroup.TOOLS -> strings.chatStudyTabGroups.tools
+}
 
 internal enum class StudySpeakPhase { READY, LISTENING, SPEAKING, REVIEW }
 
@@ -2966,6 +3118,414 @@ internal fun studyVocabularyRows(sentences: List<StudySentence>): List<StudyVoca
 }
 
 @Composable
+private fun StudyQaTab(
+    session: StudySessionResponse,
+    sessionId: String?,
+    strings: UiStrings,
+    onSessionUpdate: (StudySessionResponse) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val latestOnSessionUpdate by rememberUpdatedState(onSessionUpdate)
+    var draft by remember(session.text) { mutableStateOf("") }
+    var submitting by remember(session.text) { mutableStateOf(false) }
+    var error by remember(session.text) { mutableStateOf(false) }
+
+    fun submitQuestion() {
+        val question = draft.trim()
+        if (question.isEmpty() || submitting) return
+        if (sessionId.isNullOrBlank()) {
+            error = true
+            return
+        }
+        submitting = true
+        error = false
+        val request = StudyQaRequest(
+            text = session.text,
+            textLanguageTag = session.textLanguageTag,
+            languageTag = Localization.language.tag,
+            question = question,
+            history = session.qa,
+            sessionId = sessionId,
+        )
+        scope.launch {
+            try {
+                val response = ChatApi.studyQa(request)
+                response.session?.let(latestOnSessionUpdate)
+                draft = ""
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                error = true
+            } finally {
+                submitting = false
+            }
+        }
+    }
+
+    Div(attrs = {
+        style {
+            property("display", "flex")
+            property("flex-direction", "column")
+            property("gap", "10px")
+        }
+    }) {
+        P(attrs = { classes(Styles.studySessionSectionTitle) }) { Text(strings.chatQa.title) }
+        Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatQa.hint) }
+        session.qa.forEach { turn ->
+            Div(attrs = {
+                style {
+                    property("padding", "10px 12px")
+                    property("border-radius", "12px")
+                    property("background-color", "var(--md-sys-color-surface-variant)")
+                }
+            }) {
+                P(attrs = { style { property("font-weight", "700"); property("margin", "0 0 4px") } }) {
+                    Text(turn.question)
+                }
+                when {
+                    turn.pending -> Div(attrs = { classes(Styles.chatStatus) }) {
+                        MaterialSymbol("progress_activity")
+                        Text(strings.chatQa.loading)
+                    }
+                    turn.failed -> P(attrs = { classes(Styles.studySentenceError); style { property("margin", "0") } }) {
+                        Text(strings.chatQa.error)
+                    }
+                    turn.answer.isNotBlank() -> P(attrs = { style { property("margin", "0") } }) {
+                        Text(turn.answer)
+                    }
+                }
+            }
+        }
+        Div(attrs = {
+            style {
+                property("display", "flex")
+                property("gap", "8px")
+            }
+        }) {
+            Input(type = InputType.Text) {
+                classes(Styles.textInput)
+                value(draft)
+                placeholder(strings.chatQa.placeholder)
+                attr("aria-label", strings.chatQa.placeholder)
+                if (submitting) attr("disabled", "")
+                onInput { event -> draft = event.value }
+                onKeyDown { event ->
+                    if (event.key == "Enter") {
+                        event.preventDefault()
+                        submitQuestion()
+                    }
+                }
+            }
+            Button(attrs = {
+                classes(Styles.chip, Styles.chipActive)
+                attr("type", "button")
+                if (submitting || draft.isBlank()) attr("disabled", "")
+                onClick { submitQuestion() }
+            }) {
+                if (submitting) MaterialSymbol("progress_activity")
+                Text(if (submitting) strings.chatQa.loading else strings.chatQa.send)
+            }
+        }
+        if (error) {
+            Div(attrs = { classes(Styles.studySentenceError) }) { Text(strings.chatQa.error) }
+        }
+    }
+}
+
+private val studyInspectionColors = listOf(
+    "var(--study-inspection-tone-0)",
+    "var(--study-inspection-tone-1)",
+    "var(--study-inspection-tone-2)",
+    "var(--study-inspection-tone-3)",
+    "var(--study-inspection-tone-4)",
+    "var(--study-inspection-tone-5)",
+    "var(--study-inspection-tone-6)",
+    "var(--study-inspection-tone-7)",
+)
+
+private fun studyInspectionMappingColors(sentence: StudyInspectionSentence): Map<String, String> {
+    val ids = (sentence.sourceTokens + sentence.translatedTokens)
+        .mapNotNull { it.mappingId }
+        .distinct()
+        .sorted()
+    return ids.mapIndexed { index, id -> id to studyInspectionColors[index % studyInspectionColors.size] }.toMap()
+}
+
+@Composable
+private fun StudyInspectionSentenceText(
+    text: String,
+    tokens: List<StudyInspectionToken>,
+    selected: Boolean,
+    mappingColors: Map<String, String>,
+) {
+    val visibleTokens = if (tokens.isNotEmpty() && tokens.joinToString("") { it.text } == text) {
+        tokens
+    } else {
+        listOf(StudyInspectionToken(text))
+    }
+    visibleTokens.forEach { token ->
+        Span(attrs = {
+            if (selected) {
+                token.mappingId?.let(mappingColors::get)?.let { color ->
+                    style {
+                        property("background-color", color)
+                        property("border-radius", "0.4em")
+                        property("padding", "0.08em 0.14em")
+                        property("box-decoration-break", "clone")
+                        property("-webkit-box-decoration-break", "clone")
+                    }
+                }
+            }
+        }) { Text(token.text) }
+    }
+}
+
+internal data class StudyInspectionRange(
+    val start: Int,
+    val end: Int,
+    val sentence: StudyInspectionSentence,
+)
+
+internal fun studyInspectionRanges(inspection: StudyInspection): List<StudyInspectionRange> {
+    var cursor = 0
+    return buildList {
+        inspection.sentences.forEach { sentence ->
+            val start = inspection.translation.indexOf(sentence.translatedText, cursor)
+            if (start >= cursor) {
+                val end = start + sentence.translatedText.length
+                add(StudyInspectionRange(start, end, sentence))
+                cursor = end
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyInspectionTranslationParagraph(
+    inspection: StudyInspection,
+    selectedSentence: String?,
+    onSentenceSelected: (String?) -> Unit,
+) {
+    val text = inspection.translation
+    val ranges = studyInspectionRanges(inspection)
+    P(attrs = { style { property("line-height", "1.8"); property("margin", "0") } }) {
+        var cursor = 0
+        ranges.forEach { range ->
+            if (range.start > cursor) Text(text.substring(cursor, range.start))
+            val sourceKey = range.sentence.sourceText.trim()
+            val selected = selectedSentence == sourceKey
+            val colors = studyInspectionMappingColors(range.sentence)
+            Button(attrs = {
+                attr("type", "button")
+                attr("aria-pressed", selected.toString())
+                style {
+                    property("display", "inline")
+                    property("border", "0")
+                    property("border-radius", "0.4em")
+                    property("padding", "2px 3px")
+                    property("background", if (selected) "color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)" else "transparent")
+                    property("color", "inherit")
+                    property("font", "inherit")
+                    property("text-align", "left")
+                    property("cursor", "pointer")
+                }
+                onClick { onSentenceSelected(if (selected) null else sourceKey) }
+            }) {
+                StudyInspectionSentenceText(
+                    text = range.sentence.translatedText,
+                    tokens = range.sentence.translatedTokens,
+                    selected = selected,
+                    mappingColors = colors,
+                )
+            }
+            cursor = range.end
+        }
+        if (cursor < text.length) Text(text.substring(cursor))
+    }
+}
+
+@Composable
+private fun StudyTranslationTab(
+    session: StudySessionResponse,
+    strings: UiStrings,
+) {
+    var selectedSentence by remember(session.text) { mutableStateOf<String?>(null) }
+    val inspection = session.inspection
+    val inspectionBySource = inspection?.sentences.orEmpty().associateBy { it.sourceText.trim() }
+    Div(attrs = {
+        style {
+            property("display", "flex")
+            property("flex-direction", "column")
+            property("gap", "8px")
+        }
+    }) {
+        Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatTranslation.tapHint) }
+        P(attrs = { classes(Styles.studySessionSectionTitle) }) { Text(strings.chatTranslation.studyText) }
+        P(attrs = { style { property("line-height", "1.8"); property("margin", "0") } }) {
+            session.sentences.forEachIndexed { index, sentence ->
+                val sourceKey = sentence.text.trim()
+                val mapping = inspectionBySource[sourceKey]
+                val colorMap = mapping?.let(::studyInspectionMappingColors).orEmpty()
+                Button(attrs = {
+                    attr("type", "button")
+                    attr("aria-pressed", (selectedSentence == sourceKey).toString())
+                    style {
+                        property("display", "inline")
+                        property("border", "0")
+                        property("padding", "2px 3px")
+                        property("border-radius", "8px")
+                        property("background", if (selectedSentence == sourceKey) "color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)" else "transparent")
+                        property("color", "inherit")
+                        property("font", "inherit")
+                        property("text-align", "left")
+                        property("cursor", "pointer")
+                    }
+                    onClick { selectedSentence = if (selectedSentence == sourceKey) null else sourceKey }
+                }) {
+                    StudyInspectionSentenceText(
+                        text = sentence.text,
+                        tokens = mapping?.sourceTokens.orEmpty(),
+                        selected = selectedSentence == sourceKey,
+                        mappingColors = colorMap,
+                    )
+                }
+                if (index < session.sentences.lastIndex) Text(" ")
+            }
+        }
+        P(attrs = { classes(Styles.studySessionSectionTitle) }) { Text(strings.chatTranslation.translation) }
+        when {
+            inspection != null -> {
+                StudyInspectionTranslationParagraph(
+                    inspection = inspection,
+                    selectedSentence = selectedSentence,
+                    onSentenceSelected = { selectedSentence = it },
+                )
+            }
+            session.inspectionFailed -> {
+                Div(attrs = { classes(Styles.studySessionError) }) {
+                    P { Text(strings.chatTranslation.error) }
+                }
+            }
+            session.inspectionAttempted || session.sentences.isNotEmpty() -> {
+                Div(attrs = { classes(Styles.chatStatus) }) {
+                    MaterialSymbol("progress_activity")
+                    Text(strings.chatTranslation.loading)
+                }
+            }
+            else -> Unit
+        }
+    }
+}
+
+internal data class StudyEmphasisWord(
+    val sentenceIndex: Int,
+    val tokenIndex: Int,
+    val token: StudyToken,
+)
+
+internal data class StudyEmphasisSentenceToken(
+    val token: StudyToken,
+    val emphasized: Boolean,
+)
+
+internal fun studyEmphasisWords(session: StudySessionResponse): List<StudyEmphasisWord> =
+    session.sentences.flatMapIndexed { sentenceIndex, sentence ->
+        sentence.tokens.mapIndexedNotNull { tokenIndex, token ->
+            if (token.isDissectable) StudyEmphasisWord(sentenceIndex, tokenIndex, token) else null
+        }
+    }
+
+internal fun studyEmphasisSentenceTokens(
+    session: StudySessionResponse,
+    current: StudyEmphasisWord,
+): List<StudyEmphasisSentenceToken> =
+    session.sentences.getOrNull(current.sentenceIndex)?.tokens.orEmpty().mapIndexed { tokenIndex, token ->
+        StudyEmphasisSentenceToken(token, tokenIndex == current.tokenIndex)
+    }
+
+internal fun nextStudyEmphasisIndex(currentIndex: Int, wordCount: Int): Int =
+    if (wordCount <= 0) 0 else (currentIndex + 1).mod(wordCount)
+
+@Composable
+private fun StudyEmphasisTab(
+    session: StudySessionResponse,
+    messageId: String?,
+    wordImageFailed: Map<String, Boolean>,
+    strings: UiStrings,
+    onRetryWordImage: (Int, Int) -> Unit,
+) {
+    val words = remember(session.text, session.sentences) { studyEmphasisWords(session) }
+    var currentIndex by remember(session.text) { mutableStateOf(0) }
+    val current = words.getOrNull(currentIndex.coerceIn(0, (words.size - 1).coerceAtLeast(0)))
+    LaunchedEffect(messageId, current?.sentenceIndex, current?.tokenIndex, current?.token?.imageUrl) {
+        if (current != null && current.token.imageUrl.isNullOrBlank()) {
+            onRetryWordImage(current.sentenceIndex, current.tokenIndex)
+        }
+    }
+    Div(attrs = {
+        style {
+            property("display", "flex")
+            property("flex-direction", "column")
+            property("align-items", "center")
+            property("gap", "10px")
+            property("text-align", "center")
+        }
+    }) {
+        Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatEmphasis.hint) }
+        if (current == null) {
+            Div(attrs = { classes(Styles.studyPreparingMeanings) }) {
+                MaterialSymbol("progress_activity")
+                Text(strings.chatStudyPreparingMeanings)
+            }
+        } else {
+            val token = current.token
+            val imageKey = messageId?.let { "$it#${current.sentenceIndex}#${current.tokenIndex}" }
+            val failed = imageKey != null && wordImageFailed[imageKey] == true
+            val sentenceTokens = studyEmphasisSentenceTokens(session, current)
+            Div(attrs = { classes(Styles.studyEmphasisSentence) }) {
+                sentenceTokens.forEach { sentenceToken ->
+                    if (sentenceToken.emphasized) {
+                        Span(attrs = { classes(Styles.studyEmphasisWord) }) {
+                            if (!token.imageUrl.isNullOrBlank()) {
+                                Img(src = token.imageUrl!!, alt = strings.chatStudyWordImageAlt, attrs = {
+                                    classes(Styles.studyWordImage, Styles.studyEmphasisImage)
+                                })
+                            } else {
+                                Div(attrs = { classes(Styles.studyEmphasisImagePlaceholder) }) {
+                                    MaterialSymbol(if (failed) "broken_image" else "image")
+                                }
+                            }
+                            B { Text(token.text) }
+                            Span(attrs = { classes(Styles.studyEmphasisDot) })
+                        }
+                    } else {
+                        Span { Text(sentenceToken.token.text) }
+                    }
+                }
+            }
+            if (failed) {
+                Button(attrs = {
+                    classes(Styles.chip)
+                    attr("type", "button")
+                    onClick { onRetryWordImage(current.sentenceIndex, current.tokenIndex) }
+                }) {
+                    MaterialSymbol("refresh")
+                    Text(strings.chatPlayRetry)
+                }
+            }
+            token.contextualMeaning.takeIf(String::isNotBlank)?.let { meaning ->
+                P(attrs = { classes(Styles.studySessionHint) }) { Text(meaning) }
+            }
+            Button(attrs = {
+                classes(Styles.btnPrimary)
+                attr("type", "button")
+                onClick { currentIndex = nextStudyEmphasisIndex(currentIndex, words.size) }
+            }) { Text(strings.chatEmphasis.continueLabel) }
+        }
+    }
+}
+
+@Composable
 private fun StudyWordsTab(
     rows: List<StudyVocabularyRow>,
     strings: UiStrings,
@@ -3043,6 +3603,8 @@ internal fun studyExamAnswersForScore(
 private fun StudySessionMode.tabLabel(strings: UiStrings): String = when (this) {
     StudySessionMode.ALL -> strings.chatAllTab
     StudySessionMode.WATCH -> strings.chatWatchTab
+    StudySessionMode.QA -> strings.chatQa.tab
+    StudySessionMode.TRANSLATION -> strings.chatTranslation.tab
     StudySessionMode.STORY -> strings.chatStoryTab
     StudySessionMode.ADVENTURE -> strings.chatAdventure.tab
     StudySessionMode.VISUALIZE -> strings.chatVisualize.tab
@@ -3054,6 +3616,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String = when (this) 
     StudySessionMode.READ -> strings.chatReadTab
     StudySessionMode.WRITE -> strings.chatWriteTab
     StudySessionMode.EXPRESS -> strings.chatExpressTab
+    StudySessionMode.EMPHASIS -> strings.chatEmphasis.tab
     StudySessionMode.PLAY -> strings.chatPlayTab
     StudySessionMode.TALK -> strings.chatTalk.tab
     StudySessionMode.COMPREHEND -> strings.chatComprehend.tab
@@ -3063,6 +3626,8 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String = when (this) 
 private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (this) {
     StudySessionMode.ALL -> strings.chatAllSkill
     StudySessionMode.WATCH -> strings.chatWatchSkill
+    StudySessionMode.QA -> strings.chatAllSkill
+    StudySessionMode.TRANSLATION -> strings.chatReadSkill
     StudySessionMode.STORY -> strings.chatStorySkill
     StudySessionMode.ADVENTURE -> strings.chatAdventureSkill
     StudySessionMode.VISUALIZE -> strings.chatVisualizeSkill
@@ -3074,6 +3639,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.READ -> strings.chatReadSkill
     StudySessionMode.WRITE -> strings.chatWriteSkill
     StudySessionMode.EXPRESS -> strings.chatExpressSkill
+    StudySessionMode.EMPHASIS -> strings.chatSpeakSkill
     StudySessionMode.PLAY -> strings.chatPlaySkill
     StudySessionMode.TALK -> strings.chatTalkSkill
     StudySessionMode.COMPREHEND -> strings.chatComprehendSkill
@@ -4387,6 +4953,7 @@ private fun StudyStoryTab(
                             word = token.text,
                             paragraphClass = Styles.studyStoryWord,
                             expanded = isExampleBreakdownVisible,
+                            onPlay = { replayStoryAudio() },
                             onToggleBreakdown = {
                                 expandedExampleKey = toggleStudyExampleBreakdown(expandedExampleKey, exampleKey)
                             },
@@ -4426,6 +4993,14 @@ private fun StudyStoryTab(
                                 }
                                 P(attrs = { classes(Styles.studyStoryMeaning) }) {
                                     Text(token.contextualMeaning)
+                                }
+                            }
+                            if (token.situations.isNotEmpty()) {
+                                Span(attrs = { classes(Styles.studyStoryMeaningLabel) }) {
+                                    Text(strings.chatStudySituations)
+                                }
+                                P(attrs = { classes(Styles.studyStoryMeaning) }) {
+                                    Text(token.situations.joinToString(" · "))
                                 }
                             }
                             if (token.literalMeaning.isBlank() && token.contextualMeaning.isBlank()) {
@@ -4615,25 +5190,31 @@ internal fun studyExampleHighlightRanges(sentence: String, word: String): List<I
 internal fun toggleStudyExampleBreakdown(expandedKey: String?, selectedKey: String): String? =
     if (expandedKey == selectedKey) null else selectedKey
 
+internal fun activateStudyExampleSentence(onPlay: (() -> Unit)?, onToggleBreakdown: (() -> Unit)?) {
+    onPlay?.invoke()
+    onToggleBreakdown?.invoke()
+}
+
 @Composable
 private fun StudyExampleSentenceText(
     sentence: String,
     word: String,
     paragraphClass: String? = null,
     expanded: Boolean = false,
+    onPlay: (() -> Unit)? = null,
     onToggleBreakdown: (() -> Unit)? = null,
 ) {
     P(attrs = {
         paragraphClass?.let { classes(it) }
-        if (onToggleBreakdown != null) {
+        if (onPlay != null || onToggleBreakdown != null) {
             attr("role", "button")
             attr("tabindex", "0")
             attr("aria-expanded", expanded.toString())
-            onClick { onToggleBreakdown() }
+            onClick { activateStudyExampleSentence(onPlay, onToggleBreakdown) }
             onKeyDown { event ->
                 if (event.key == "Enter" || event.key == " ") {
                     event.preventDefault()
-                    onToggleBreakdown()
+                    activateStudyExampleSentence(onPlay, onToggleBreakdown)
                 }
             }
         }
@@ -6783,6 +7364,10 @@ internal fun StudyTokenDetail(
                 if (token.contextualMeaning.isNotBlank()) {
                     Span(attrs = { classes(Styles.wordDefinitionLabel) }) { Text(strings.chatStudyContext) }
                     P { Text(token.contextualMeaning) }
+                }
+                if (token.situations.isNotEmpty()) {
+                    Span(attrs = { classes(Styles.wordDefinitionLabel) }) { Text(strings.chatStudySituations) }
+                    P { Text(token.situations.joinToString(" · ")) }
                 }
                 if (token.nearSynonyms.isNotEmpty()) {
                     Span(attrs = { classes(Styles.wordDefinitionLabel) }) { Text(strings.chatStudySynonyms) }

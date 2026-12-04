@@ -296,6 +296,7 @@ class ChatSystem(
                 deviceService = deviceService,
                 studyAiClient = studyAiClient,
                 sessionStore = studySessionStore,
+                qaScope = scope,
             )
             val studyBuildService = StudyBuildService(
                 repository = studySessionsRepository,

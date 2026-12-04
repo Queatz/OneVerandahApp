@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,11 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 internal const val STUDY_COMPREHEND_BGM_VOLUME = 0.15
+
+internal data class ComprehendSceneStageKey(
+    val sceneId: String,
+    val replayCounter: Int,
+)
 
 internal fun createComprehendSceneMusicAudio(
     musicUrl: String,
@@ -434,45 +440,47 @@ internal fun StudyComprehendTab(
                 }
 
                 // 3D Stage + HUD overlays
-                ComprehendSceneStage(
-                    comprehend = comprehend,
-                    world = world,
-                    scene = scene,
-                    sceneIndex = safeIndex,
-                    totalScenes = scenes.size,
-                    nextSceneTitle = scenes.getOrNull(safeIndex + 1)?.title,
-                    playState = playState,
-                    completedTaskIds = completedTasks,
-                    sceneCompleted = sceneDone,
-                    speakingObjectId = speakingObjectId,
-                    activeObject = activeObject,
-                    toastMessage = toastMessage,
-                    replayCounter = replayCounter,
-                    keyboardEnabled = keyboardEnabled,
-                    onSelectActiveObject = { selected ->
-                        if (selected != null && selected.id != activeObject?.id) {
-                            toastMessage = null
-                        }
-                        activeObject = selected
-                    },
-                    onUpdatePlayState = { updated -> sceneStates[scene.id] = updated },
-                    onSpeakLine = { charObjId, line, audioUrl -> speakLine(charObjId, line, audioUrl) },
-                    onShowToast = { msg -> toastMessage = msg },
-                    onAdvanceScene = {
-                        if (safeIndex + 1 < scenes.size) {
+                key(ComprehendSceneStageKey(scene.id, replayCounter)) {
+                    ComprehendSceneStage(
+                        comprehend = comprehend,
+                        world = world,
+                        scene = scene,
+                        sceneIndex = safeIndex,
+                        totalScenes = scenes.size,
+                        nextSceneTitle = scenes.getOrNull(safeIndex + 1)?.title,
+                        playState = playState,
+                        completedTaskIds = completedTasks,
+                        sceneCompleted = sceneDone,
+                        speakingObjectId = speakingObjectId,
+                        activeObject = activeObject,
+                        toastMessage = toastMessage,
+                        replayCounter = replayCounter,
+                        keyboardEnabled = keyboardEnabled,
+                        onSelectActiveObject = { selected ->
+                            if (selected != null && selected.id != activeObject?.id) {
+                                toastMessage = null
+                            }
+                            activeObject = selected
+                        },
+                        onUpdatePlayState = { updated -> sceneStates[scene.id] = updated },
+                        onSpeakLine = { charObjId, line, audioUrl -> speakLine(charObjId, line, audioUrl) },
+                        onShowToast = { msg -> toastMessage = msg },
+                        onAdvanceScene = {
+                            if (safeIndex + 1 < scenes.size) {
+                                activeAudioRef[0]?.pause()
+                                speakingObjectId = null
+                                currentSceneIndex = safeIndex + 1
+                            }
+                        },
+                        onReplayAll = {
                             activeAudioRef[0]?.pause()
                             speakingObjectId = null
-                            currentSceneIndex = safeIndex + 1
-                        }
-                    },
-                    onReplayAll = {
-                        activeAudioRef[0]?.pause()
-                        speakingObjectId = null
-                        maxUnlockedSceneIndex = 0
-                        currentSceneIndex = 0
-                        replayCounter += 1
-                    },
-                )
+                            maxUnlockedSceneIndex = 0
+                            currentSceneIndex = 0
+                            replayCounter += 1
+                        },
+                    )
+                }
 
                 P(attrs = { classes(Styles.studyComprehendHintFooter) }) {
                     Text(comprehend.controlsHint)
@@ -506,10 +514,10 @@ private fun ComprehendSceneStage(
     onReplayAll: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var canvasElement by remember(scene.id, replayCounter) { mutableStateOf<HTMLCanvasElement?>(null) }
-    var controllerRef by remember(scene.id, replayCounter) { mutableStateOf<StudyComprehendSceneController?>(null) }
-    var engineLoading by remember(scene.id, replayCounter) { mutableStateOf(true) }
-    var engineInitError by remember(scene.id, replayCounter) { mutableStateOf<String?>(null) }
+    var canvasElement by remember { mutableStateOf<HTMLCanvasElement?>(null) }
+    var controllerRef by remember { mutableStateOf<StudyComprehendSceneController?>(null) }
+    var engineLoading by remember { mutableStateOf(true) }
+    var engineInitError by remember { mutableStateOf<String?>(null) }
 
     // Keep latest state & callbacks accessible to the 3D controller without recreating the WebGPU engine
     val latestPlayState = remember { arrayOf(playState) }

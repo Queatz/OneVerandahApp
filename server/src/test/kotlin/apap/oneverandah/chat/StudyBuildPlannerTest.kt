@@ -11,6 +11,7 @@ import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExamScene
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyChunk
+import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyStoryCharacter
@@ -325,6 +326,35 @@ class StudyBuildPlannerTest {
         )
     }
 
+    @Test
+    fun `inspection is planned once until attempted or persisted`() {
+        val source = session(
+            sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.READY)))),
+            inspectionAttempted = false,
+        )
+        val building = record(
+            state = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            currentSession = source,
+            name = "Greeting",
+        )
+
+        assertEquals(1, planner.plan(building).count { it.element.kind == StudyBuildElementKind.INSPECTION })
+        assertEquals(
+            1,
+            planner.plan(building.copy(build = StudyBuildState(status = StudyBuildStatus.COMPLETE)))
+                .count { it.element.kind == StudyBuildElementKind.INSPECTION },
+        )
+        assertTrue(
+            planner.plan(building.copy(session = source.copy(inspectionAttempted = true)))
+                .none { it.element.kind == StudyBuildElementKind.INSPECTION },
+        )
+        assertTrue(
+            planner.plan(
+                building.copy(session = source.copy(inspection = StudyInspection(translation = "Xin."))),
+            ).none { it.element.kind == StudyBuildElementKind.INSPECTION },
+        )
+    }
+
     private fun record(
         state: StudyBuildState,
         request: StudyBuildRequest? = null,
@@ -347,6 +377,7 @@ class StudyBuildPlannerTest {
     private fun session(
         text: String = "Xin.",
         sentences: List<StudySentence> = emptyList(),
+        inspectionAttempted: Boolean = true,
         characters: List<StudyStoryCharacter> = emptyList(),
         playScenarios: List<apap.oneverandah.api.StudyPlayScenario> = emptyList(),
         examScene: StudyExamScene? = null,
@@ -355,6 +386,7 @@ class StudyBuildPlannerTest {
         text = text,
         textLanguageTag = "vi",
         sentences = sentences,
+        inspectionAttempted = inspectionAttempted,
         characters = characters,
         playScenarios = playScenarios,
         examScene = examScene,

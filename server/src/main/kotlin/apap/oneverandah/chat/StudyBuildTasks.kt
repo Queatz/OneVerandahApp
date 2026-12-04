@@ -7,6 +7,7 @@ import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyDissectSentenceRequest
 import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudyExamSceneRequest
+import apap.oneverandah.api.StudyInspectionRequest
 import apap.oneverandah.api.StudyPlayScenariosRequest
 import apap.oneverandah.api.StudySentenceImageRequest
 import apap.oneverandah.api.StudySessionRequest
@@ -15,6 +16,7 @@ import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyTalkAudioKind
 import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.model.Language
+import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 
 fun interface StudyBuildTaskExecutor {
@@ -55,6 +57,7 @@ class StudyBuildTasks(
             StudyBuildElementKind.TALK_SCENE_IMAGE -> renderTalkSceneImage(record, task)
             StudyBuildElementKind.TALK_EXPRESSION -> renderTalkExpression(record, task)
             StudyBuildElementKind.TALK_AUDIO -> renderTalkAudio(record, task)
+            StudyBuildElementKind.INSPECTION -> inspectTranslation(record)
         }
         verifyTalkTaskResult(task)
     }
@@ -147,6 +150,47 @@ class StudyBuildTasks(
                 build = current.build?.copy(status = StudyBuildStatus.BUILDING),
             )
         }
+    }
+
+    private suspend fun inspectTranslation(record: SavedStudySessionRecord) {
+        val current = store.findById(record.id) ?: return
+        if (current.session.inspection != null || current.session.inspectionAttempted) return
+        val started = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.inspection != null || latest.session.inspectionAttempted) return@update null
+            latest.copy(
+                session = latest.session.copy(inspectionAttempted = true, inspectionFailed = false),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(started.toApi()))
+        val inspection = try {
+            studyService.inspectStudyTranslation(
+                StudyInspectionRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                    sentences = started.session.sentences.map { it.text },
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            val failed = store.update(record.id, immediate = true) { latest ->
+                latest.copy(session = latest.session.copy(inspectionFailed = true))
+            }
+            failed?.let { store.publish(record.id, StudyBuildEvent.Snapshot(it.toApi())) }
+            return
+        }
+        val updated = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.inspection != null) return@update latest
+            latest.copy(
+                session = latest.session.copy(
+                    inspection = inspection,
+                    inspectionAttempted = true,
+                    inspectionFailed = false,
+                ),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
     }
 
     private suspend fun generateName(record: SavedStudySessionRecord) {
@@ -668,5 +712,7 @@ class StudyBuildTasks(
             }
             !url.isNullOrBlank()
         }
+
+        StudyBuildElementKind.INSPECTION -> record.session.inspection != null || record.session.inspectionAttempted
     }
 }

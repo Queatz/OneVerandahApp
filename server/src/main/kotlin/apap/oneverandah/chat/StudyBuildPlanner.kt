@@ -59,7 +59,7 @@ class StudyBuildPlanner(
     private fun pendingElements(record: SavedStudySessionRecord): List<StudyBuildElement> {
         val state = record.build ?: return emptyList()
         if (state.status == StudyBuildStatus.COMPLETE || state.status == StudyBuildStatus.PARTIAL) {
-            return pendingChunkBuilds(record) + pendingExampleDissections(record) +
+            return pendingInspection(record) + pendingChunkBuilds(record) + pendingExampleDissections(record) +
                     pendingWordRecallScenarios(record) + pendingTalkBuilds(record)
         }
 
@@ -72,6 +72,7 @@ class StudyBuildPlanner(
 
         val elements = mutableListOf<StudyBuildElement>()
         if (record.name.isBlank()) elements += StudyBuildElement(StudyBuildElementKind.NAME)
+        elements += pendingInspection(record)
         elements += pendingChunkBuilds(record)
 
         val dissectionsSettled = record.session.sentences.indices.all { index ->
@@ -253,6 +254,16 @@ class StudyBuildPlanner(
                     null
                 }
             }
+        }
+
+    private fun pendingInspection(record: SavedStudySessionRecord): List<StudyBuildElement> =
+        if (record.session.sentences.isNotEmpty() &&
+            record.session.inspection == null &&
+            !record.session.inspectionAttempted
+        ) {
+            listOf(StudyBuildElement(StudyBuildElementKind.INSPECTION))
+        } else {
+            emptyList()
         }
 
     private fun pendingChunkBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> =

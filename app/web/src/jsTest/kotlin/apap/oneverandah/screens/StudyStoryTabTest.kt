@@ -1,14 +1,123 @@
 package apap.oneverandah.screens
 
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyInspection
+import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class StudyStoryTabTest {
+    @Test
+    fun `study mode groups contain tabs in requested progression order`() {
+        val groups = studySessionModeGroups()
+
+        assertEquals(
+            listOf(
+                StudySessionTabGroup.START,
+                StudySessionTabGroup.EXPOSURE,
+                StudySessionTabGroup.PRACTICE,
+                StudySessionTabGroup.CHALLENGE,
+                StudySessionTabGroup.FINISH,
+            ),
+            groups.map { it.group },
+        )
+        assertEquals(listOf(StudySessionMode.ALL, StudySessionMode.WATCH, StudySessionMode.QA), groups[0].modes)
+        assertEquals(
+            listOf(
+                StudySessionMode.TRANSLATION,
+                StudySessionMode.STUDY,
+                StudySessionMode.STORY,
+                StudySessionMode.ADVENTURE,
+                StudySessionMode.WORDS,
+                StudySessionMode.READ,
+            ),
+            groups[1].modes,
+        )
+        assertEquals(
+            listOf(
+                StudySessionMode.LISTEN,
+                StudySessionMode.SPEAK,
+                StudySessionMode.RECALL,
+                StudySessionMode.WRITE,
+                StudySessionMode.EXPRESS,
+                StudySessionMode.EMPHASIS,
+                StudySessionMode.VISUALIZE,
+            ),
+            groups[2].modes,
+        )
+        assertEquals(
+            listOf(StudySessionMode.PLAY, StudySessionMode.TALK, StudySessionMode.COMPREHEND),
+            groups[3].modes,
+        )
+        assertEquals(listOf(StudySessionMode.TEST), groups[4].modes)
+        assertTrue(StudySessionTabGroup.TOOLS !in groups.map { it.group })
+    }
+
+    @Test
+    fun `Story example activation speaks and toggles the word table`() {
+        var spoken = false
+        var toggled = false
+
+        activateStudyExampleSentence(
+            onPlay = { spoken = true },
+            onToggleBreakdown = { toggled = true },
+        )
+
+        assertTrue(spoken)
+        assertTrue(toggled)
+    }
+
+    @Test
+    fun `emphasis includes ready words and continues in a loop`() {
+        val session = StudySessionResponse(
+            text = "I like it.",
+            textLanguageTag = "en",
+            sentences = listOf(
+                StudySentence(
+                    text = "I like it.",
+                    tokens = listOf(
+                        StudyToken("I", literalMeaning = "me"),
+                        StudyToken(" ", status = StudyTokenStatus.PLAIN),
+                        StudyToken("like", literalMeaning = "enjoy"),
+                        StudyToken(" it", status = StudyTokenStatus.PENDING, literalMeaning = "that"),
+                    ),
+                ),
+            ),
+        )
+
+        val words = studyEmphasisWords(session)
+        assertEquals(listOf("I", "like"), words.map { it.token.text })
+        val emphasizedSentence = studyEmphasisSentenceTokens(session, words.last())
+        assertEquals(listOf("I", " ", "like", " it"), emphasizedSentence.map { it.token.text })
+        assertEquals(listOf(false, false, true, false), emphasizedSentence.map { it.emphasized })
+        assertEquals(1, nextStudyEmphasisIndex(0, 2))
+        assertEquals(0, nextStudyEmphasisIndex(1, 2))
+        assertEquals(0, nextStudyEmphasisIndex(0, 0))
+    }
+
+    @Test
+    fun `translation ranges skip malformed sentence mappings without dropping full text`() {
+        val inspection = StudyInspection(
+            translation = "Bonjour. Au revoir.",
+            sentences = listOf(
+                StudyInspectionSentence("Hello.", "Bonjour."),
+                StudyInspectionSentence("Broken.", "Not present."),
+                StudyInspectionSentence("Goodbye.", "Au revoir."),
+            ),
+        )
+
+        val ranges = studyInspectionRanges(inspection)
+
+        assertEquals(listOf("Bonjour.", "Au revoir."), ranges.map {
+            inspection.translation.substring(it.start, it.end)
+        })
+        assertEquals("Bonjour. Au revoir.", inspection.translation)
+    }
     @Test
     fun `nextStoryContinuePosition advances within words then transitions to sentences`() {
         val (phase1, step1) = nextStoryContinuePosition(

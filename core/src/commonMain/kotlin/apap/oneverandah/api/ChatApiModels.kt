@@ -190,6 +190,117 @@ data class StudyTranslateRequest(
     }
 }
 
+@Serializable
+data class StudyQaTurn(
+    val question: String,
+    val answer: String,
+    val pending: Boolean = false,
+    val failed: Boolean = false,
+    val id: String = "",
+)
+
+fun mergeStudyQaTurns(stored: List<StudyQaTurn>, incoming: List<StudyQaTurn>): List<StudyQaTurn> {
+    val merged = stored.toMutableList()
+    incoming.forEachIndexed { index, turn ->
+        val matchIndex = if (turn.id.isNotBlank()) {
+            merged.indexOfFirst { it.id == turn.id }
+        } else {
+            merged.indexOfFirst { it.id.isBlank() && it.question == turn.question }
+                .takeIf { it >= 0 }
+                ?: index.takeIf { merged.getOrNull(it)?.id.isNullOrBlank() && merged.getOrNull(it)?.question == turn.question }
+                ?: -1
+        }
+        if (matchIndex < 0) {
+            merged += turn
+        } else {
+            val storedTurn = merged[matchIndex]
+            merged[matchIndex] = if (
+                storedTurn.answer.isNotBlank() && (turn.pending || turn.answer.isBlank())
+            ) {
+                storedTurn
+            } else {
+                turn.copy(id = turn.id.ifBlank { storedTurn.id })
+            }
+        }
+    }
+    return merged.takeLast(20)
+}
+
+@Serializable
+data class StudyQaRequest(
+    val text: String,
+    val textLanguageTag: String,
+    val languageTag: String,
+    val question: String,
+    val history: List<StudyQaTurn> = emptyList(),
+    val sessionId: String? = null,
+) {
+    fun normalizedOrNull(): StudyQaRequest? {
+        val normalizedText = text.trim().takeIf(String::isNotEmpty) ?: return null
+        val normalizedQuestion = question.trim().takeIf(String::isNotEmpty) ?: return null
+        val normalizedHistory = history.mapNotNull { turn ->
+            val q = turn.question.trim()
+            val a = turn.answer.trim()
+            if (q.isEmpty() || a.isEmpty()) null else StudyQaTurn(q, a)
+        }.takeLast(20)
+        return copy(
+            text = normalizedText,
+            textLanguageTag = Language.normalizeContentTag(textLanguageTag),
+            languageTag = Language.normalizeLearnerLanguageTag(languageTag),
+            question = normalizedQuestion,
+            history = normalizedHistory,
+            sessionId = sessionId?.trim()?.takeIf(String::isNotEmpty),
+        )
+    }
+}
+
+@Serializable
+data class StudyQaResponse(
+    val answer: String,
+    val session: StudySessionResponse? = null,
+    val queued: Boolean = false,
+)
+
+@Serializable
+data class StudyInspectionRequest(
+    val text: String,
+    val textLanguageTag: String,
+    val languageTag: String,
+    val sentences: List<String>,
+) {
+    fun normalizedOrNull(): StudyInspectionRequest? {
+        val normalizedText = text.trim().takeIf(String::isNotEmpty) ?: return null
+        val normalizedSentences = sentences.map(String::trim).filter(String::isNotEmpty)
+        if (normalizedSentences.isEmpty()) return null
+        return copy(
+            text = normalizedText,
+            textLanguageTag = Language.normalizeContentTag(textLanguageTag),
+            languageTag = Language.normalizeLearnerLanguageTag(languageTag),
+            sentences = normalizedSentences,
+        )
+    }
+}
+
+@Serializable
+data class StudyInspectionToken(
+    val text: String,
+    val mappingId: String? = null,
+)
+
+@Serializable
+data class StudyInspectionSentence(
+    val sourceText: String,
+    val translatedText: String,
+    val sourceTokens: List<StudyInspectionToken> = emptyList(),
+    val translatedTokens: List<StudyInspectionToken> = emptyList(),
+)
+
+@Serializable
+data class StudyInspection(
+    val translation: String,
+    val sentences: List<StudyInspectionSentence> = emptyList(),
+)
+
 /**
  * Study text produced from a learner prompt (parse mode).
  *
@@ -249,6 +360,13 @@ data class StudySessionResponse(
     val talkWorld: StudyTalkWorld? = null,
     /** Server-generated 3-scene 3D Comprehend world; learner progress is never persisted on the server. */
     val comprehendWorld: StudyComprehendWorld? = null,
+    /** Persisted context questions and short AI answers. */
+    val qa: List<StudyQaTurn> = emptyList(),
+    /** Translation and aligned inspection tokens generated once by the session builder. */
+    val inspection: StudyInspection? = null,
+    /** True once inspection generation has started, including when its sole attempt fails. */
+    val inspectionAttempted: Boolean = false,
+    val inspectionFailed: Boolean = false,
 )
 
 @Serializable
@@ -555,6 +673,8 @@ data class StudyToken(
     val imageUrl: String? = null,
     /** Cached Word Recall conversation with occurrences of this word blanked in both languages. */
     val needConversation: List<StudyWordRecallLine> = emptyList(),
+    /** Three concise situations in which this contextual sense would naturally be used. */
+    val situations: List<String> = emptyList(),
 ) {
     /** True when this token is ready for full interactive dissection. */
     val isDissectable: Boolean
@@ -562,6 +682,7 @@ data class StudyToken(
             literalMeaning.isNotBlank() ||
                 contextualMeaning.isNotBlank() ||
                 register.isNotBlank() ||
+                situations.isNotEmpty() ||
                 nearSynonyms.isNotEmpty() ||
                 exampleSentences.isNotEmpty()
             )
@@ -1192,6 +1313,7 @@ enum class StudyBuildElementKind {
     TALK_SCENE_IMAGE,
     TALK_EXPRESSION,
     TALK_AUDIO,
+    INSPECTION,
 }
 
 @Serializable

@@ -12,6 +12,10 @@ import apap.oneverandah.api.StudyExamSceneRequest
 import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.api.StudyExamScoreAnswer
 import apap.oneverandah.api.StudyExamScoreRequest
+import apap.oneverandah.api.StudyInspection
+import apap.oneverandah.api.StudyInspectionRequest
+import apap.oneverandah.api.StudyInspectionSentence
+import apap.oneverandah.api.StudyInspectionToken
 import apap.oneverandah.api.StudyPlayHistoryMessage
 import apap.oneverandah.api.StudyPlayScenariosRequest
 import apap.oneverandah.api.StudyPlaySpeaker
@@ -25,6 +29,8 @@ import apap.oneverandah.api.StudyTalkExpression
 import apap.oneverandah.api.StudyTalkWorld
 import apap.oneverandah.api.StudySessionRequest
 import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.api.StudyQaRequest
+import apap.oneverandah.api.StudyQaTurn
 import apap.oneverandah.api.StudyTranslateRequest
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
@@ -258,6 +264,61 @@ class StudyServiceTest {
     }
 
     @Test
+    fun `study Q&A normalizes the current question and keeps bounded history`() = runBlocking {
+        val history = (1..22).map { StudyQaTurn("Q$it", "A$it") }
+        val ai = FakeStudyAiClient(qaAnswer = "A concise answer.")
+
+        val response = StudyService(ai).answerStudyQa(
+            StudyQaRequest(
+                text = " Hello. ",
+                textLanguageTag = "en-US",
+                languageTag = "fr-FR",
+                question = " What does it say? ",
+                history = history,
+            ),
+        )
+
+        assertEquals("A concise answer.", response.answer)
+        assertEquals("Hello.", ai.lastStudyQaRequest?.text)
+        assertEquals("en", ai.lastStudyQaRequest?.textLanguageTag)
+        assertEquals("fr", ai.lastStudyQaRequest?.languageTag)
+        assertEquals("What does it say?", ai.lastStudyQaRequest?.question)
+        assertEquals(history.takeLast(20), ai.lastStudyQaRequest?.history)
+    }
+
+    @Test
+    fun `study inspection filters unknown sentences and returns source order`() = runBlocking {
+        val inspection = StudyInspection(
+            translation = "Bonjour. Au revoir.",
+            sentences = listOf(
+                StudyInspectionSentence("Unknown.", "Inconnu."),
+                StudyInspectionSentence(
+                    "Goodbye.",
+                    "Au revoir.",
+                    listOf(StudyInspectionToken("Goodbye.", "1")),
+                    listOf(StudyInspectionToken("Au revoir.", "1")),
+                ),
+                StudyInspectionSentence("Hello.", "Bonjour."),
+            ),
+        )
+        val ai = FakeStudyAiClient(inspectionResult = inspection)
+
+        val response = StudyService(ai).inspectStudyTranslation(
+            StudyInspectionRequest(
+                text = "Hello. Goodbye.",
+                textLanguageTag = "en",
+                languageTag = "fr",
+                sentences = listOf(" Hello. ", "Goodbye."),
+            ),
+        )
+
+        assertEquals("Bonjour. Au revoir.", response.translation)
+        assertEquals(listOf("Hello.", "Goodbye."), response.sentences.map { it.sourceText })
+        assertEquals("1", response.sentences.last().sourceTokens.single().mappingId)
+        assertEquals(listOf("Hello.", "Goodbye."), ai.lastInspectionRequest?.sentences)
+    }
+
+    @Test
     fun `skeleton extracts study text before tokenization for any language`() = runBlocking {
         val mixed = """
             A natural greeting in Spanish is:
@@ -377,6 +438,7 @@ class StudyServiceTest {
                         register = " neutral ",
                         contextualMeaning = " Greeting ",
                         nearSynonyms = listOf(" chào ", "chào", "  "),
+                        situations = listOf("  Meeting a friend  ", "", "Meeting a friend", "At a daily gathering"),
                         exampleSentences = listOf(
                             StudyExampleSentence(
                                 text = " Xin chào bạn. ",
@@ -392,7 +454,13 @@ class StudyServiceTest {
                             ),
                         ),
                     ),
-                    StudyToken(text = ".", literalMeaning = "", register = "", contextualMeaning = ""),
+                    StudyToken(
+                        text = ".",
+                        literalMeaning = "",
+                        register = "",
+                        contextualMeaning = "",
+                        situations = listOf("Must not survive punctuation"),
+                    ),
                 ),
             ),
         )
@@ -416,6 +484,7 @@ class StudyServiceTest {
         assertEquals("Hello", word.literalMeaning)
         assertEquals("neutral", word.register)
         assertEquals(listOf("chào"), word.nearSynonyms)
+        assertEquals(listOf("Meeting a friend", "At a daily gathering"), word.situations)
         assertEquals(
             listOf(
                 StudyExampleSentence(text = "Xin chào bạn.", translation = "Hello friend."),
@@ -432,6 +501,7 @@ class StudyServiceTest {
         assertEquals(null, word.imageUrl)
         assertEquals(StudyTokenStatus.PLAIN, response.tokens.last().status)
         assertFalse(response.tokens.last().isDissectable)
+        assertTrue(response.tokens.last().situations.isEmpty())
         assertEquals(null, response.tokens.last().imageId)
     }
 
@@ -2092,10 +2162,14 @@ internal class FakeStudyAiClient(
     private val examSceneFailure: Boolean = false,
     private val chunkFailure: Boolean = false,
     private val talkWorldResult: StudyTalkWorld? = null,
+    private val qaAnswer: String = "Based on the study text.",
+    private val inspectionResult: StudyInspection = StudyInspection("Translation."),
 ) : StudyAiClient {
     var lastExtractRequest: StudyGenerationRequest? = null
     var lastIntentRequest: StudyGenerationRequest? = null
     var lastTranslateRequest: StudyTranslateRequest? = null
+    var lastStudyQaRequest: StudyQaRequest? = null
+    var lastInspectionRequest: StudyInspectionRequest? = null
     var lastSkeletonRequest: StudyGenerationRequest? = null
     var lastDissectRequest: StudyDissectGenerationRequest? = null
     var lastNeedScenarioRequest: StudyNeedScenarioGenerationRequest? = null
@@ -2131,6 +2205,16 @@ internal class FakeStudyAiClient(
     override suspend fun translateStudyText(request: StudyTranslateRequest): String {
         lastTranslateRequest = request
         return translatedText ?: request.text
+    }
+
+    override suspend fun answerStudyQa(request: StudyQaRequest): String {
+        lastStudyQaRequest = request
+        return qaAnswer
+    }
+
+    override suspend fun inspectStudyTranslation(request: StudyInspectionRequest): StudyInspection {
+        lastInspectionRequest = request
+        return inspectionResult
     }
 
     override suspend fun designIntendedScene(request: StudySceneGenerationRequest): String {

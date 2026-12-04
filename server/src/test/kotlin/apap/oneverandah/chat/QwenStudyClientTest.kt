@@ -4,6 +4,7 @@ import apap.oneverandah.api.StudyTranslateRequest
 import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyExampleToken
+import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyChunk
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudyStoryCharacter
@@ -190,7 +191,7 @@ class QwenStudyClientTest {
             requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
             respond(
                 content = qwenChatResponse(
-                    """{"sentenceText":"သင့်အပြုံးက ရယ်စရာကောင်းလှတယ်","tokens":[{"text":"လှ","literalMeaning":"beautiful","register":"neutral","contextualMeaning":"very","nearSynonyms":[],"exampleSentences":[{"text":"သူမက လှတယ်။","translation":"She is beautiful."}]}]}""",
+                    """{"sentenceText":"သင့်အပြုံးက ရယ်စရာကောင်းလှတယ်","tokens":[{"text":"လှ","literalMeaning":"beautiful","register":"neutral","contextualMeaning":"very","situations":["complimenting someone's appearance","describing a painting","reacting to a view"],"nearSynonyms":[],"exampleSentences":[{"text":"သူမက လှတယ်။","translation":"She is beautiful."}]}]}""",
                 ),
                 status = HttpStatusCode.OK,
                 headers = headersOf(HttpHeaders.ContentType, "application/json"),
@@ -199,7 +200,7 @@ class QwenStudyClientTest {
         val client = HttpClient(engine)
         val ai = DashScopeStudyAiClient(qwenConfig(), client)
 
-        ai.dissectSentence(
+        val sentence = ai.dissectSentence(
             StudyDissectGenerationRequest(
                 text = "သင့်အပြုံးက ရယ်စရာကောင်းလှတယ်",
                 sentenceText = "သင့်အပြုံးက ရယ်စရာကောင်းလှတယ်",
@@ -210,7 +211,63 @@ class QwenStudyClientTest {
         )
 
         assertContains(requestBodies.single(), "same contextual meaning")
+        assertContains(requestBodies.single(), "statement/declarative")
+        assertContains(requestBodies.single(), "question/interrogative")
+        assertContains(requestBodies.single(), "command/imperative")
+        assertContains(requestBodies.single(), "exclamation/exclamatory")
+        assertContains(requestBodies.single(), "minor/fragment")
+        assertEquals(3, sentence.tokens.single().situations.size)
         client.close()
+    }
+
+    @Test
+    fun `study Q&A and inspection prompts request brief safe answers and exact word alignment`() = runBlocking {
+        val requestBodies = mutableListOf<String>()
+        val replies = ArrayDeque(
+            listOf(
+                """{"answer":"It describes a friendly greeting."}""",
+                """{"translation":"Bonjour.","sentences":[{"sourceText":"Hello.","translatedText":"Bonjour.","sourceTokens":[{"text":"Hello","mappingId":"1"},{"text":"."}],"translatedTokens":[{"text":"Bonjour","mappingId":"1"},{"text":"."}]}]}""",
+            ),
+        )
+        val engine = MockEngine { request ->
+            requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            respond(
+                content = qwenChatResponse(replies.removeFirst()),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        assertEquals(
+            "It describes a friendly greeting.",
+            ai.answerStudyQa(StudyQaRequest("Hello.", "en", "en", "What is it?")),
+        )
+        val inspection = ai.inspectStudyTranslation(
+            apap.oneverandah.api.StudyInspectionRequest("Hello.", "en", "fr", listOf("Hello.")),
+        )
+
+        assertEquals("Bonjour.", inspection.translation)
+        assertEquals("1", inspection.sentences.single().sourceTokens.first().mappingId)
+        assertEquals("1", inspection.sentences.single().translatedTokens.first().mappingId)
+        assertContains(requestBodies.first(), "super short")
+        assertContains(requestBodies.last(), "concatenating token")
+        assertContains(requestBodies.last(), "mappingId")
+        client.close()
+    }
+
+    @Test
+    fun `inspection parser preserves unmatched words without assigning them a mapping`() {
+        val inspection = QwenStudyInspectionParser.parse(
+            """{"translation":"La bonne journée.","sentences":[{"sourceText":"The good day.","translatedText":"La bonne journée.","sourceTokens":[{"text":"The "},{"text":"good","mappingId":"1"},{"text":" day."}],"translatedTokens":[{"text":"La "},{"text":"bonne","mappingId":"1"},{"text":" journée."}]}]}""",
+        )
+
+        assertEquals("The good day.", inspection.sentences.single().sourceText)
+        assertEquals("The ", inspection.sentences.single().sourceTokens.first().text)
+        assertEquals(null, inspection.sentences.single().sourceTokens.first().mappingId)
+        assertEquals("1", inspection.sentences.single().sourceTokens[1].mappingId)
+        assertEquals("1", inspection.sentences.single().translatedTokens[1].mappingId)
     }
 
     @Test

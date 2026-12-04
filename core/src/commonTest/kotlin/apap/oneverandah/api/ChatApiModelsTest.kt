@@ -50,6 +50,75 @@ class ChatApiModelsTest {
     }
 
     @Test
+    fun `study Q&A and inspection requests normalize context and languages`() {
+        val qa = StudyQaRequest(
+            text = " Hello. ",
+            textLanguageTag = "en-US",
+            languageTag = "French",
+            question = " What does it mean? ",
+            history = listOf(StudyQaTurn("Q1", "A1"), StudyQaTurn(" ", "ignored")),
+        ).normalizedOrNull()
+        assertEquals("Hello.", qa?.text)
+        assertEquals("en", qa?.textLanguageTag)
+        assertEquals("fr", qa?.languageTag)
+        assertEquals("What does it mean?", qa?.question)
+        assertEquals(listOf(StudyQaTurn("Q1", "A1")), qa?.history)
+        assertNull(StudyQaRequest(" ", "en", "en", "Question?").normalizedOrNull())
+
+        val inspection = StudyInspectionRequest(
+            text = " Hello. ",
+            textLanguageTag = "en-US",
+            languageTag = "French",
+            sentences = listOf(" Hello. ", " "),
+        ).normalizedOrNull()
+        assertEquals(listOf("Hello."), inspection?.sentences)
+        assertEquals("fr", inspection?.languageTag)
+        assertNull(StudyInspectionRequest("Hello.", "en", "fr", emptyList()).normalizedOrNull())
+    }
+
+    @Test
+    fun `study Q&A and inspection persist through session JSON`() {
+        val original = StudySessionResponse(
+            text = "Hello.",
+            textLanguageTag = "en",
+            sentences = listOf(StudySentence("Hello.", emptyList())),
+            qa = listOf(StudyQaTurn("What is this?", "A greeting.")),
+            inspection = StudyInspection(
+                translation = "Bonjour.",
+                sentences = listOf(
+                    StudyInspectionSentence(
+                        sourceText = "Hello.",
+                        translatedText = "Bonjour.",
+                        sourceTokens = listOf(StudyInspectionToken("Hello", "1"), StudyInspectionToken(".")),
+                        translatedTokens = listOf(StudyInspectionToken("Bonjour", "1"), StudyInspectionToken(".")),
+                    ),
+                ),
+            ),
+        )
+
+        val decoded = json.decodeFromString<StudySessionResponse>(json.encodeToString(original))
+        assertEquals(original.qa, decoded.qa)
+        assertEquals(original.inspection, decoded.inspection)
+        val oldSession = json.decodeFromString<StudySessionResponse>(
+            """{"text":"Hello.","textLanguageTag":"en","sentences":[{"text":"Hello.","tokens":[]}]}""",
+        )
+        assertEquals(emptyList(), oldSession.qa)
+        assertNull(oldSession.inspection)
+    }
+
+    @Test
+    fun `study Q&A merge does not replace completed answers with stale pending turns`() {
+        val answered = StudyQaTurn("What does this mean?", "A greeting.", id = "turn-1")
+        val stalePending = answered.copy(answer = "", pending = true)
+        val nextPending = StudyQaTurn("When would I say it?", "", pending = true, id = "turn-2")
+
+        assertEquals(
+            listOf(answered, nextPending),
+            mergeStudyQaTurns(listOf(answered), listOf(stalePending, nextPending)),
+        )
+    }
+
+    @Test
     fun `study session practice sentences default empty and round trip`() {
         val original = StudySessionResponse(
             text = "Xin chào.",

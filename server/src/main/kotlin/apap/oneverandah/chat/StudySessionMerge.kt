@@ -8,6 +8,7 @@ import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.mergeStudyBreakdownProgress
 import apap.oneverandah.api.mergeStudyComprehendWorlds
+import apap.oneverandah.api.mergeStudyQaTurns
 
 object StudySessionMerge {
     fun mergeClientSave(
@@ -98,6 +99,10 @@ object StudySessionMerge {
             examScene = stored.examScene ?: incoming.examScene,
             talkWorld = stored.talkWorld ?: incoming.talkWorld,
             comprehendWorld = mergeStudyComprehendWorlds(stored.comprehendWorld, incoming.comprehendWorld),
+            qa = mergeStudyQaTurns(stored.qa, incoming.qa),
+            inspection = stored.inspection ?: incoming.inspection,
+            inspectionAttempted = stored.inspectionAttempted || incoming.inspectionAttempted,
+            inspectionFailed = stored.inspectionFailed || incoming.inspectionFailed,
         )
     }
 
@@ -125,6 +130,7 @@ object StudySessionMerge {
             client.copy(
                 imageId = preferServer(server.imageId, client.imageId),
                 imageUrl = preferServer(server.imageUrl, client.imageUrl),
+                situations = server.situations.ifEmpty { client.situations },
                 needConversation = server.needConversation.ifEmpty { client.needConversation },
             )
         } else {
@@ -133,6 +139,7 @@ object StudySessionMerge {
                 literalMeaning = server.literalMeaning,
                 register = server.register,
                 contextualMeaning = server.contextualMeaning,
+                situations = server.situations,
                 nearSynonyms = server.nearSynonyms,
                 exampleSentences = server.exampleSentences,
                 imageId = preferServer(server.imageId, client.imageId),

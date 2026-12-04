@@ -656,6 +656,11 @@ object Styles {
     const val studyTokenDetail = "study-token-detail"
     const val studyWordImage = "study-word-image"
     const val studyWordImagePlaceholder = "study-word-image-placeholder"
+    const val studyEmphasisSentence = "study-emphasis-sentence"
+    const val studyEmphasisWord = "study-emphasis-word"
+    const val studyEmphasisImage = "study-emphasis-image"
+    const val studyEmphasisImagePlaceholder = "study-emphasis-image-placeholder"
+    const val studyEmphasisDot = "study-emphasis-dot"
     const val studyExampleSentence = "study-example-sentence"
     const val studyExampleSentenceLoading = "study-example-sentence-loading"
     const val studyExampleWord = "study-example-word"
@@ -892,6 +897,14 @@ object Styles {
             --md-shadow: rgba(0, 0, 0, 0.15);
             --md-shadow-light: rgba(255, 255, 255, 0.6);
             --md-sys-color-scrim: rgba(0, 0, 0, 0.4);
+            --study-inspection-tone-0: #d8eaff;
+            --study-inspection-tone-1: #fce1c4;
+            --study-inspection-tone-2: #e5ddff;
+            --study-inspection-tone-3: #d8f1df;
+            --study-inspection-tone-4: #ffe0e8;
+            --study-inspection-tone-5: #d9f0f3;
+            --study-inspection-tone-6: #f1e8c9;
+            --study-inspection-tone-7: #e8e8ec;
         }
 
         @media (prefers-color-scheme: dark) {
@@ -915,6 +928,14 @@ object Styles {
                 --md-shadow: rgba(0, 0, 0, 0.6);
                 --md-shadow-light: rgba(255, 255, 255, 0.6);
                 --md-sys-color-scrim: rgba(0, 0, 0, 0.8);
+                --study-inspection-tone-0: #26415d;
+                --study-inspection-tone-1: #5b3e20;
+                --study-inspection-tone-2: #42385f;
+                --study-inspection-tone-3: #294d38;
+                --study-inspection-tone-4: #5d303b;
+                --study-inspection-tone-5: #254c50;
+                --study-inspection-tone-6: #524822;
+                --study-inspection-tone-7: #3a3942;
             }
         }
 
@@ -6405,7 +6426,7 @@ object Styles {
         .${studyWordImage} {
             display: block;
             width: 100%;
-            border-radius: 14px;
+            border-radius: 999px;
             border: 1px solid var(--md-sys-color-outline);
             background: var(--md-sys-color-surface-variant);
             aspect-ratio: 1 / 1;
@@ -6430,6 +6451,65 @@ object Styles {
         }
         .${studyWordImagePlaceholder} .${materialSymbols} {
             animation: spin 1.2s linear infinite;
+        }
+        .${studyEmphasisSentence} {
+            box-sizing: border-box;
+            width: 100%;
+            max-width: 800px;
+            padding: 52px 0 20px;
+            font-size: clamp(18px, 4vw, 25px);
+            line-height: 2.5;
+            text-align: center;
+        }
+        .${studyEmphasisWord} {
+            position: relative;
+            display: inline-block;
+            margin: 0 1px;
+            font-weight: 700;
+            line-height: 1;
+            vertical-align: baseline;
+        }
+        .${studyEmphasisImage} {
+            position: absolute;
+            z-index: 1;
+            left: 50%;
+            bottom: calc(100% + 4px);
+            transform: translateX(-50%);
+            width: 64px;
+            height: 64px;
+            max-width: 64px;
+            margin: 0;
+        }
+        .${studyEmphasisImagePlaceholder} {
+            position: absolute;
+            z-index: 1;
+            left: 50%;
+            bottom: calc(100% + 4px);
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+            width: 40px;
+            height: 40px;
+            margin: 0;
+            border: 1px dashed var(--md-sys-color-outline);
+            border-radius: 8px;
+            background: var(--md-sys-color-surface-variant);
+            color: var(--md-sys-color-on-surface-variant);
+        }
+        .${studyEmphasisDot} {
+            position: absolute;
+            display: block;
+            left: 50%;
+            top: calc(100% + 4px);
+            transform: translateX(-50%);
+            width: 12px;
+            height: 12px;
+            box-sizing: border-box;
+            border: 0;
+            border-radius: 50%;
+            background: #e53935;
         }
         .${studyExampleSentence} {
             margin: 0 0 10px;

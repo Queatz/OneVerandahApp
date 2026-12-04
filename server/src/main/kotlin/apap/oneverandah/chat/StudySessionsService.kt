@@ -14,9 +14,17 @@ import apap.oneverandah.api.StudyBreakdownProgress
 import apap.oneverandah.api.mergeStudyBreakdownProgress
 import apap.oneverandah.api.StudySessionRequest
 import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.api.StudyQaRequest
+import apap.oneverandah.api.StudyQaResponse
+import apap.oneverandah.api.StudyQaTurn
+import apap.oneverandah.api.mergeStudyQaTurns
 import apap.oneverandah.api.sentenceImageUrls
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -235,6 +243,7 @@ class StudySessionsService(
     val maxPerDevice: Int = DEFAULT_MAX_PER_DEVICE,
     private val studyAiClient: StudyAiClient? = null,
     val sessionStore: StudySessionStore = StudySessionStore(repository, clock = clock),
+    private val qaScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     suspend fun list(rawDeviceToken: String?): SavedStudySessionsResponse {
         val device = requireDevice(rawDeviceToken)
@@ -261,6 +270,63 @@ class StudySessionsService(
         val record = sessionStore.findById(key) ?: return null
         if (record.deviceTokenHash != device.tokenHash) return null
         return record.toApi()
+    }
+
+    suspend fun enqueueStudyQa(rawDeviceToken: String?, rawRequest: StudyQaRequest): StudyQaResponse? {
+        val device = requireDevice(rawDeviceToken)
+        val request = requireNotNull(rawRequest.normalizedOrNull()) {
+            "Study Q&A requires non-blank study text and question"
+        }
+        val sessionId = request.sessionId?.takeIf(String::isNotBlank) ?: return null
+        val turn = StudyQaTurn(
+            question = request.question,
+            answer = "",
+            pending = true,
+            id = idGenerator(),
+        )
+        val updated = sessionStore.update(sessionId, immediate = true) { stored ->
+            if (stored.deviceTokenHash != device.tokenHash) return@update null
+            stored.copy(session = stored.session.copy(qa = mergeStudyQaTurns(stored.session.qa, listOf(turn))))
+        } ?: return null
+        sessionStore.publish(sessionId, StudyBuildEvent.Snapshot(updated.toApi()))
+        qaScope.launch { generateStudyQa(sessionId, turn.id) }
+        return StudyQaResponse(answer = "", session = updated.session, queued = true)
+    }
+
+    private suspend fun generateStudyQa(sessionId: String, turnId: String) {
+        val initial = sessionStore.findById(sessionId) ?: return
+        val turn = initial.session.qa.firstOrNull { it.id == turnId && it.pending } ?: return
+        val request = StudyQaRequest(
+            text = initial.text,
+            textLanguageTag = initial.textLanguageTag,
+            languageTag = initial.languageTag,
+            question = turn.question,
+            history = initial.session.qa.filter { it.id != turnId && !it.pending && !it.failed },
+        )
+        val answer = try {
+            requireNotNull(studyAiClient) { "Study Q&A generation is unavailable" }
+                .answerStudyQa(request).trim().take(600)
+                .also { require(it.isNotEmpty()) { "Study Q&A answer must not be blank" } }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        val updated = sessionStore.update(sessionId, immediate = true) { current ->
+            val currentTurn = current.session.qa.firstOrNull { it.id == turnId && it.pending } ?: return@update current
+            current.copy(
+                session = current.session.copy(
+                    qa = current.session.qa.map { item ->
+                        if (item.id == currentTurn.id) {
+                            item.copy(answer = answer.orEmpty(), pending = false, failed = answer == null)
+                        } else {
+                            item
+                        }
+                    },
+                ),
+            )
+        } ?: return
+        sessionStore.publish(sessionId, StudyBuildEvent.Snapshot(updated.toApi()))
     }
 
     suspend fun saveExamGrade(

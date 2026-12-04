@@ -13,6 +13,7 @@ import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -40,6 +41,9 @@ class StudyComprehendWebTest {
         assertContains(enStrings.webGpuChromeSteps, "chrome://flags")
         assertEquals(10_000L, STUDY_COMPREHEND_POLL_INTERVAL_MS)
         assertEquals(0.15, STUDY_COMPREHEND_BGM_VOLUME, 1e-6)
+        val firstSceneStage = ComprehendSceneStageKey("scene-1", 0)
+        assertNotEquals(firstSceneStage, ComprehendSceneStageKey("scene-2", 0))
+        assertNotEquals(firstSceneStage, ComprehendSceneStageKey("scene-1", 1))
         assertEquals("Generating music for scene 3…", comprehendInFlightStepLabel(enStrings, "MUSIC:3"))
         assertEquals("Generating image: lantern…", comprehendInFlightStepLabel(enStrings, "SPRITE:lantern"))
         val bgmAudio = createComprehendSceneMusicAudio("https://cdn.example/comprehend-scene-1.mp3")

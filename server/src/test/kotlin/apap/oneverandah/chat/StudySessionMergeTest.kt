@@ -4,11 +4,14 @@ import apap.oneverandah.api.StudyBuildState
 import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyExamScene
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyInspection
+import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudyPlayChatMessage
 import apap.oneverandah.api.StudyPlayScenario
 import apap.oneverandah.api.StudyPlaySpeaker
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.api.StudyQaTurn
 import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyTalkExpression
 import apap.oneverandah.api.StudyTalkScene
@@ -69,6 +72,7 @@ class StudySessionMergeTest {
                                 status = StudyTokenStatus.READY,
                                 literalMeaning = "hello",
                                 contextualMeaning = "A greeting.",
+                                situations = listOf("Meeting a neighbor", "Answering a phone", "Starting a conversation"),
                                 needConversation = listOf(
                                     StudyWordRecallLine("Mina", "___!", "___!"),
                                     StudyWordRecallLine("Kai", "___!", "___!"),
@@ -104,6 +108,11 @@ class StudySessionMergeTest {
                 practiceSentences = listOf(StudyExampleSentence("Server practice.", "Old practice.")),
                 examScene = exam,
                 talkWorld = talkWorld,
+                qa = listOf(StudyQaTurn("What does it mean?", "A greeting.")),
+                inspection = StudyInspection(
+                    translation = "Hello.",
+                    sentences = listOf(StudyInspectionSentence("Xin chào.", "Hello.")),
+                ),
             ),
             build = build,
         )
@@ -154,6 +163,7 @@ class StudySessionMergeTest {
         assertEquals(StudyTokenStatus.READY, sentence.tokens.single().status)
         assertEquals("hello", sentence.tokens.single().literalMeaning)
         assertEquals("A greeting.", sentence.tokens.single().contextualMeaning)
+        assertEquals(3, sentence.tokens.single().situations.size)
         assertEquals(
             listOf(
                 StudyWordRecallLine("Mina", "___!", "___!"),
@@ -176,6 +186,8 @@ class StudySessionMergeTest {
         assertEquals(incoming.session.practiceSentences, merged.session.practiceSentences)
         assertEquals(exam, merged.session.examScene)
         assertEquals(talkWorld, merged.session.talkWorld)
+        assertEquals(stored.session.qa, merged.session.qa)
+        assertEquals(stored.session.inspection, merged.session.inspection)
         assertEquals(build, merged.build)
         assertEquals(stored.createdAt, merged.createdAt)
     }

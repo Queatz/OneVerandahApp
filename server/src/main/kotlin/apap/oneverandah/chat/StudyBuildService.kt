@@ -156,7 +156,8 @@ class StudyBuildService(
                         it.element.kind == StudyBuildElementKind.TALK_WORLD ||
                         it.element.kind == StudyBuildElementKind.TALK_SCENE_IMAGE ||
                         it.element.kind == StudyBuildElementKind.TALK_EXPRESSION ||
-                        it.element.kind == StudyBuildElementKind.TALK_AUDIO
+                        it.element.kind == StudyBuildElementKind.TALK_AUDIO ||
+                        it.element.kind == StudyBuildElementKind.INSPECTION
             }
         ) {
             record = store.update(key, immediate = true) { current ->

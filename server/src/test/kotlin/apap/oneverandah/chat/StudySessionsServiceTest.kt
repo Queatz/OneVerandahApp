@@ -13,11 +13,15 @@ import apap.oneverandah.api.StudyPlaySpeaker
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionRequest
 import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.api.StudyQaRequest
+import apap.oneverandah.api.StudyQaTurn
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,6 +30,66 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StudySessionsServiceTest {
+    @Test
+    fun `Q&A persists a pending turn before background answer generation completes`() = runBlocking {
+        val deviceService = DeviceService(
+            repository = InMemoryDeviceRepository(),
+            tokenGenerator = { "study-qa-token-abcdefghijklmnop" },
+        )
+        val generationStarted = CompletableDeferred<StudyQaRequest>()
+        val answerCompletion = CompletableDeferred<String>()
+        val ai = object : StudyAiClient by FakeStudyAiClient() {
+            override suspend fun answerStudyQa(request: StudyQaRequest): String {
+                generationStarted.complete(request)
+                return answerCompletion.await()
+            }
+        }
+        var id = 0
+        val service = StudySessionsService(
+            repository = InMemoryStudySessionsRepository(),
+            deviceService = deviceService,
+            idGenerator = { "study-qa-${++id}" },
+            studyAiClient = ai,
+        )
+        val token = deviceService.issueToken().deviceToken
+        val saved = service.save(
+            token,
+            SaveStudySessionRequest(
+                languageTag = "fr",
+                session = sampleSession("Hello.").copy(
+                    qa = listOf(StudyQaTurn("What is this?", "A greeting.", id = "prior")),
+                ),
+            ),
+        )
+
+        val queued = service.enqueueStudyQa(
+            token,
+            StudyQaRequest(
+                text = "Hello.",
+                textLanguageTag = "en",
+                languageTag = "fr",
+                question = "When would I say it?",
+                sessionId = saved.id,
+            ),
+        )
+
+        assertTrue(queued?.queued == true)
+        assertTrue(queued?.session?.qa?.last()?.pending == true)
+        val generationRequest = withTimeout(1_000) { generationStarted.await() }
+        assertEquals("Hello.", generationRequest.text)
+        assertEquals(listOf(StudyQaTurn("What is this?", "A greeting.", id = "prior")), generationRequest.history)
+        assertTrue(service.get(token, saved.id)!!.session.qa.last().pending)
+
+        answerCompletion.complete("In a greeting.")
+        withTimeout(1_000) {
+            while (service.get(token, saved.id)!!.session.qa.last().pending) delay(5)
+        }
+        val answered = service.get(token, saved.id)!!.session.qa.last()
+        assertEquals("In a greeting.", answered.answer)
+        assertFalse(answered.pending)
+        assertFalse(answered.failed)
+    }
+
     @Test
     fun `incomplete build query includes preparing and building records only`() = runBlocking {
         val repository = InMemoryStudySessionsRepository()

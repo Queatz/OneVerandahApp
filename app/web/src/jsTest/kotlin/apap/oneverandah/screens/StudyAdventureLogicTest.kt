@@ -61,6 +61,29 @@ class StudyAdventureLogicTest {
     }
 
     @Test
+    fun `level review shuffles every word and flips between target and meaning`() {
+        val words = listOf(
+            AdventureWord("one", "meaning one"),
+            AdventureWord("ONE", "meaning one"),
+            AdventureWord("two", "meaning two"),
+            AdventureWord("three", "meaning three"),
+            AdventureWord("four", "meaning four"),
+            AdventureWord("five", "meaning five"),
+        )
+
+        val shuffled = shuffledAdventureReviewWords(words, Random(1))
+        val uniqueWords = words.distinctBy { it.targetText.trim().lowercase() to it.sourceText.trim().lowercase() }
+
+        assertEquals(uniqueWords.size, shuffled.size)
+        assertEquals(uniqueWords.toSet(), shuffled.toSet())
+        assertTrue(shuffled != uniqueWords)
+        assertEquals("one", adventureReviewCardText(words.first(), flipped = false))
+        assertEquals("meaning one", adventureReviewCardText(words.first(), flipped = true))
+        assertEquals(true, toggleAdventureReviewCard(false))
+        assertEquals(false, toggleAdventureReviewCard(true))
+    }
+
+    @Test
     fun `main sentence without a translation does not use joined word glosses`() {
         val session = StudySessionResponse(
             text = "In the park.",

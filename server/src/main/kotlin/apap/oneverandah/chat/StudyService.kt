@@ -54,6 +54,10 @@ import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySentenceImageRequest
 import apap.oneverandah.api.StudySentenceImageResponse
 import apap.oneverandah.api.StudyIntentResponse
+import apap.oneverandah.api.StudyInspection
+import apap.oneverandah.api.StudyInspectionRequest
+import apap.oneverandah.api.StudyQaRequest
+import apap.oneverandah.api.StudyQaResponse
 import apap.oneverandah.api.StudySessionRequest
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyTranslateRequest
@@ -362,6 +366,10 @@ interface StudyAiClient {
     /** Translates lesson text into the requested study language; lightweight clients keep it unchanged. */
     suspend fun translateStudyText(request: StudyTranslateRequest): String = request.text.trim()
 
+    suspend fun answerStudyQa(request: StudyQaRequest): String = ""
+    suspend fun inspectStudyTranslation(request: StudyInspectionRequest): StudyInspection =
+        StudyInspection(translation = "", sentences = emptyList())
+
     /**
      * Turns a learner prompt into the study text they meant (e.g. generate
      * example sentences). Default keeps the original so tests and fakes stay
@@ -466,6 +474,32 @@ class StudyService(
             requireNotNull(rawRequest.normalizedOrNull()) { "Study translation requires text and a target language" }
         val translated = aiClient.translateStudyText(request).trim().ifEmpty { request.text }
         return StudyIntentResponse(text = translated)
+    }
+
+    suspend fun answerStudyQa(rawRequest: StudyQaRequest): StudyQaResponse {
+        val request = requireNotNull(rawRequest.normalizedOrNull()) {
+            "Study Q&A requires non-blank study text and question"
+        }
+        val answer = aiClient.answerStudyQa(request).trim().take(600)
+        require(answer.isNotEmpty()) { "Study Q&A answer must not be blank" }
+        return StudyQaResponse(answer)
+    }
+
+    suspend fun inspectStudyTranslation(rawRequest: StudyInspectionRequest): StudyInspection {
+        val request = requireNotNull(rawRequest.normalizedOrNull()) {
+            "Study inspection requires non-blank text and at least one sentence"
+        }
+        val generated = aiClient.inspectStudyTranslation(request)
+        val translation = generated.translation.trim()
+        require(translation.isNotEmpty()) { "Study inspection translation must not be blank" }
+        val sentencesBySource = generated.sentences.mapNotNull { sentence ->
+            val source = sentence.sourceText.trim()
+            val translated = sentence.translatedText.trim()
+            if (source !in request.sentences || translated.isEmpty()) return@mapNotNull null
+            source to sentence.copy(sourceText = source, translatedText = translated)
+        }.toMap()
+        val orderedSentences = request.sentences.mapNotNull(sentencesBySource::get)
+        return StudyInspection(translation = translation, sentences = orderedSentences)
     }
 
     suspend fun prepareText(rawRequest: StudyBuildRequest): String {
@@ -3038,6 +3072,7 @@ internal fun StudySentence.normalizedDissected(expectedTokens: List<String>): St
             register = match.register.trim(),
             contextualMeaning = match.contextualMeaning.trim(),
             nearSynonyms = match.nearSynonyms.map(String::trim).filter(String::isNotEmpty).distinct(),
+            situations = match.situations.map(String::trim).filter(String::isNotEmpty).distinct(),
             exampleSentences = match.exampleSentences.mapNotNull { example ->
                 val exampleText = example.text.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 StudyExampleSentence(
@@ -3055,6 +3090,7 @@ internal fun StudySentence.normalizedDissected(expectedTokens: List<String>): St
                 register = "",
                 contextualMeaning = "",
                 nearSynonyms = emptyList(),
+                situations = emptyList(),
                 exampleSentences = emptyList(),
                 imageId = null,
                 imageUrl = null,
@@ -3080,6 +3116,7 @@ private fun StudyToken.hasDissectionContent(): Boolean =
             contextualMeaning.isNotBlank() ||
             register.isNotBlank() ||
             nearSynonyms.isNotEmpty() ||
+            situations.isNotEmpty() ||
             exampleSentences.isNotEmpty()
 
 /** Heuristic for pure punctuation / symbols when the model omits an explicit plain flag. */

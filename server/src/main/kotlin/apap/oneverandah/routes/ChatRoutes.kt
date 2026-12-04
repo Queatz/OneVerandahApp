@@ -9,6 +9,7 @@ import apap.oneverandah.api.RenameStudySessionRequest
 import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.SpeechResponse
 import apap.oneverandah.api.StudyDissectSentenceRequest
+import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyBuildEvent
 import apap.oneverandah.api.StudyBuildRequest
 import apap.oneverandah.api.StudyBuildRetryRequest
@@ -218,6 +219,31 @@ fun Route.chatRoutes(
                 return@post
             }
             call.respond(studyService.translateStudyText(request))
+        }
+
+        post("/api/chat/study/qa") {
+            val request = call.receive<StudyQaRequest>()
+            val normalized = request.normalizedOrNull()
+            if (normalized == null || normalized.sessionId == null) {
+                call.respond(HttpStatusCode.BadRequest, ChatErrorResponse("Study Q&A requires non-blank text and question"))
+                return@post
+            }
+            val sessions = studySessionsService
+            if (sessions == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ChatErrorResponse("Saved study sessions are unavailable"))
+                return@post
+            }
+            val queued = try {
+                sessions.enqueueStudyQa(call.request.header(DEVICE_TOKEN_HEADER), normalized)
+            } catch (_: UnauthorizedDeviceException) {
+                call.respond(HttpStatusCode.Unauthorized, ChatErrorResponse("Valid device token required"))
+                return@post
+            }
+            if (queued == null) {
+                call.respond(HttpStatusCode.NotFound, ChatErrorResponse("Study session not found"))
+                return@post
+            }
+            call.respond(queued)
         }
 
         post("/api/chat/study/dissect") {

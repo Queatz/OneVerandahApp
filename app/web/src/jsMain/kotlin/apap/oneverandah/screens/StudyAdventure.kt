@@ -72,6 +72,18 @@ internal data class AdventureLevel(
         get() = sentence.imageUrl
 }
 
+internal fun shuffledAdventureReviewWords(
+    words: List<AdventureWord>,
+    random: Random = Random.Default,
+): List<AdventureWord> = words
+    .distinctBy { it.targetText.trim().lowercase() to it.sourceText.trim().lowercase() }
+    .shuffled(random)
+
+internal fun adventureReviewCardText(word: AdventureWord, flipped: Boolean): String =
+    if (flipped) word.sourceText else word.targetText
+
+internal fun toggleAdventureReviewCard(flipped: Boolean): Boolean = !flipped
+
 internal fun buildAdventureLevels(session: StudySessionResponse): List<AdventureLevel> =
     session.sentences.mapNotNull { mainSentence ->
         val mainWords = mainSentence.tokens.mapNotNull(::adventureWordFromToken)
@@ -238,6 +250,8 @@ internal fun StudyAdventureTab(
     var loadingAudioCount by remember(session.text) { mutableStateOf(0) }
     var totalAudioCount by remember(session.text) { mutableStateOf(0) }
     var audioReady by remember(session.text) { mutableStateOf(false) }
+    var reviewWords by remember(session.text) { mutableStateOf(emptyList<AdventureWord>()) }
+    val flippedReviewCards = remember(session.text) { mutableStateMapOf<Int, Boolean>() }
     var adventureElement by remember { mutableStateOf<HTMLElement?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     val latestFullscreen by rememberUpdatedState(isFullscreen)
@@ -277,6 +291,8 @@ internal fun StudyAdventureTab(
         val unlocked = adventureUnlockedLevels(progress, levels.size)
         if (levelIndex !in unlocked) return
         activeLevelIndex = levelIndex
+        reviewWords = shuffledAdventureReviewWords(levels[levelIndex].sentences.flatMap { it.words })
+        flippedReviewCards.clear()
         screen = AdventureScreen.INTRO
         val shouldResume = progress?.levelIndex == levelIndex && levelIndex == progress.completedLevels
         sentenceIndex = if (shouldResume) progress.sentenceIndex.coerceIn(0, levels[levelIndex].sentences.lastIndex) else 0
@@ -342,6 +358,8 @@ internal fun StudyAdventureTab(
         } else {
             AdventureSfx.levelClear()
             val completed = maxOf(progress?.completedLevels ?: 0, levelIndex + 1).coerceAtMost(levels.size)
+            reviewWords = shuffledAdventureReviewWords(currentLevel.sentences.flatMap { it.words })
+            flippedReviewCards.clear()
             savePointer(levelIndex + 1, 0, 1, completed)
             screen = if (levelIndex == levels.lastIndex) AdventureScreen.COMPLETE else AdventureScreen.LEVEL_COMPLETE
         }
@@ -711,14 +729,65 @@ internal fun StudyAdventureTab(
             AdventureScreen.SENTENCE_CLEAR -> adventureMessage(copy.stageClear, copy.nextSentence) { advanceSentence() }
             AdventureScreen.LEVEL_COMPLETE -> {
                 val nextExists = (activeLevelIndex ?: 0) < levels.lastIndex
-                adventureMessage(
-                    copy.levelComplete((activeLevelIndex ?: 0) + 1),
-                    if (nextExists) copy.nextLevel else copy.adventureComplete,
-                    { goToNextLevel() },
+                AdventureLevelReview(
+                    title = copy.levelComplete((activeLevelIndex ?: 0) + 1),
+                    words = reviewWords,
+                    flippedCards = flippedReviewCards,
+                    flipHint = copy.flipHint,
+                    action = if (nextExists) copy.nextLevel else copy.adventureComplete,
+                    onFlip = { index ->
+                        flippedReviewCards[index] = toggleAdventureReviewCard(flippedReviewCards[index] == true)
+                    },
+                    onAction = ::goToNextLevel,
                 )
             }
-            AdventureScreen.COMPLETE -> adventureMessage(copy.adventureComplete, copy.returnToOverworld, ::exitToOverworld)
+            AdventureScreen.COMPLETE -> AdventureLevelReview(
+                title = copy.adventureComplete,
+                words = reviewWords,
+                flippedCards = flippedReviewCards,
+                flipHint = copy.flipHint,
+                action = copy.returnToOverworld,
+                onFlip = { index ->
+                    flippedReviewCards[index] = toggleAdventureReviewCard(flippedReviewCards[index] == true)
+                },
+                onAction = ::exitToOverworld,
+            )
         }
+    }
+}
+
+@Composable
+private fun AdventureLevelReview(
+    title: String,
+    words: List<AdventureWord>,
+    flippedCards: Map<Int, Boolean>,
+    flipHint: String,
+    action: String,
+    onFlip: (Int) -> Unit,
+    onAction: () -> Unit,
+) {
+    Div(attrs = { classes(Styles.studyAdventureCard, Styles.studyAdventureMessage, Styles.studyAdventureReview) }) {
+        P(attrs = { classes(Styles.studyAdventureMessageTitle) }) { Text(title) }
+        P(attrs = { classes(Styles.studyAdventureTranslation) }) { Text(flipHint) }
+        Div(attrs = { classes(Styles.studyAdventureWords) }) {
+            words.forEachIndexed { index, word ->
+                val flipped = flippedCards[index] == true
+                Button(attrs = {
+                    classes(Styles.studyAdventureReviewWord)
+                    attr("type", "button")
+                    attr("aria-label", "${word.targetText}: ${adventureReviewCardText(word, !flipped)}")
+                    onClick { onFlip(index) }
+                }) { Text(adventureReviewCardText(word, flipped)) }
+            }
+        }
+        Button(attrs = {
+            classes(Styles.studyAdventurePrimary)
+            attr("type", "button")
+            onClick {
+                AdventureSfx.click()
+                onAction()
+            }
+        }) { Text(action) }
     }
 }
 
