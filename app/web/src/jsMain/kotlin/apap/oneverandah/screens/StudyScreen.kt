@@ -5399,27 +5399,40 @@ internal fun mergePracticeSentences(
 internal fun studyPracticeHintText(
     example: StudyExampleSentence,
     vocabulary: List<StudyToken> = emptyList(),
-): String {
-    val exampleMeanings = example.tokens.mapNotNull { token ->
-        if (token.text.none(Char::isLetterOrDigit)) return@mapNotNull null
-        studyPracticeCombinedMeaning(token.translation, token.contextualMeaning)
+): String = studyPracticeHintParts(example, vocabulary).joinToString(" • ") { it.meaning }
+
+internal data class StudyPracticeHintPart(
+    val word: String,
+    val meaning: String,
+)
+
+internal fun studyPracticeHintParts(
+    example: StudyExampleSentence,
+    vocabulary: List<StudyToken> = emptyList(),
+): List<StudyPracticeHintPart> {
+    val exampleParts = example.tokens.mapNotNull { token ->
+        val word = token.text.trim()
+        if (word.none(Char::isLetterOrDigit)) return@mapNotNull null
+        val meaning = studyPracticeCombinedMeaning(token.translation, token.contextualMeaning)
+            ?: return@mapNotNull null
+        StudyPracticeHintPart(word, meaning)
     }
-    val meanings = exampleMeanings.ifEmpty {
-        studyPracticeVocabularyHintMeanings(example.text, vocabulary)
+    return exampleParts.ifEmpty {
+        studyPracticeVocabularyHintParts(example.text, vocabulary)
     }
-    return meanings.joinToString(" • ")
 }
 
 private data class StudyPracticeHintMatch(
     val startIndex: Int,
     val endIndex: Int,
+    val word: String,
     val meaning: String,
 )
 
-private fun studyPracticeVocabularyHintMeanings(
+private fun studyPracticeVocabularyHintParts(
     sentence: String,
     vocabulary: List<StudyToken>,
-): List<String> {
+): List<StudyPracticeHintPart> {
     val allowUnboundedMatches = sentence.none(Char::isWhitespace) && sentence.any { char ->
         char in '\u0e00'..'\u0e7f' ||
             char in '\u1000'..'\u109f' ||
@@ -5441,25 +5454,25 @@ private fun studyPracticeVocabularyHintMeanings(
             val hasBoundaries = (startIndex == 0 || !sentence[startIndex - 1].isLetterOrDigit()) &&
                 (endIndex == sentence.length || !sentence[endIndex].isLetterOrDigit())
             if (allowUnboundedMatches || hasBoundaries) {
-                wordMatches += StudyPracticeHintMatch(startIndex, endIndex, meaning)
+                wordMatches += StudyPracticeHintMatch(startIndex, endIndex, word, meaning)
             }
             searchFrom = startIndex + 1
         }
         wordMatches
     }
 
-    val selectedMeanings = mutableListOf<String>()
+    val selectedParts = mutableListOf<StudyPracticeHintPart>()
     var cursor = 0
     matches.sortedWith(
         compareBy<StudyPracticeHintMatch> { it.startIndex }
             .thenByDescending { it.endIndex - it.startIndex },
     ).forEach { match ->
         if (match.startIndex >= cursor) {
-            selectedMeanings += match.meaning
+            selectedParts += StudyPracticeHintPart(match.word, match.meaning)
             cursor = match.endIndex
         }
     }
-    return selectedMeanings
+    return selectedParts
 }
 
 private fun studyPracticeCombinedMeaning(literal: String, contextual: String): String? =
@@ -5630,7 +5643,8 @@ private fun StudyExpressPracticeCard(
     val scope = rememberCoroutineScope()
     val exampleAudio = remember(sessionText, textLanguageTag) { mutableStateMapOf<String, String>() }
     var hintVisible by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
-    val hintText = remember(item, hintVocabulary) { studyPracticeHintText(item, hintVocabulary) }
+    val hintParts = remember(item, hintVocabulary) { studyPracticeHintParts(item, hintVocabulary) }
+    var revealedHintParts by remember(sessionText, itemIndex, item.text) { mutableStateOf(emptySet<Int>()) }
     var draft by remember(sessionText, itemIndex, item.text, item.translation) { mutableStateOf("") }
     var checking by remember(sessionText, itemIndex, item.text, item.translation) { mutableStateOf(false) }
     var feedback by remember(sessionText, itemIndex, item.text, item.translation) { mutableStateOf<String?>(null) }
@@ -5697,8 +5711,10 @@ private fun StudyExpressPracticeCard(
                 Span { Text(strings.chatExpressCorrect) }
             }
         } else {
-            if (hintVisible && hintText.isNotEmpty()) {
-                P(attrs = { classes(Styles.studyPracticeHint) }) { Text(hintText) }
+            if (hintVisible && hintParts.isNotEmpty()) {
+                StudyPracticeHintPartsView(hintParts, revealedHintParts, strings) { index ->
+                    revealedHintParts = revealedHintParts + index
+                }
             }
             Div(attrs = { classes(Styles.studyPracticeInputRow) }) {
                 ChatInput(
@@ -5718,7 +5734,7 @@ private fun StudyExpressPracticeCard(
                     feedback = null
                     speakTargetSentence()
                 }
-                if (hintText.isNotEmpty()) {
+                if (hintParts.isNotEmpty()) {
                     StudyPracticeHintButton(strings, hintVisible) { hintVisible = !hintVisible }
                 }
             }
@@ -5738,6 +5754,35 @@ private fun StudyExpressPracticeCard(
                         attr("role", "status")
                     }) { Text(feedback!!) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyPracticeHintPartsView(
+    parts: List<StudyPracticeHintPart>,
+    revealedParts: Set<Int>,
+    strings: UiStrings,
+    onRevealPart: (Int) -> Unit,
+) {
+    Div(attrs = { classes(Styles.studyPracticeHintParts) }) {
+        parts.forEachIndexed { index, part ->
+            val revealed = index in revealedParts
+            Div(attrs = { classes(Styles.studyPracticeHintPart) }) {
+                Button(attrs = {
+                    classes(Styles.studyPracticeHintWord)
+                    attr("type", "button")
+                    attr("aria-label", "${strings.chatPracticeHint}: ${part.meaning}")
+                    attr("aria-pressed", revealed.toString())
+                    onClick { onRevealPart(index) }
+                }) {
+                    Span(attrs = {
+                        classes(Styles.studyPracticeHintWordText)
+                        if (revealed) classes(Styles.studyPracticeHintWordTextVisible)
+                    }) { Text(part.word) }
+                }
+                P(attrs = { classes(Styles.studyPracticeHintMeaning) }) { Text(part.meaning) }
             }
         }
     }
@@ -6066,7 +6111,8 @@ private fun StudySpeakPracticeCard(
     val scope = rememberCoroutineScope()
     var progress by remember(sessionText, itemIndex, item.text) { mutableStateOf(StudySpeakProgress()) }
     var hintVisible by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
-    val hintText = remember(item, hintVocabulary) { studyPracticeHintText(item, hintVocabulary) }
+    val hintParts = remember(item, hintVocabulary) { studyPracticeHintParts(item, hintVocabulary) }
+    var revealedHintParts by remember(sessionText, itemIndex, item.text) { mutableStateOf(emptySet<Int>()) }
     var attempts by remember(sessionText, itemIndex, item.text) { mutableStateOf(emptyList<String>()) }
     var targetAudioUrl by remember(sessionText, itemIndex, item.text) { mutableStateOf<String?>(null) }
     var error by remember(sessionText, itemIndex, item.text) { mutableStateOf<String?>(null) }
@@ -6268,8 +6314,10 @@ private fun StudySpeakPracticeCard(
             Text(item.translation.ifBlank { item.text })
         }
         if (progress.phase == StudySpeakPhase.READY) {
-            if (hintVisible && hintText.isNotEmpty()) {
-                P(attrs = { classes(Styles.studyPracticeHint) }) { Text(hintText) }
+            if (hintVisible && hintParts.isNotEmpty()) {
+                StudyPracticeHintPartsView(hintParts, revealedHintParts, strings) { index ->
+                    revealedHintParts = revealedHintParts + index
+                }
             }
             Div(attrs = { classes(Styles.studySpeakActions) }) {
                 Button(attrs = {
@@ -6281,7 +6329,7 @@ private fun StudySpeakPracticeCard(
                     MaterialSymbol(if (starting) "progress_activity" else "play_arrow")
                     Text(strings.chatSpeakStart)
                 }
-                if (hintText.isNotEmpty()) {
+                if (hintParts.isNotEmpty()) {
                     StudyPracticeHintButton(strings, hintVisible) { hintVisible = !hintVisible }
                 }
             }
@@ -6401,7 +6449,8 @@ private fun StudyListenPracticeCard(
     val scope = rememberCoroutineScope()
     var played by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
     var hintVisible by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
-    val hintText = remember(item, hintVocabulary) { studyPracticeHintText(item, hintVocabulary) }
+    val hintParts = remember(item, hintVocabulary) { studyPracticeHintParts(item, hintVocabulary) }
+    var revealedHintParts by remember(sessionText, itemIndex, item.text) { mutableStateOf(emptySet<Int>()) }
     var draft by remember(sessionText, itemIndex, item.text) { mutableStateOf("") }
     var checking by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
     var feedback by remember(sessionText, itemIndex, item.text) { mutableStateOf<String?>(null) }
@@ -6505,8 +6554,10 @@ private fun StudyListenPracticeCard(
                 Span { Text(strings.chatExpressCorrect) }
             }
         } else {
-            if (hintVisible && hintText.isNotEmpty()) {
-                P(attrs = { classes(Styles.studyPracticeHint) }) { Text(hintText) }
+            if (hintVisible && hintParts.isNotEmpty()) {
+                StudyPracticeHintPartsView(hintParts, revealedHintParts, strings) { index ->
+                    revealedHintParts = revealedHintParts + index
+                }
             }
             Div(attrs = { classes(Styles.studyPracticeInputRow) }) {
                 ChatInput(
@@ -6540,7 +6591,7 @@ private fun StudyListenPracticeCard(
                         }
                     }
                 }
-                if (hintText.isNotEmpty()) {
+                if (hintParts.isNotEmpty()) {
                     StudyPracticeHintButton(strings, hintVisible) { hintVisible = !hintVisible }
                 }
             }

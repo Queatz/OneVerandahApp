@@ -97,6 +97,10 @@ class ChatScreenStudyExampleTest {
         )
 
         assertEquals("I; the speaker • move; leave", studyPracticeHintText(example))
+        assertEquals(
+            listOf("I" to "I; the speaker", "go" to "move; leave"),
+            studyPracticeHintParts(example).map { it.word to it.meaning },
+        )
     }
 
     @Test
@@ -111,6 +115,10 @@ class ChatScreenStudyExampleTest {
         )
 
         assertEquals("hello", studyPracticeHintText(example))
+        assertEquals(
+            listOf("Hello" to "hello"),
+            studyPracticeHintParts(example).map { it.word to it.meaning },
+        )
     }
 
     @Test
@@ -127,6 +135,14 @@ class ChatScreenStudyExampleTest {
             "I; the speaker • go; move • study",
             studyPracticeHintText(example, vocabulary),
         )
+        assertEquals(
+            listOf(
+                "Tôi" to "I; the speaker",
+                "đi" to "go; move",
+                "học" to "study",
+            ),
+            studyPracticeHintParts(example, vocabulary).map { it.word to it.meaning },
+        )
     }
 
     @Test
@@ -138,6 +154,10 @@ class ChatScreenStudyExampleTest {
         )
 
         assertEquals("attend school", studyPracticeHintText(example, vocabulary))
+        assertEquals(
+            listOf("đi học" to "attend school"),
+            studyPracticeHintParts(example, vocabulary).map { it.word to it.meaning },
+        )
     }
 
     @Test
@@ -318,7 +338,7 @@ class ChatScreenStudyExampleTest {
     @Test
     fun `story meaning narration skips blanks and duplicate glosses`() {
         assertEquals(
-            listOf("hello"),
+            listOf("Hello"),
             collectStoryMeaningNarrationTexts(
                 literalMeaning = "Hello",
                 contextualMeaning = "hello",

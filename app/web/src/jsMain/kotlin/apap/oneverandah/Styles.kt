@@ -456,6 +456,12 @@ object Styles {
     const val studyPracticeInputRow = "study-practice-input-row"
     const val studyPracticeRevealButton = "study-practice-reveal-button"
     const val studyPracticeHint = "study-practice-hint"
+    const val studyPracticeHintParts = "study-practice-hint-parts"
+    const val studyPracticeHintPart = "study-practice-hint-part"
+    const val studyPracticeHintWord = "study-practice-hint-word"
+    const val studyPracticeHintWordText = "study-practice-hint-word-text"
+    const val studyPracticeHintWordTextVisible = "study-practice-hint-word-text-visible"
+    const val studyPracticeHintMeaning = "study-practice-hint-meaning"
     const val studySpeakBlock = "study-speak-block"
     const val studySpeakPrompt = "study-speak-prompt"
     const val studySpeakPhases = "study-speak-phases"
@@ -3829,6 +3835,58 @@ object Styles {
             font-size: 12px;
             line-height: 1.4;
         }
+        .${studyPracticeHintParts} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-start;
+            gap: 10px;
+            width: 100%;
+            margin: -4px 0 0;
+        }
+        .${studyPracticeHintPart} {
+            display: flex;
+            flex: 1 1 110px;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+            max-width: 100%;
+        }
+        .${studyPracticeHintWord} {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            min-width: 0;
+            min-height: 36px;
+            padding: 5px 10px;
+            border: 1px solid var(--md-sys-color-outline);
+            border-radius: 999px;
+            background: var(--md-sys-color-surface-variant);
+            color: var(--md-sys-color-on-surface);
+            font: inherit;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .${studyPracticeHintWord}:focus-visible {
+            outline: 2px solid var(--md-sys-color-primary);
+            outline-offset: 2px;
+        }
+        .${studyPracticeHintWordText} {
+            max-width: 100%;
+            overflow-wrap: anywhere;
+            opacity: 0;
+            transition: opacity 240ms ease;
+        }
+        .${studyPracticeHintWordTextVisible} {
+            opacity: 1;
+        }
+        .${studyPracticeHintMeaning} {
+            margin: 0;
+            color: var(--md-sys-color-on-surface-variant);
+            font-size: 12px;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+        }
         .${studyPracticeRevealButton} {
             display: grid;
             flex: 0 0 44px;
@@ -6502,7 +6560,7 @@ object Styles {
             height: 40px;
             margin: 0;
             border: 1px dashed var(--md-sys-color-outline);
-            border-radius: 8px;
+            border-radius: 999px;
             background: var(--md-sys-color-surface-variant);
             color: var(--md-sys-color-on-surface-variant);
         }
