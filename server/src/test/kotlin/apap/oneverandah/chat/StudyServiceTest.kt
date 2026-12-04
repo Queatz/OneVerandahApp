@@ -16,6 +16,7 @@ import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionRequest
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudyInspectionToken
+import apap.oneverandah.api.StudyNearSynonym
 import apap.oneverandah.api.StudyPlayHistoryMessage
 import apap.oneverandah.api.StudyPlayScenariosRequest
 import apap.oneverandah.api.StudyPlaySpeaker
@@ -437,7 +438,12 @@ class StudyServiceTest {
                         literalMeaning = "  Hello  ",
                         register = " neutral ",
                         contextualMeaning = " Greeting ",
-                        nearSynonyms = listOf(" chào ", "chào", "  "),
+                        nearSynonyms = listOf(
+                            StudyNearSynonym(" chào ", " hello ", " casual "),
+                            StudyNearSynonym("chào", "greet", "a little more familiar"),
+                            StudyNearSynonym("  ", "skip", ""),
+                            StudyNearSynonym(" tạm biệt ", "goodbye", "used when leaving"),
+                        ),
                         situations = listOf("  Meeting a friend  ", "", "Meeting a friend", "At a daily gathering"),
                         exampleSentences = listOf(
                             StudyExampleSentence(
@@ -459,6 +465,7 @@ class StudyServiceTest {
                         literalMeaning = "",
                         register = "",
                         contextualMeaning = "",
+                        nearSynonyms = listOf(StudyNearSynonym("not shown", "", "")),
                         situations = listOf("Must not survive punctuation"),
                     ),
                 ),
@@ -483,7 +490,13 @@ class StudyServiceTest {
         assertEquals(StudyTokenStatus.READY, word.status)
         assertEquals("Hello", word.literalMeaning)
         assertEquals("neutral", word.register)
-        assertEquals(listOf("chào"), word.nearSynonyms)
+        assertEquals(
+            listOf(
+                StudyNearSynonym("chào", "hello", "casual"),
+                StudyNearSynonym("tạm biệt", "goodbye", "used when leaving"),
+            ),
+            word.nearSynonyms,
+        )
         assertEquals(listOf("Meeting a friend", "At a daily gathering"), word.situations)
         assertEquals(
             listOf(
@@ -501,6 +514,7 @@ class StudyServiceTest {
         assertEquals(null, word.imageUrl)
         assertEquals(StudyTokenStatus.PLAIN, response.tokens.last().status)
         assertFalse(response.tokens.last().isDissectable)
+        assertTrue(response.tokens.last().nearSynonyms.isEmpty())
         assertTrue(response.tokens.last().situations.isEmpty())
         assertEquals(null, response.tokens.last().imageId)
     }
@@ -702,7 +716,7 @@ class StudyServiceTest {
                   "literalMeaning": "I",
                   "register": "neutral",
                   "contextualMeaning": "speaker",
-                  "nearSynonyms": ["mình"],
+                  "nearSynonyms": [{"text":"mình","translation":"I / me","difference":"more colloquial"}],
                   "exampleSentences": [
                     {"text": "Tôi đi.", "translation": "I go."},
                     {"text": "Tôi ăn.", "translation": "I eat."},
@@ -733,6 +747,11 @@ class StudyServiceTest {
         assertEquals("I am studying.", result.translation)
         assertEquals(3, result.tokens.size)
         assertEquals(StudyTokenStatus.READY, result.tokens[0].status)
+        assertEquals(
+            listOf(StudyNearSynonym("mình", "I / me", "more colloquial")),
+            result.tokens[0].nearSynonyms,
+        )
+        assertEquals(listOf(StudyNearSynonym("nghiên cứu")), result.tokens[1].nearSynonyms)
         assertEquals(3, result.tokens[0].exampleSentences.size)
         assertEquals("I go.", result.tokens[0].exampleSentences[0].translation)
         assertEquals(

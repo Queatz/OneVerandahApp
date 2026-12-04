@@ -7,6 +7,7 @@ import apap.oneverandah.api.StudyExampleToken
 import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyChunk
 import apap.oneverandah.api.StudySentence
+import apap.oneverandah.api.StudyNearSynonym
 import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
@@ -354,7 +355,7 @@ class QwenStudyClientTest {
             models += Json.parseToJsonElement(body).jsonObject["model"]?.jsonPrimitive?.content.orEmpty()
             val content = when (models.size) {
                 1 -> """{"textLanguageTag":"vi","sentences":[{"text":"Xin chào.","tokens":[{"text":"Xin chào","status":"PENDING"},{"text":".","status":"PLAIN"}]}]}"""
-                else -> """{"sentenceText":"Xin chào.","tokens":[{"text":"Xin chào","literalMeaning":"Hello","register":"neutral","contextualMeaning":"Greeting","nearSynonyms":["chào"],"exampleSentences":[{"text":"Xin chào bạn.","translation":"Hello friend."},{"text":"Chào buổi sáng.","translation":"Good morning."},{"text":"Xin chào mọi người.","translation":"Hello everyone."}]},{"text":".","literalMeaning":"","register":"","contextualMeaning":"","nearSynonyms":[],"exampleSentences":[]}]}"""
+                else -> """{"sentenceText":"Xin chào.","tokens":[{"text":"Xin chào","literalMeaning":"Hello","register":"neutral","contextualMeaning":"Greeting","nearSynonyms":[{"text":"chào","translation":"hello","difference":"more casual than the target greeting"}],"exampleSentences":[{"text":"Xin chào bạn.","translation":"Hello friend."},{"text":"Chào buổi sáng.","translation":"Good morning."},{"text":"Xin chào mọi người.","translation":"Hello everyone."}]},{"text":".","literalMeaning":"","register":"","contextualMeaning":"","nearSynonyms":[],"exampleSentences":[]}]}"""
             }
             respond(
                 content = qwenChatResponse(content),
@@ -366,7 +367,7 @@ class QwenStudyClientTest {
         val ai = DashScopeStudyAiClient(qwenConfig(), client)
 
         ai.generateSkeleton(StudyGenerationRequest(text = "Xin chào.", languageTag = "en"))
-        ai.dissectSentence(
+        val dissected = ai.dissectSentence(
             StudyDissectGenerationRequest(
                 text = "Xin chào.",
                 sentenceText = "Xin chào.",
@@ -378,9 +379,15 @@ class QwenStudyClientTest {
 
         assertEquals(listOf("qwen4-max", "qwen4-max"), models)
         assertEquals(
+            listOf(StudyNearSynonym("chào", "hello", "more casual than the target greeting")),
+            dissected.tokens.first().nearSynonyms,
+        )
+        assertEquals(
             listOf(null, null),
             requestBodies.map { Json.parseToJsonElement(it).jsonObject["enable_thinking"]?.jsonPrimitive?.content },
         )
+        assertContains(requestBodies.last(), "Explain how each differs from the target token")
+        assertContains(requestBodies.last(), "must be non-empty")
         client.close()
     }
 

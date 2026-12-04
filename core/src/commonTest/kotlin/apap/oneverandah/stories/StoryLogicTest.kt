@@ -2,6 +2,7 @@ package apap.oneverandah.stories
 
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudySentence
+import apap.oneverandah.api.StudyNearSynonym
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import kotlin.test.Test
@@ -147,7 +148,7 @@ class StoryLogicTest {
                             status = StudyTokenStatus.READY,
                             literalMeaning = "Lan",
                             contextualMeaning = "a neighbor named Lan",
-                            nearSynonyms = listOf("she"),
+                            nearSynonyms = listOf(StudyNearSynonym("she")),
                         ),
                         StudyToken(text = ".", status = StudyTokenStatus.PLAIN, literalMeaning = "period"),
                     ),

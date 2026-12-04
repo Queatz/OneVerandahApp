@@ -659,6 +659,7 @@ object Styles {
     const val studyEmphasisSentence = "study-emphasis-sentence"
     const val studyEmphasisWord = "study-emphasis-word"
     const val studyEmphasisImage = "study-emphasis-image"
+    const val studyEmphasisImageLoaded = "study-emphasis-image-loaded"
     const val studyEmphasisImagePlaceholder = "study-emphasis-image-placeholder"
     const val studyEmphasisDot = "study-emphasis-dot"
     const val studyExampleSentence = "study-example-sentence"
@@ -6426,7 +6427,7 @@ object Styles {
         .${studyWordImage} {
             display: block;
             width: 100%;
-            border-radius: 999px;
+            border-radius: 14px;
             border: 1px solid var(--md-sys-color-outline);
             background: var(--md-sys-color-surface-variant);
             aspect-ratio: 1 / 1;
@@ -6479,6 +6480,13 @@ object Styles {
             height: 64px;
             max-width: 64px;
             margin: 0;
+            border-radius: 999px;
+            background-color: var(--md-sys-color-surface-variant);
+            opacity: 0;
+            transition: opacity 240ms ease;
+        }
+        .${studyEmphasisImageLoaded} {
+            opacity: 1;
         }
         .${studyEmphasisImagePlaceholder} {
             position: absolute;
@@ -6510,6 +6518,7 @@ object Styles {
             border: 0;
             border-radius: 50%;
             background: #e53935;
+            box-shadow: 1px 2px 4px 0px #ffadad inset, -1px -1px 2px 0px #e9e9e9 inset, 0 0 12px 0 #e53935;
         }
         .${studyExampleSentence} {
             margin: 0 0 10px;

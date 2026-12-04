@@ -265,7 +265,7 @@ class ChatApiModelsTest {
                             literalMeaning = "I",
                             register = "neutral",
                             contextualMeaning = "The speaker",
-                            nearSynonyms = listOf("mình"),
+                            nearSynonyms = listOf(StudyNearSynonym("mình", "I / me", "more colloquial")),
                             exampleSentences = listOf(
                                 StudyExampleSentence(
                                     text = "Tôi đi học.",
@@ -461,7 +461,7 @@ class ChatApiModelsTest {
                     literalMeaning = "greeting",
                     register = "neutral",
                     contextualMeaning = "hello",
-                    nearSynonyms = listOf("hi"),
+                    nearSynonyms = listOf(StudyNearSynonym("hi", "hello", "more casual")),
                     exampleSentences = listOf(
                         StudyExampleSentence(text = "Hello there.", translation = "Chào bạn."),
                         StudyExampleSentence(text = "Hello friend.", translation = "Chào người bạn."),
@@ -475,6 +475,15 @@ class ChatApiModelsTest {
         val decoded = json.decodeFromString<StudyDissectSentenceResponse>(json.encodeToString(response))
         assertEquals(response, decoded)
         assertEquals(true, decoded.tokens.first().isDissectable)
+    }
+
+    @Test
+    fun `study dissect response decodes legacy string synonyms`() {
+        val decoded = json.decodeFromString<StudyDissectSentenceResponse>(
+            """{"sentenceText":"Hello.","tokens":[{"text":"Hello","nearSynonyms":["hi"]}]}""",
+        )
+
+        assertEquals(listOf(StudyNearSynonym("hi")), decoded.tokens.single().nearSynonyms)
     }
 
     @Test

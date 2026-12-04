@@ -64,6 +64,7 @@ import apap.oneverandah.api.StudyTranslateRequest
 import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyStoryCharactersRequest
 import apap.oneverandah.api.StudyStoryCharactersResponse
+import apap.oneverandah.api.StudyNearSynonym
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyTalkExpression
@@ -3071,7 +3072,14 @@ internal fun StudySentence.normalizedDissected(expectedTokens: List<String>): St
             literalMeaning = match.literalMeaning.trim(),
             register = match.register.trim(),
             contextualMeaning = match.contextualMeaning.trim(),
-            nearSynonyms = match.nearSynonyms.map(String::trim).filter(String::isNotEmpty).distinct(),
+            nearSynonyms = match.nearSynonyms.mapNotNull { synonym ->
+                val synonymText = synonym.text.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                synonym.copy(
+                    text = synonymText,
+                    translation = synonym.translation.trim(),
+                    difference = synonym.difference.trim(),
+                )
+            }.distinctBy(StudyNearSynonym::text),
             situations = match.situations.map(String::trim).filter(String::isNotEmpty).distinct(),
             exampleSentences = match.exampleSentences.mapNotNull { example ->
                 val exampleText = example.text.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null

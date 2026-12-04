@@ -23,6 +23,7 @@ import apap.oneverandah.api.StudyListenCheckRequest
 import apap.oneverandah.api.StudyListenCheckResponse
 import apap.oneverandah.api.StudySessionRequest
 import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.api.StudyNearSynonym
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyWordPlaygroundRequest
@@ -380,7 +381,7 @@ class ChatRoutesTest {
                                     literalMeaning = "greeting",
                                     register = "neutral",
                                     contextualMeaning = "hello",
-                                    nearSynonyms = listOf("hi"),
+                                    nearSynonyms = listOf(StudyNearSynonym("hi")),
                                     exampleSentences = listOf(
                                         StudyExampleSentence(
                                             text = "Hello there.",

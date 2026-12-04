@@ -1,8 +1,22 @@
 package apap.oneverandah.api
 
 import apap.oneverandah.model.Language
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 @Serializable
 data class ChatRequest(
@@ -640,6 +654,55 @@ data class StudyExampleSentence(
     val tokens: List<StudyExampleToken> = emptyList(),
 )
 
+/** A close alternative with a learner-language translation and contrast. */
+@Serializable(with = StudyNearSynonymSerializer::class)
+data class StudyNearSynonym(
+    val text: String,
+    val translation: String = "",
+    val difference: String = "",
+)
+
+/** Accepts old session data where near synonyms were stored as plain strings. */
+object StudyNearSynonymSerializer : KSerializer<StudyNearSynonym> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("StudyNearSynonym") {
+        element<String>("text")
+        element<String>("translation")
+        element<String>("difference")
+    }
+
+    override fun deserialize(decoder: Decoder): StudyNearSynonym {
+        val jsonDecoder = decoder as? JsonDecoder
+            ?: throw SerializationException("StudyNearSynonym can only be decoded from JSON")
+        return when (val element = jsonDecoder.decodeJsonElement()) {
+            is JsonPrimitive -> {
+                if (!element.isString) throw SerializationException("StudyNearSynonym string must be text")
+                StudyNearSynonym(text = element.content)
+            }
+            is JsonObject -> StudyNearSynonym(
+                text = element.string("text"),
+                translation = element.string("translation"),
+                difference = element.string("difference"),
+            )
+            else -> throw SerializationException("StudyNearSynonym must be a string or object")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: StudyNearSynonym) {
+        val jsonEncoder = encoder as? JsonEncoder
+            ?: throw SerializationException("StudyNearSynonym can only be encoded as JSON")
+        jsonEncoder.encodeJsonElement(
+            buildJsonObject {
+                put("text", value.text)
+                put("translation", value.translation)
+                put("difference", value.difference)
+            },
+        )
+    }
+
+    private fun JsonObject.string(key: String): String =
+        (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+}
+
 /** One line in a cached Word Recall conversation, paired with its learner-language translation. */
 @Serializable
 data class StudyWordRecallLine(
@@ -665,7 +728,7 @@ data class StudyToken(
     val literalMeaning: String = "",
     val register: String = "",
     val contextualMeaning: String = "",
-    val nearSynonyms: List<String> = emptyList(),
+    val nearSynonyms: List<StudyNearSynonym> = emptyList(),
     val exampleSentences: List<StudyExampleSentence> = emptyList(),
     /** Async word-image job id; poll [StudyPlaygroundImageResponse]. */
     val imageId: String? = null,

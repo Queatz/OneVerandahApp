@@ -17,6 +17,7 @@ import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionRequest
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudyInspectionToken
+import apap.oneverandah.api.StudyNearSynonym
 import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
@@ -202,7 +203,7 @@ object QwenStudyDissectParser {
         val register = obj.string("register").orEmpty()
         val contextual = obj.string("contextualMeaning").orEmpty()
         val situations = obj.stringList("situations")
-        val synonyms = obj.stringList("nearSynonyms")
+        val synonyms = obj.nearSynonymList("nearSynonyms")
         val examples = obj.exampleSentenceList("exampleSentences")
         val hasContent = literal.isNotBlank() ||
             register.isNotBlank() ||
@@ -551,6 +552,30 @@ private fun JsonObject.stringList(key: String): List<String> {
     val array = el as? JsonArray ?: return emptyList()
     return array.mapNotNull { item ->
         runCatching { item.jsonPrimitive.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
+    }
+}
+
+/** Parses structured synonyms and accepts legacy plain-string entries. */
+private fun JsonObject.nearSynonymList(key: String): List<StudyNearSynonym> {
+    val array = this[key] as? JsonArray ?: return emptyList()
+    return array.mapNotNull { item ->
+        when (item) {
+            is JsonObject -> {
+                val text = item.string("text")?.trim()?.takeIf(String::isNotEmpty)
+                    ?: return@mapNotNull null
+                StudyNearSynonym(
+                    text = text,
+                    translation = item.string("translation")?.trim().orEmpty(),
+                    difference = item.string("difference")?.trim().orEmpty(),
+                )
+            }
+            is JsonPrimitive -> {
+                val text = item.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+                    ?: return@mapNotNull null
+                StudyNearSynonym(text = text)
+            }
+            else -> null
+        }
     }
 }
 
@@ -1738,7 +1763,7 @@ class DashScopeStudyAiClient(
         You are a precise language-study assistant for One Verandah residents.
         Dissect ONE sentence only. The user provides the full source text (context), the sentence, and an ordered token list.
         Always return one JSON object and no markdown. The schema is exactly:
-        {"sentenceText":"the sentence","translation":"the full sentence translation","tokens":[{"text":"token","literalMeaning":"...","register":"...","contextualMeaning":"...","situations":["...","...","..."],"nearSynonyms":["..."],"exampleSentences":[{"text":"...","translation":"..."},{"text":"...","translation":"..."},{"text":"...","translation":"..."}]}]}
+        {"sentenceText":"the sentence","translation":"the full sentence translation","tokens":[{"text":"token","literalMeaning":"...","register":"...","contextualMeaning":"...","situations":["...","...","..."],"nearSynonyms":[{"text":"source-language synonym","translation":"learner-language translation","difference":"how it differs from the target token"}],"exampleSentences":[{"text":"...","translation":"..."},{"text":"...","translation":"..."},{"text":"...","translation":"..."}] }]}
         Rules:
         - Translate the ENTIRE sentence naturally into the learner's active language '$activeLanguageTag'; put that complete translation in "translation". Do not concatenate individual word glosses.
         - Return tokens for EVERY provided token text, in the SAME order, with EXACTLY the same "text" values. Do not merge, split, drop, or reorder tokens.
@@ -1747,7 +1772,7 @@ class DashScopeStudyAiClient(
         - For every real word or meaningful phrase token, fill all dissection fields.
         - literalMeaning, register, and contextualMeaning MUST be written in the learner's active language '$activeLanguageTag'.
         - register should be a short label such as neutral, formal, informal, colloquial, literary, slang, polite, or an equivalent in the learner's active language.
-        - nearSynonyms: provide 2–5 near synonyms or close alternatives when natural; otherwise an empty array is allowed only for punctuation.
+        - nearSynonyms: provide 2–5 near synonyms or close alternatives when natural; otherwise an empty array is allowed only for punctuation. Return each as an object with "text" in the source language '$textLanguageTag', "translation" in the learner's active language '$activeLanguageTag', and "difference" as a brief explanation in the learner's active language of how this alternative differs from the target token in meaning, nuance, register, or usage. Both "translation" and "difference" are required and must be non-empty. Explain how each differs from the target token; do not merely give another definition.
         - exampleSentences: for every dissectable word/phrase provide exactly 3 short, natural example objects. Each object MUST include "text" written in the source language (tag '$textLanguageTag') and "translation" written in the learner's active language '$activeLanguageTag'. Never leave translation blank for a non-empty example. Do not put plain strings in exampleSentences.
         - Choose example sentence forms from statement/declarative, question/interrogative, command/imperative, exclamation/exclamatory, and minor/fragment. Do NOT make all three examples declarative; vary the forms, using at least two distinct forms and a question, command, exclamation, or fragment where natural.
         - Each example sentence for a word MUST use the same contextual meaning that the word has in the supplied source sentence. Use the word in that exact sense, not merely its literal/dictionary meaning; for example, when a word means "very" in context, its examples must use "very," not a different sense such as "beautiful." Translate each example according to that same sense.

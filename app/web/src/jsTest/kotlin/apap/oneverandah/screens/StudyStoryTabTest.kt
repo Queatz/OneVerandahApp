@@ -101,6 +101,23 @@ class StudyStoryTabTest {
     }
 
     @Test
+    fun `emphasis image lookahead wraps and never repeats current position`() {
+        val words = listOf("one", "two", "three", "four", "five").mapIndexed { index, text ->
+            StudyEmphasisWord(0, index, StudyToken(text))
+        }
+
+        assertEquals(
+            listOf("one", "two", "three"),
+            studyEmphasisUpcomingWords(words, currentIndex = 4).map { it.token.text },
+        )
+        assertEquals(
+            listOf("two"),
+            studyEmphasisUpcomingWords(words.take(2), currentIndex = 0).map { it.token.text },
+        )
+        assertTrue(studyEmphasisUpcomingWords(words.take(1), currentIndex = 0).isEmpty())
+    }
+
+    @Test
     fun `translation ranges skip malformed sentence mappings without dropping full text`() {
         val inspection = StudyInspection(
             translation = "Bonjour. Au revoir.",

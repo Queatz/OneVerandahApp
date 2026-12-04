@@ -2719,6 +2719,9 @@ private fun StudySessionContent(
             StudySessionMode.TRANSLATION -> StudyTranslationTab(
                 session = session,
                 strings = strings,
+                onPlaySentence = { sentenceIndex ->
+                    sentenceAudio["sentence-$sentenceIndex"]?.url?.let(::playAudio)
+                },
             )
             StudySessionMode.EMPHASIS -> StudyEmphasisTab(
                 session = session,
@@ -2726,6 +2729,14 @@ private fun StudySessionContent(
                 wordImageFailed = wordImageFailed,
                 strings = strings,
                 onRetryWordImage = onRetryWordImage,
+                shouldAutoPlay = mode != StudySessionMode.ALL,
+                onPlayToken = { sentenceIndex, tokenIndex, tokenText ->
+                    selectedRef = StudyTokenRef(sentenceIndex, tokenIndex)
+                    playStudyToken(sentenceIndex, tokenIndex, tokenText)
+                },
+                onPlaySentence = { sentenceIndex ->
+                    sentenceAudio["sentence-$sentenceIndex"]?.url?.let(::playAudio)
+                },
             )
             StudySessionMode.WORDS -> {
                 StudyWordsTab(
@@ -3304,7 +3315,7 @@ internal fun studyInspectionRanges(inspection: StudyInspection): List<StudyInspe
 private fun StudyInspectionTranslationParagraph(
     inspection: StudyInspection,
     selectedSentence: String?,
-    onSentenceSelected: (String?) -> Unit,
+    onSentenceClicked: (String) -> Unit,
 ) {
     val text = inspection.translation
     val ranges = studyInspectionRanges(inspection)
@@ -3329,7 +3340,7 @@ private fun StudyInspectionTranslationParagraph(
                     property("text-align", "left")
                     property("cursor", "pointer")
                 }
-                onClick { onSentenceSelected(if (selected) null else sourceKey) }
+                onClick { onSentenceClicked(sourceKey) }
             }) {
                 StudyInspectionSentenceText(
                     text = range.sentence.translatedText,
@@ -3348,6 +3359,7 @@ private fun StudyInspectionTranslationParagraph(
 private fun StudyTranslationTab(
     session: StudySessionResponse,
     strings: UiStrings,
+    onPlaySentence: (Int) -> Unit,
 ) {
     var selectedSentence by remember(session.text) { mutableStateOf<String?>(null) }
     val inspection = session.inspection
@@ -3380,7 +3392,10 @@ private fun StudyTranslationTab(
                         property("text-align", "left")
                         property("cursor", "pointer")
                     }
-                    onClick { selectedSentence = if (selectedSentence == sourceKey) null else sourceKey }
+                    onClick {
+                        selectedSentence = if (selectedSentence == sourceKey) null else sourceKey
+                        onPlaySentence(index)
+                    }
                 }) {
                     StudyInspectionSentenceText(
                         text = sentence.text,
@@ -3398,7 +3413,11 @@ private fun StudyTranslationTab(
                 StudyInspectionTranslationParagraph(
                     inspection = inspection,
                     selectedSentence = selectedSentence,
-                    onSentenceSelected = { selectedSentence = it },
+                    onSentenceClicked = { sourceKey ->
+                        selectedSentence = if (selectedSentence == sourceKey) null else sourceKey
+                        val sentenceIndex = session.sentences.indexOfFirst { it.text.trim() == sourceKey }
+                        if (sentenceIndex >= 0) onPlaySentence(sentenceIndex)
+                    },
                 )
             }
             session.inspectionFailed -> {
@@ -3446,6 +3465,38 @@ internal fun studyEmphasisSentenceTokens(
 internal fun nextStudyEmphasisIndex(currentIndex: Int, wordCount: Int): Int =
     if (wordCount <= 0) 0 else (currentIndex + 1).mod(wordCount)
 
+internal const val STUDY_EMPHASIS_IMAGE_LOOKAHEAD = 3
+
+/** Next distinct emphasis positions, wrapping without including the current position. */
+internal fun studyEmphasisUpcomingWords(
+    words: List<StudyEmphasisWord>,
+    currentIndex: Int,
+): List<StudyEmphasisWord> {
+    if (words.size <= 1) return emptyList()
+    val current = currentIndex.mod(words.size)
+    val lookahead = minOf(STUDY_EMPHASIS_IMAGE_LOOKAHEAD, words.size - 1)
+    return (1..lookahead).map { offset -> words[(current + offset).mod(words.size)] }
+}
+
+private fun preloadStudyEmphasisImages(
+    urls: Collection<String>,
+    holders: MutableMap<String, HTMLImageElement>,
+    decoded: MutableMap<String, Boolean>,
+) {
+    urls.map(String::trim).filter(String::isNotEmpty).distinct().forEach { url ->
+        val existing = holders[url]
+        if (existing != null) {
+            if (existing.complete && existing.naturalWidth > 0) decoded[url] = true
+            return@forEach
+        }
+        val image = document.createElement("img") as HTMLImageElement
+        image.onload = { _: Event -> decoded[url] = true }
+        image.src = url
+        holders[url] = image
+        if (image.complete) decoded[url] = image.naturalWidth > 0
+    }
+}
+
 @Composable
 private fun StudyEmphasisTab(
     session: StudySessionResponse,
@@ -3453,13 +3504,36 @@ private fun StudyEmphasisTab(
     wordImageFailed: Map<String, Boolean>,
     strings: UiStrings,
     onRetryWordImage: (Int, Int) -> Unit,
+    shouldAutoPlay: Boolean,
+    onPlayToken: (sentenceIndex: Int, tokenIndex: Int, tokenText: String) -> Unit,
+    onPlaySentence: (sentenceIndex: Int) -> Unit,
 ) {
     val words = remember(session.text, session.sentences) { studyEmphasisWords(session) }
     var currentIndex by remember(session.text) { mutableStateOf(0) }
     val current = words.getOrNull(currentIndex.coerceIn(0, (words.size - 1).coerceAtLeast(0)))
-    LaunchedEffect(messageId, current?.sentenceIndex, current?.tokenIndex, current?.token?.imageUrl) {
-        if (current != null && current.token.imageUrl.isNullOrBlank()) {
-            onRetryWordImage(current.sentenceIndex, current.tokenIndex)
+    val upcomingWords = studyEmphasisUpcomingWords(words, currentIndex)
+    val upcomingKeys = upcomingWords.map { Triple(it.sentenceIndex, it.tokenIndex, it.token.imageUrl) }
+    val preloadUrls = listOfNotNull(current?.token?.imageUrl) + upcomingWords.mapNotNull { it.token.imageUrl }
+    val imagePreloaders = remember(messageId) { mutableMapOf<String, HTMLImageElement>() }
+    val decodedImages = remember(messageId) { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(messageId, current?.sentenceIndex, current?.tokenIndex, current?.token?.imageUrl, upcomingKeys) {
+        current?.takeIf { it.token.imageUrl.isNullOrBlank() }?.let {
+            onRetryWordImage(it.sentenceIndex, it.tokenIndex)
+        }
+        upcomingWords.filter { it.token.imageUrl.isNullOrBlank() }.forEach {
+            onRetryWordImage(it.sentenceIndex, it.tokenIndex)
+        }
+        preloadStudyEmphasisImages(preloadUrls, imagePreloaders, decodedImages)
+    }
+    var replayRequest by remember(session.text) { mutableStateOf(0) }
+    var consumedReplayRequest by remember(session.text) { mutableStateOf(0) }
+    LaunchedEffect(messageId, current?.sentenceIndex, current?.tokenIndex, shouldAutoPlay, replayRequest) {
+        val manuallyRequested = replayRequest != consumedReplayRequest
+        consumedReplayRequest = replayRequest
+        if ((shouldAutoPlay || manuallyRequested) && current != null) {
+            onPlayToken(current.sentenceIndex, current.tokenIndex, current.token.text)
+            delay(1_000)
+            onPlaySentence(current.sentenceIndex)
         }
     }
     Div(attrs = {
@@ -3485,10 +3559,19 @@ private fun StudyEmphasisTab(
             Div(attrs = { classes(Styles.studyEmphasisSentence) }) {
                 sentenceTokens.forEach { sentenceToken ->
                     if (sentenceToken.emphasized) {
-                        Span(attrs = { classes(Styles.studyEmphasisWord) }) {
-                            if (!token.imageUrl.isNullOrBlank()) {
-                                Img(src = token.imageUrl!!, alt = strings.chatStudyWordImageAlt, attrs = {
-                                    classes(Styles.studyWordImage, Styles.studyEmphasisImage)
+                        Span(attrs = {
+                            classes(Styles.studyEmphasisWord)
+                            attr("role", "button")
+                            attr("tabindex", "0")
+                            onClick {
+                                replayRequest += 1
+                            }
+                        }) {
+                            val imageUrl = token.imageUrl?.takeIf(String::isNotBlank)
+                            if (imageUrl != null) {
+                                Img(src = imageUrl, alt = strings.chatStudyWordImageAlt, attrs = {
+                                    classes(Styles.studyEmphasisImage)
+                                    if (decodedImages[imageUrl] == true) classes(Styles.studyEmphasisImageLoaded)
                                 })
                             } else {
                                 Div(attrs = { classes(Styles.studyEmphasisImagePlaceholder) }) {
@@ -7371,7 +7454,20 @@ internal fun StudyTokenDetail(
                 }
                 if (token.nearSynonyms.isNotEmpty()) {
                     Span(attrs = { classes(Styles.wordDefinitionLabel) }) { Text(strings.chatStudySynonyms) }
-                    P { Text(token.nearSynonyms.joinToString(separator = " · ")) }
+                    token.nearSynonyms.forEach { synonym ->
+                        P {
+                            Text(buildString {
+                                append(synonym.text)
+                                synonym.translation.takeIf(String::isNotBlank)?.let {
+                                    append(" — ")
+                                    append(it)
+                                }
+                            })
+                        }
+                        if (synonym.difference.isNotBlank()) {
+                            P { Text(synonym.difference) }
+                        }
+                    }
                 }
                 Span(attrs = { classes(Styles.wordDefinitionLabel) }) { Text(strings.chatStudyExamples) }
                 when {
