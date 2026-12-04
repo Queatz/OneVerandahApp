@@ -421,6 +421,8 @@ object Styles {
     const val studySessionSectionTitle = "study-session-section-title"
     const val studyWordsTable = "study-words-table"
     const val studyWordsWord = "study-words-word"
+    const val studyWordsReveal = "study-words-reveal"
+    const val studyWordsRevealed = "study-words-revealed"
     const val studySessionRemoveBtn = "study-session-remove-btn"
     const val studySessionBody = "study-session-body"
     const val studySessionHint = "study-session-hint"
@@ -3586,6 +3588,27 @@ object Styles {
             font-weight: 600;
             cursor: pointer;
             text-align: left;
+        }
+        .${studyWordsReveal} {
+            display: inline-flex;
+            min-width: 32px;
+            min-height: 32px;
+            align-items: center;
+            justify-content: center;
+            color: var(--md-sys-color-on-surface-variant);
+        }
+        .${studyWordsReveal} .${materialSymbols} { font-size: 20px; }
+        .${studyWordsRevealed} {
+            display: inline-block;
+            transform-origin: center;
+            animation: study-words-reveal 580ms cubic-bezier(.2,.8,.25,1.15) both;
+        }
+        @keyframes study-words-reveal {
+            0% { transform: scale(.72) rotate(-5deg); }
+            45% { transform: scale(1.13) rotate(4deg); }
+            65% { transform: scale(.96) rotate(-3deg); }
+            82% { transform: scale(1.03) rotate(1.5deg); }
+            100% { transform: scale(1) rotate(0); }
         }
         .${studySessionCard} {
             position: relative;

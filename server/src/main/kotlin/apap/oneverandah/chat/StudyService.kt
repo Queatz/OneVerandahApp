@@ -56,6 +56,9 @@ import apap.oneverandah.api.StudySentenceImageResponse
 import apap.oneverandah.api.StudyIntentResponse
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionRequest
+import apap.oneverandah.api.StudyDescribePassage
+import apap.oneverandah.api.StudyDescribeRequest
+import apap.oneverandah.api.STUDY_DESCRIBE_PASSAGE_COUNT
 import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyQaResponse
 import apap.oneverandah.api.StudySessionRequest
@@ -370,6 +373,8 @@ interface StudyAiClient {
     suspend fun answerStudyQa(request: StudyQaRequest): String = ""
     suspend fun inspectStudyTranslation(request: StudyInspectionRequest): StudyInspection =
         StudyInspection(translation = "", sentences = emptyList())
+    suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> =
+        throw UnsupportedOperationException("Study Describe generation is not implemented by this AI client")
 
     /**
      * Turns a learner prompt into the study text they meant (e.g. generate
@@ -501,6 +506,37 @@ class StudyService(
         }.toMap()
         val orderedSentences = request.sentences.mapNotNull(sentencesBySource::get)
         return StudyInspection(translation = translation, sentences = orderedSentences)
+    }
+
+    suspend fun generateStudyDescribe(rawRequest: StudyDescribeRequest): List<StudyDescribePassage> {
+        val request = requireNotNull(rawRequest.normalizedOrNull()) {
+            "Study Describe requires non-blank study text"
+        }
+        val generated = aiClient.generateStudyDescribe(request)
+        require(generated.size == STUDY_DESCRIBE_PASSAGE_COUNT) {
+            "Study Describe must generate exactly $STUDY_DESCRIBE_PASSAGE_COUNT passages"
+        }
+        return generated.mapIndexed { index, passage ->
+            val title = passage.title.trim()
+            val text = passage.text.trim()
+            val translation = passage.translation.trim()
+            require(title.isNotEmpty()) { "Study Describe passage ${index + 1} must have a title" }
+            require(text.isNotEmpty()) { "Study Describe passage ${index + 1} must have target-language text" }
+            require(translation.isNotEmpty()) { "Study Describe passage ${index + 1} must have a translation" }
+            val sentences = passage.sentences.map { sentence ->
+                val sourceText = sentence.sourceText.trim()
+                val translatedText = sentence.translatedText.trim()
+                require(sourceText.isNotEmpty() && text.contains(sourceText)) {
+                    "Study Describe passage ${index + 1} has a sentence outside its target-language text"
+                }
+                require(translatedText.isNotEmpty() && translation.contains(translatedText)) {
+                    "Study Describe passage ${index + 1} has a sentence outside its translation"
+                }
+                sentence.copy(sourceText = sourceText, translatedText = translatedText)
+            }
+            require(sentences.isNotEmpty()) { "Study Describe passage ${index + 1} must include sentence mappings" }
+            passage.copy(title = title, text = text, translation = translation, sentences = sentences)
+        }
     }
 
     suspend fun prepareText(rawRequest: StudyBuildRequest): String {

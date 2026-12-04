@@ -5,6 +5,7 @@ import apap.oneverandah.api.StudyBuildElementKind
 import apap.oneverandah.api.StudyBuildMode
 import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyDissectSentenceRequest
+import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudyExamSceneRequest
 import apap.oneverandah.api.StudyInspectionRequest
@@ -58,6 +59,7 @@ class StudyBuildTasks(
             StudyBuildElementKind.TALK_EXPRESSION -> renderTalkExpression(record, task)
             StudyBuildElementKind.TALK_AUDIO -> renderTalkAudio(record, task)
             StudyBuildElementKind.INSPECTION -> inspectTranslation(record)
+            StudyBuildElementKind.DESCRIBE -> generateDescribe(record)
         }
         verifyTalkTaskResult(task)
     }
@@ -187,6 +189,53 @@ class StudyBuildTasks(
                     inspection = inspection,
                     inspectionAttempted = true,
                     inspectionFailed = false,
+                ),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
+    }
+
+    private suspend fun generateDescribe(record: SavedStudySessionRecord) {
+        val current = store.findById(record.id) ?: return
+        if (current.session.describe != null) return
+        val started = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.describe != null) return@update null
+            latest.copy(
+                session = latest.session.copy(describeAttempted = true, describeFailed = false),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(started.toApi()))
+        val examples = (
+            started.session.practiceSentences + started.session.sentences.flatMap { sentence ->
+                sentence.tokens.flatMap { it.exampleSentences }
+            }
+        ).distinctBy { it.text.trim() }.filter { it.text.isNotBlank() }
+        val describe = try {
+            studyService.generateStudyDescribe(
+                StudyDescribeRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                    examples = examples,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val failed = store.update(record.id, immediate = true) { latest ->
+                if (latest.session.describe != null) return@update latest
+                latest.copy(session = latest.session.copy(describeAttempted = true, describeFailed = true))
+            }
+            failed?.let { store.publish(record.id, StudyBuildEvent.Snapshot(it.toApi())) }
+            throw failure
+        }
+        val updated = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.describe != null) return@update latest
+            latest.copy(
+                session = latest.session.copy(
+                    describe = describe,
+                    describeAttempted = true,
+                    describeFailed = false,
                 ),
             )
         } ?: return
@@ -714,5 +763,6 @@ class StudyBuildTasks(
         }
 
         StudyBuildElementKind.INSPECTION -> record.session.inspection != null || record.session.inspectionAttempted
+        StudyBuildElementKind.DESCRIBE -> record.session.describe != null
     }
 }

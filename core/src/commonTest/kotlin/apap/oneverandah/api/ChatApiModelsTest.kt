@@ -74,6 +74,18 @@ class ChatApiModelsTest {
         assertEquals(listOf("Hello."), inspection?.sentences)
         assertEquals("fr", inspection?.languageTag)
         assertNull(StudyInspectionRequest("Hello.", "en", "fr", emptyList()).normalizedOrNull())
+
+        val describe = StudyDescribeRequest(
+            text = " Hello. ",
+            textLanguageTag = "en-US",
+            languageTag = "French",
+            examples = listOf(StudyExampleSentence(" Example. ", " Exemple. "), StudyExampleSentence(" ", "ignored")),
+        ).normalizedOrNull()
+        assertEquals("Hello.", describe?.text)
+        assertEquals("en", describe?.textLanguageTag)
+        assertEquals("fr", describe?.languageTag)
+        assertEquals(listOf(StudyExampleSentence("Example.", "Exemple.")), describe?.examples)
+        assertNull(StudyDescribeRequest(" ", "en", "fr").normalizedOrNull())
     }
 
     @Test
@@ -94,16 +106,34 @@ class ChatApiModelsTest {
                     ),
                 ),
             ),
+            describe = listOf(
+                StudyDescribePassage(
+                    title = "A morning",
+                    text = "I wake up.",
+                    translation = "Je me réveille.",
+                    sentences = listOf(
+                        StudyInspectionSentence(
+                            sourceText = "I wake up.",
+                            translatedText = "Je me réveille.",
+                        ),
+                    ),
+                ),
+            ),
+            describeAttempted = true,
         )
 
         val decoded = json.decodeFromString<StudySessionResponse>(json.encodeToString(original))
         assertEquals(original.qa, decoded.qa)
         assertEquals(original.inspection, decoded.inspection)
+        assertEquals(original.describe, decoded.describe)
+        assertTrue(decoded.describeAttempted)
         val oldSession = json.decodeFromString<StudySessionResponse>(
             """{"text":"Hello.","textLanguageTag":"en","sentences":[{"text":"Hello.","tokens":[]}]}""",
         )
         assertEquals(emptyList(), oldSession.qa)
         assertNull(oldSession.inspection)
+        assertNull(oldSession.describe)
+        assertEquals(false, oldSession.describeAttempted)
     }
 
     @Test

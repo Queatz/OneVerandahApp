@@ -2,6 +2,7 @@ package apap.oneverandah.chat
 
 import apap.oneverandah.api.StudyBuildState
 import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyExamScene
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyInspection
@@ -113,6 +114,15 @@ class StudySessionMergeTest {
                     translation = "Hello.",
                     sentences = listOf(StudyInspectionSentence("Xin chào.", "Hello.")),
                 ),
+                describe = listOf(
+                    StudyDescribePassage(
+                        title = "A greeting",
+                        text = "I say xin chào.",
+                        translation = "Je dis xin chào.",
+                        sentences = listOf(StudyInspectionSentence("I say xin chào.", "Je dis xin chào.")),
+                    ),
+                ),
+                describeAttempted = true,
             ),
             build = build,
         )
@@ -188,6 +198,9 @@ class StudySessionMergeTest {
         assertEquals(talkWorld, merged.session.talkWorld)
         assertEquals(stored.session.qa, merged.session.qa)
         assertEquals(stored.session.inspection, merged.session.inspection)
+        assertEquals(stored.session.describe, merged.session.describe)
+        assertEquals(true, merged.session.describeAttempted)
+        assertEquals(false, merged.session.describeFailed)
         assertEquals(build, merged.build)
         assertEquals(stored.createdAt, merged.createdAt)
     }

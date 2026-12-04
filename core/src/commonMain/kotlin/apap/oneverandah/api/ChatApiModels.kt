@@ -315,6 +315,37 @@ data class StudyInspection(
     val sentences: List<StudyInspectionSentence> = emptyList(),
 )
 
+@Serializable
+data class StudyDescribeRequest(
+    val text: String,
+    val textLanguageTag: String,
+    val languageTag: String,
+    val examples: List<StudyExampleSentence> = emptyList(),
+) {
+    fun normalizedOrNull(): StudyDescribeRequest? {
+        val normalizedText = text.trim().takeIf(String::isNotEmpty) ?: return null
+        return copy(
+            text = normalizedText,
+            textLanguageTag = Language.normalizeContentTag(textLanguageTag),
+            languageTag = Language.normalizeLearnerLanguageTag(languageTag),
+            examples = examples.mapNotNull { example ->
+                val exampleText = example.text.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                example.copy(text = exampleText, translation = example.translation.trim())
+            },
+        )
+    }
+}
+
+@Serializable
+data class StudyDescribePassage(
+    val title: String,
+    val text: String,
+    val translation: String,
+    val sentences: List<StudyInspectionSentence> = emptyList(),
+)
+
+const val STUDY_DESCRIBE_PASSAGE_COUNT = 4
+
 /**
  * Study text produced from a learner prompt (parse mode).
  *
@@ -381,6 +412,11 @@ data class StudySessionResponse(
     /** True once inspection generation has started, including when its sole attempt fails. */
     val inspectionAttempted: Boolean = false,
     val inspectionFailed: Boolean = false,
+    /** First-person generated passages, created lazily when Describe is opened. */
+    val describe: List<StudyDescribePassage>? = null,
+    /** True once Describe was opened and generation was requested. */
+    val describeAttempted: Boolean = false,
+    val describeFailed: Boolean = false,
 )
 
 @Serializable
@@ -1377,6 +1413,7 @@ enum class StudyBuildElementKind {
     TALK_EXPRESSION,
     TALK_AUDIO,
     INSPECTION,
+    DESCRIBE,
 }
 
 @Serializable

@@ -355,6 +355,40 @@ class StudyBuildPlannerTest {
         )
     }
 
+    @Test
+    fun `describe is planned only after it is requested and sentence dissections settle`() {
+        val source = session(
+            sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.PENDING)))),
+            describeAttempted = true,
+        )
+        val building = record(
+            state = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            currentSession = source,
+            name = "Greeting",
+        )
+
+        assertTrue(planner.plan(building).none { it.element.kind == StudyBuildElementKind.DESCRIBE })
+        val describeTask = planner.plan(
+            building.copy(
+                session = source.copy(
+                    sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.READY)))),
+                ),
+            ),
+        ).single { it.element.kind == StudyBuildElementKind.DESCRIBE }
+        assertEquals(StudyBuildTaskPriority.URGENT, describeTask.priority)
+        assertTrue(
+            planner.plan(building.copy(session = source.copy(
+                describe = listOf(
+                    apap.oneverandah.api.StudyDescribePassage("A greeting", "Xin.", "Hello."),
+                ),
+            ))).none { it.element.kind == StudyBuildElementKind.DESCRIBE },
+        )
+        assertTrue(
+            planner.plan(building.copy(session = source.copy(describeAttempted = false)))
+                .none { it.element.kind == StudyBuildElementKind.DESCRIBE },
+        )
+    }
+
     private fun record(
         state: StudyBuildState,
         request: StudyBuildRequest? = null,
@@ -378,6 +412,7 @@ class StudyBuildPlannerTest {
         text: String = "Xin.",
         sentences: List<StudySentence> = emptyList(),
         inspectionAttempted: Boolean = true,
+        describeAttempted: Boolean = false,
         characters: List<StudyStoryCharacter> = emptyList(),
         playScenarios: List<apap.oneverandah.api.StudyPlayScenario> = emptyList(),
         examScene: StudyExamScene? = null,
@@ -387,6 +422,7 @@ class StudyBuildPlannerTest {
         textLanguageTag = "vi",
         sentences = sentences,
         inspectionAttempted = inspectionAttempted,
+        describeAttempted = describeAttempted,
         characters = characters,
         playScenarios = playScenarios,
         examScene = examScene,

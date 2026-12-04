@@ -7,10 +7,13 @@ import apap.oneverandah.api.StudyBuildRequest
 import apap.oneverandah.api.StudyBuildRetryRequest
 import apap.oneverandah.api.StudyBuildJournalOutcome
 import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.StudyDescribePassage
+import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyExamBeat
 import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExamScene
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyTalkScene
@@ -42,6 +45,63 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 class StudyBuildServiceTest {
+    @Test
+    fun `recovery low priority does not downgrade Describe`() {
+        val describe = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.DESCRIBE))
+        val chunks = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.CHUNKS))
+
+        assertEquals(StudyBuildTaskPriority.URGENT, describe.withRecoveryPriority(lowPriority = true).priority)
+        assertEquals(StudyBuildTaskPriority.LOW, chunks.withRecoveryPriority(lowPriority = true).priority)
+    }
+
+    @Test
+    fun `Describe is queued by an explicit retry and is not generated again`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = InMemoryStudySessionsRepository()
+        val devices = DeviceService(InMemoryDeviceRepository())
+        val token = devices.issueToken().deviceToken
+        val events = CopyOnWriteArrayList<String>()
+        val ai = FakeBuildStudyAi(events)
+        val images = FakeBuildImageGenerator(events)
+        val (_, service) = harness(repository, devices, ai, images, scope)
+        try {
+            val created = service.create(
+                token,
+                StudyBuildRequest(text = "Hello.", languageTag = "en", sourceMessageId = "describe-on-open"),
+            )
+            val complete = awaitTerminal(service, created.id)
+            assertEquals(StudyBuildStatus.COMPLETE, complete.build?.status)
+            assertEquals(null, complete.session.describe)
+            assertEquals(0, ai.describeCalls.get())
+
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE))),
+            )
+            val described = withTimeout(10_000L) {
+                var saved = service.getSession(created.id) ?: error("Study session disappeared")
+                while (saved.session.describe == null) {
+                    delay(5L)
+                    saved = service.getSession(created.id) ?: error("Study session disappeared")
+                }
+                saved
+            }
+            assertEquals(4, described.session.describe?.size)
+            assertEquals(1, ai.describeCalls.get())
+
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE))),
+            )
+            delay(50L)
+            assertEquals(1, ai.describeCalls.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test
     fun `talk generation repairs replies outside the study vocabulary pool`() = runBlocking {
         val ai = FakeBuildStudyAi(CopyOnWriteArrayList(), invalidTalkReply = true)
@@ -716,6 +776,21 @@ class StudyBuildServiceTest {
         val skeletonStarted = CompletableDeferred<Unit>()
         val skeletonFinished = CompletableDeferred<Unit>()
         val talkWorldStarted = CompletableDeferred<Unit>()
+        val describeCalls = AtomicInteger()
+
+        override suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> {
+            describeCalls.incrementAndGet()
+            return (1..4).map { index ->
+                val target = "I remember ${request.text}."
+                val translation = "Je me souviens de la leçon."
+                StudyDescribePassage(
+                    title = "Memory $index",
+                    text = target,
+                    translation = translation,
+                    sentences = listOf(StudyInspectionSentence(target, translation)),
+                )
+            }
+        }
 
         override suspend fun generateStudyIntent(request: StudyGenerationRequest): String =
             "Prepared: ${request.text}"

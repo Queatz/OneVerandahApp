@@ -5,6 +5,8 @@ import apap.oneverandah.api.StudyBuildMode
 import apap.oneverandah.api.StudyChunk
 import apap.oneverandah.api.StudyBuildRequest
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyDescribePassage
+import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyExamBeat
 import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExamScene
@@ -54,6 +56,40 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 
 class StudyServiceTest {
+    @Test
+    fun `Describe generation requires four titled passages with sentence mappings`() = runBlocking {
+        val passage = StudyDescribePassage(
+            title = "A morning",
+            text = "I wake up.",
+            translation = "Je me réveille.",
+            sentences = listOf(StudyInspectionSentence("I wake up.", "Je me réveille.")),
+        )
+        val request = StudyDescribeRequest("I wake up.", "en", "fr")
+        val service = StudyService(
+            aiClient = object : StudyAiClient by FakeStudyAiClient() {
+                override suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> =
+                    (1..4).map { passage.copy(title = "Morning $it") }
+            },
+        )
+
+        val generated = service.generateStudyDescribe(request)
+
+        assertEquals(4, generated.size)
+        assertEquals("Morning 1", generated.first().title)
+        assertFailsWith<IllegalArgumentException> {
+            runBlocking {
+                StudyService(
+                    aiClient = object : StudyAiClient by FakeStudyAiClient() {
+                        override suspend fun generateStudyDescribe(
+                            request: StudyDescribeRequest,
+                        ): List<StudyDescribePassage> = listOf(passage)
+                    },
+                ).generateStudyDescribe(request)
+            }
+        }
+        Unit
+    }
+
     @Test
     fun `Talk expression forwards configured character image size`() = runBlocking {
         var actualSize: String? = null

@@ -103,6 +103,11 @@ object StudySessionMerge {
             inspection = stored.inspection ?: incoming.inspection,
             inspectionAttempted = stored.inspectionAttempted || incoming.inspectionAttempted,
             inspectionFailed = stored.inspectionFailed || incoming.inspectionFailed,
+            describe = stored.describe ?: incoming.describe,
+            describeAttempted = stored.describeAttempted || incoming.describeAttempted ||
+                    stored.describe != null || incoming.describe != null,
+            describeFailed = (stored.describe == null && incoming.describe == null) &&
+                    (stored.describeFailed || incoming.describeFailed),
         )
     }
 

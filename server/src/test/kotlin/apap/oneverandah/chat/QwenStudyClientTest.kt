@@ -3,6 +3,7 @@ package apap.oneverandah.chat
 import apap.oneverandah.api.StudyTranslateRequest
 import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyExampleToken
 import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyChunk
@@ -269,6 +270,50 @@ class QwenStudyClientTest {
         assertEquals(null, inspection.sentences.single().sourceTokens.first().mappingId)
         assertEquals("1", inspection.sentences.single().sourceTokens[1].mappingId)
         assertEquals("1", inspection.sentences.single().translatedTokens[1].mappingId)
+    }
+
+    @Test
+    fun `Describe prompt requests natural vocabulary reuse and parses four mapped passages`() = runBlocking {
+        val requestBodies = mutableListOf<String>()
+        val passage = """
+            {"title":"A morning","text":"I wake.","translation":"Je me lève.","sentences":[{"sourceText":"I wake.","translatedText":"Je me lève.","sourceTokens":[{"text":"I ","mappingId":"1"},{"text":"wake."}],"translatedTokens":[{"text":"Je ","mappingId":"1"},{"text":"me lève."}]}]}
+        """.trimIndent()
+        val response = """{"passages":[$passage,$passage,$passage,$passage]}"""
+        val engine = MockEngine { request ->
+            requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            respond(
+                content = qwenChatResponse(response),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        val passages = ai.generateStudyDescribe(
+            StudyDescribeRequest(
+                text = "I wake.",
+                textLanguageTag = "en",
+                languageTag = "fr",
+                examples = listOf(StudyExampleSentence("I wake early.", "Je me lève tôt.")),
+            ),
+        )
+
+        assertEquals(4, passages.size)
+        assertEquals("1", passages.first().sentences.single().sourceTokens.first().mappingId)
+        assertEquals("1", passages.first().sentences.single().translatedTokens.first().mappingId)
+        assertContains(requestBodies.single(), "80%")
+        assertContains(requestBodies.single(), "first-person")
+        assertContains(requestBodies.single(), "spoken turn of about 3–6 connected sentences")
+        assertContains(requestBodies.single(), "Avoid one short standalone sentence per fact")
+        assertContains(requestBodies.single(), "ကျွန်တော်က မြန်မာပြည်မှာ မွေးတယ်")
+        assertContains(requestBodies.single(), "I'm from Mandalay, you know")
+        assertContains(requestBodies.single(), "English (en)")
+        assertContains(requestBodies.single(), "French (fr)")
+        assertContains(requestBodies.single(), "\"temperature\":0.65")
+        assertContains(requestBodies.single(), "I wake early.")
+        assertContains(requestBodies.single(), "I wake.")
+        client.close()
     }
 
     @Test

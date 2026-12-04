@@ -65,6 +65,46 @@ class StudyBuildQueueTest {
     }
 
     @Test
+    fun `urgent Describe runs before queued high priority text work`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val store = StudySessionStore(InMemoryStudySessionsRepository(), scope = scope)
+        store.create(record())
+        val completed = CompletableDeferred<List<StudyBuildElementKind>>()
+        val calls = mutableListOf<StudyBuildElementKind>()
+        val queue = StudyBuildQueue(
+            store = store,
+            executor = StudyBuildTaskExecutor { task ->
+                synchronized(calls) {
+                    calls += task.element.kind
+                    if (calls.size == 3) completed.complete(calls.toList())
+                }
+            },
+            scope = scope,
+            textWorkers = 1,
+            imageWorkers = 1,
+        )
+        val backlog = listOf(
+            StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.CHUNKS)),
+            StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.NAME)),
+        )
+        val describe = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.DESCRIBE))
+
+        try {
+            queue.enqueue(backlog)
+            queue.enqueue(listOf(describe))
+            queue.start()
+
+            val order = withTimeout(2_000L) { completed.await() }
+            assertEquals(
+                listOf(StudyBuildElementKind.DESCRIBE, StudyBuildElementKind.CHUNKS, StudyBuildElementKind.NAME),
+                order,
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `dropping idle work preserves running tasks and allows a fresh enqueue`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val store = StudySessionStore(InMemoryStudySessionsRepository(), scope = scope)

@@ -75,6 +75,8 @@ class LocalizationTest {
             val strings = stringsFor(lang)
             assertTrue(strings.appTitle.isNotBlank())
             assertTrue(strings.languageName.isNotBlank())
+            assertTrue(strings.chatDescribe.tab.isNotBlank())
+            assertTrue(strings.chatDescribe.retry.isNotBlank())
             assertTrue(flagFor(lang).isNotBlank())
         }
     }

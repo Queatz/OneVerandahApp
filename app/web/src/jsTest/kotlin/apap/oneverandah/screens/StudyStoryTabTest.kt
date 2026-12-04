@@ -30,6 +30,7 @@ class StudyStoryTabTest {
         assertEquals(
             listOf(
                 StudySessionMode.TRANSLATION,
+                StudySessionMode.DESCRIBE,
                 StudySessionMode.STUDY,
                 StudySessionMode.STORY,
                 StudySessionMode.ADVENTURE,

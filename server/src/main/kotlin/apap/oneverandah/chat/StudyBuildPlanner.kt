@@ -9,7 +9,7 @@ import apap.oneverandah.api.StudyTalkAudioKind
 
 enum class StudyBuildTaskPool { TEXT, IMAGE }
 
-enum class StudyBuildTaskPriority { HIGH, LOW }
+enum class StudyBuildTaskPriority { URGENT, HIGH, LOW }
 
 data class StudyBuildTask(
     val sessionId: String,
@@ -30,11 +30,16 @@ data class StudyBuildTask(
             else -> StudyBuildTaskPool.TEXT
         }
     val priority: StudyBuildTaskPriority
-        get() = priorityOverride ?: if (element.kind == StudyBuildElementKind.WORD_IMAGE) {
-            StudyBuildTaskPriority.LOW
-        } else {
-            StudyBuildTaskPriority.HIGH
+        get() = priorityOverride ?: when (element.kind) {
+            StudyBuildElementKind.DESCRIBE -> StudyBuildTaskPriority.URGENT
+            StudyBuildElementKind.WORD_IMAGE -> StudyBuildTaskPriority.LOW
+            else -> StudyBuildTaskPriority.HIGH
         }
+}
+
+internal fun StudyBuildTask.withRecoveryPriority(lowPriority: Boolean): StudyBuildTask = when {
+    !lowPriority || element.kind == StudyBuildElementKind.DESCRIBE -> this
+    else -> copy(priorityOverride = StudyBuildTaskPriority.LOW)
 }
 
 class StudyBuildPlanner(
@@ -60,7 +65,7 @@ class StudyBuildPlanner(
         val state = record.build ?: return emptyList()
         if (state.status == StudyBuildStatus.COMPLETE || state.status == StudyBuildStatus.PARTIAL) {
             return pendingInspection(record) + pendingChunkBuilds(record) + pendingExampleDissections(record) +
-                    pendingWordRecallScenarios(record) + pendingTalkBuilds(record)
+                    pendingWordRecallScenarios(record) + pendingTalkBuilds(record) + pendingDescribeBuilds(record)
         }
 
         if (record.session.sentences.isEmpty()) {
@@ -170,8 +175,26 @@ class StudyBuildPlanner(
             elements += StudyBuildElement(StudyBuildElementKind.EXAM)
         }
         if (dissectionsSettled && charactersDesigned) elements += pendingTalkBuilds(record)
+        elements += pendingDescribeBuilds(record)
 
         return elements
+    }
+
+    fun incompleteDescribeElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
+        pendingDescribeBuilds(record)
+
+    private fun pendingDescribeBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> {
+        val session = record.session
+        if (!session.describeAttempted || session.describe != null || session.sentences.isEmpty()) return emptyList()
+        val dissectionsSettled = session.sentences.indices.all { index ->
+            session.sentences[index].tokens.none { it.status == StudyTokenStatus.PENDING } ||
+                    isFailed(record, StudyBuildElement(StudyBuildElementKind.DISSECT, sentenceIndex = index))
+        }
+        return if (dissectionsSettled) {
+            listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE))
+        } else {
+            emptyList()
+        }
     }
 
     private fun pendingTalkBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> =

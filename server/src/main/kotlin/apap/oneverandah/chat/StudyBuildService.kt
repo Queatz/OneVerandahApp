@@ -157,7 +157,8 @@ class StudyBuildService(
                         it.element.kind == StudyBuildElementKind.TALK_SCENE_IMAGE ||
                         it.element.kind == StudyBuildElementKind.TALK_EXPRESSION ||
                         it.element.kind == StudyBuildElementKind.TALK_AUDIO ||
-                        it.element.kind == StudyBuildElementKind.INSPECTION
+                        it.element.kind == StudyBuildElementKind.INSPECTION ||
+                        it.element.kind == StudyBuildElementKind.DESCRIBE
             }
         ) {
             record = store.update(key, immediate = true) { current ->
@@ -181,12 +182,24 @@ class StudyBuildService(
         if (record.deviceTokenHash != device.tokenHash) return null
         var shouldPlan = false
         val retried = planningLocks.computeIfAbsent(key) { Mutex() }.withLock {
-            val current = store.findById(key) ?: return@withLock null
-            val currentBuild = current.build ?: return@withLock null
+            var current = store.findById(key) ?: return@withLock null
             val requestedKeys = request.elements.mapTo(mutableSetOf()) { it.key }
+            if (StudyBuildElementKind.DESCRIBE.name in requestedKeys && current.session.describe == null) {
+                current = store.update(key, immediate = true) { latest ->
+                    if (latest.session.describe != null) return@update latest
+                    latest.copy(
+                        session = latest.session.copy(describeAttempted = true, describeFailed = false),
+                    )
+                } ?: return@withLock null
+                store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
+                shouldPlan = true
+            }
+            val currentBuild = current.build ?: return@withLock null
             val candidates = (
                 currentBuild.failed.filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteTalkElements(current)
+                            .filter { request.elements.isEmpty() || it.key in requestedKeys } +
+                        planner.incompleteDescribeElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys }
                 ).distinctBy { it.key }
             if (candidates.isEmpty()) {
@@ -334,10 +347,7 @@ class StudyBuildService(
                     } ?: return@withLock
                 }
             }
-            queue.enqueue(
-                tasks,
-                priorityOverride = if (lowPriority) StudyBuildTaskPriority.LOW else null,
-            )
+            queue.enqueue(tasks.map { it.withRecoveryPriority(lowPriority) })
             if (tasks.isNotEmpty() || queue.hasActive(id)) {
                 publishBuild(record.id)
                 return@withLock

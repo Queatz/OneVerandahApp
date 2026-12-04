@@ -102,6 +102,8 @@ class StudyBuildQueue(
 ) {
     private val log = LoggerFactory.getLogger(StudyBuildQueue::class.java)
     private val attemptLimit = maxAttempts.coerceAtLeast(1)
+    private val textUrgent =
+        kotlinx.coroutines.channels.Channel<StudyBuildTask>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val textHigh =
         kotlinx.coroutines.channels.Channel<StudyBuildTask>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val textLow =
@@ -173,6 +175,7 @@ class StudyBuildQueue(
     private suspend fun receive(pool: StudyBuildTaskPool): StudyBuildTask = select {
         when (pool) {
             StudyBuildTaskPool.TEXT -> {
+                textUrgent.onReceive { it }
                 textHigh.onReceive { it }
                 textLow.onReceive { it }
             }
@@ -386,8 +389,10 @@ class StudyBuildQueue(
 
     private suspend fun send(task: StudyBuildTask) {
         when (task.pool to task.priority) {
+            StudyBuildTaskPool.TEXT to StudyBuildTaskPriority.URGENT -> textUrgent.send(task)
             StudyBuildTaskPool.TEXT to StudyBuildTaskPriority.HIGH -> textHigh.send(task)
             StudyBuildTaskPool.TEXT to StudyBuildTaskPriority.LOW -> textLow.send(task)
+            StudyBuildTaskPool.IMAGE to StudyBuildTaskPriority.URGENT -> imageHigh.send(task)
             StudyBuildTaskPool.IMAGE to StudyBuildTaskPriority.HIGH -> imageHigh.send(task)
             StudyBuildTaskPool.IMAGE to StudyBuildTaskPriority.LOW -> imageLow.send(task)
         }

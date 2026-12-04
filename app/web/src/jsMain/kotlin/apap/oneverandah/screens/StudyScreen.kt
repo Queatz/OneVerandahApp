@@ -39,6 +39,7 @@ import apap.oneverandah.api.SpeechResponse
 import apap.oneverandah.api.SpeechTimingAligner
 import apap.oneverandah.api.SpeechWordTiming
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudyInspectionToken
@@ -677,6 +678,7 @@ fun StudyScreen(
                 StudyBuildElementKind.EXAMPLE_DISSECT,
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
                 StudyBuildElementKind.INSPECTION,
+                StudyBuildElementKind.DESCRIBE,
                 -> Unit
             }
         }
@@ -715,6 +717,7 @@ fun StudyScreen(
                 StudyBuildElementKind.EXAMPLE_DISSECT,
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
                 StudyBuildElementKind.INSPECTION,
+                StudyBuildElementKind.DESCRIBE,
                 -> Unit
             }
         }
@@ -1406,6 +1409,13 @@ fun StudyScreen(
                     val target = studyTarget ?: return@StudySessionPane
                     retryTalkBuildAndSubscribe(target.id)
                 },
+                onOpenDescribe = {
+                    val target = studyTarget ?: return@StudySessionPane
+                    retryStudyBuildElements(
+                        target.id,
+                        listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE)),
+                    )
+                },
                 onPlayScenarioUpdate = { scenarioId, transform ->
                     val targetId = studyTarget?.id ?: return@StudySessionPane
                     updatePlayScenario(targetId, scenarioId, transform)
@@ -1490,11 +1500,16 @@ private fun mergeStudySessionSnapshot(
         return incoming
     }
     val inspection = current.inspection ?: incoming.inspection
+    val describe = current.describe ?: incoming.describe
     return incoming.copy(
         qa = mergeStudyQaTurns(current.qa, incoming.qa),
         inspection = inspection,
         inspectionAttempted = current.inspectionAttempted || incoming.inspectionAttempted || inspection != null,
         inspectionFailed = inspection == null && (current.inspectionFailed || incoming.inspectionFailed),
+        describe = describe,
+        describeAttempted = current.describeAttempted || incoming.describeAttempted || describe != null,
+        describeFailed = current.describe == null && incoming.describe == null &&
+                (current.describeFailed || incoming.describeFailed),
     )
 }
 
@@ -2018,6 +2033,7 @@ private fun StudySessionPane(
     talkFailed: Boolean,
     onRetryTalk: () -> Unit,
     onOpenTalk: () -> Unit,
+    onOpenDescribe: () -> Unit,
     onPlayScenarioUpdate: (String, (StudyPlayScenario) -> StudyPlayScenario) -> Unit,
     onPlayMessageImage: (scenarioId: String, imageId: String, imageUrl: String?) -> Unit,
     onPracticeSentences: (List<StudyExampleSentence>) -> Unit,
@@ -2079,6 +2095,7 @@ private fun StudySessionPane(
                         talkFailed = talkFailed,
                         onRetryTalk = onRetryTalk,
                         onOpenTalk = onOpenTalk,
+                        onOpenDescribe = onOpenDescribe,
                         onRetryExam = onRetryExam,
                         strings = strings,
                         onRetrySentence = onRetrySentence,
@@ -2208,6 +2225,7 @@ private fun StudySessionContent(
     onRetryExam: () -> Unit,
     onRetryTalk: () -> Unit,
     onOpenTalk: () -> Unit,
+    onOpenDescribe: () -> Unit,
     strings: UiStrings,
     onRetrySentence: (Int) -> Unit,
     onRetryImage: (Int) -> Unit,
@@ -2441,6 +2459,7 @@ private fun StudySessionContent(
                             onClick {
                                 mode = tabMode
                                 if (tabMode == StudySessionMode.TALK) onOpenTalk()
+                                if (tabMode == StudySessionMode.DESCRIBE) onOpenDescribe()
                                 if (tabMode != StudySessionMode.ALL &&
                                     tabMode != StudySessionMode.STUDY &&
                                     tabMode != StudySessionMode.VISUALIZE &&
@@ -2723,6 +2742,12 @@ private fun StudySessionContent(
                     sentenceAudio["sentence-$sentenceIndex"]?.url?.let(::playAudio)
                 },
             )
+            StudySessionMode.DESCRIBE -> StudyDescribeTab(
+                session = session,
+                strings = strings,
+                opened = mode == StudySessionMode.DESCRIBE,
+                onRetry = onOpenDescribe,
+            )
             StudySessionMode.EMPHASIS -> StudyEmphasisTab(
                 session = session,
                 messageId = messageId,
@@ -2983,7 +3008,7 @@ internal fun StudySentenceVisual(
 }
 
 internal enum class StudySessionMode {
-    ALL, WATCH, QA, TRANSLATION, STUDY, STORY, ADVENTURE, WORDS, READ,
+    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, READ,
     LISTEN, SPEAK, RECALL, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
 }
 
@@ -3000,6 +3025,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
         StudySessionTabGroup.EXPOSURE,
         listOf(
             StudySessionMode.TRANSLATION,
+            StudySessionMode.DESCRIBE,
             StudySessionMode.STUDY,
             StudySessionMode.STORY,
             StudySessionMode.ADVENTURE,
@@ -3436,6 +3462,129 @@ private fun StudyTranslationTab(
     }
 }
 
+@Composable
+private fun StudyDescribeTab(
+    session: StudySessionResponse,
+    strings: UiStrings,
+    opened: Boolean,
+    onRetry: () -> Unit,
+) {
+    var selectedSentence by remember(session.text) { mutableStateOf<String?>(null) }
+    val passages = session.describe
+    if (passages == null && !session.describeAttempted && !opened) return
+    Div(attrs = {
+        style {
+            property("display", "flex")
+            property("flex-direction", "column")
+            property("gap", "12px")
+        }
+    }) {
+        Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatDescribe.tapHint) }
+        when {
+            passages != null -> passages.forEach { passage ->
+                val inspection = StudyInspection(passage.translation, passage.sentences)
+                Div(attrs = {
+                    style {
+                        property("display", "flex")
+                        property("flex-direction", "column")
+                        property("gap", "6px")
+                        property("padding", "12px")
+                        property("border-radius", "14px")
+                        property("background", "var(--md-sys-color-surface-container)")
+                    }
+                }) {
+                    P(attrs = {
+                        classes(Styles.studySessionSectionTitle)
+                        style { property("margin", "0") }
+                    }) { Text(passage.title) }
+                    StudyDescribePassageText(
+                        passage = passage,
+                        selectedSentence = selectedSentence,
+                        onSentenceClicked = { sourceKey ->
+                            selectedSentence = if (selectedSentence == sourceKey) null else sourceKey
+                        },
+                    )
+                    P(attrs = {
+                        classes(Styles.studySessionHint)
+                        style { property("margin", "0") }
+                    }) { Text(strings.chatDescribe.translation) }
+                    StudyInspectionTranslationParagraph(
+                        inspection = inspection,
+                        selectedSentence = selectedSentence,
+                        onSentenceClicked = { sourceKey ->
+                            selectedSentence = if (selectedSentence == sourceKey) null else sourceKey
+                        },
+                    )
+                }
+            }
+            session.describeFailed -> {
+                Div(attrs = { classes(Styles.studySessionError) }) {
+                    P { Text(strings.chatDescribe.error) }
+                    Button(attrs = {
+                        classes(Styles.chip)
+                        attr("type", "button")
+                        onClick { onRetry() }
+                    }) {
+                        MaterialSymbol("refresh")
+                        Text(strings.chatDescribe.retry)
+                    }
+                }
+            }
+            else -> {
+                Div(attrs = { classes(Styles.chatStatus) }) {
+                    MaterialSymbol("progress_activity")
+                    Text(strings.chatDescribe.loading)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyDescribePassageText(
+    passage: StudyDescribePassage,
+    selectedSentence: String?,
+    onSentenceClicked: (String) -> Unit,
+) {
+    var cursor = 0
+    P(attrs = { style { property("line-height", "1.8"); property("margin", "0") } }) {
+        passage.sentences.forEach { sentence ->
+            val start = passage.text.indexOf(sentence.sourceText, cursor)
+            if (start >= cursor) {
+                if (start > cursor) Text(passage.text.substring(cursor, start))
+                val sourceKey = sentence.sourceText.trim()
+                val selected = selectedSentence == sourceKey
+                val colors = studyInspectionMappingColors(sentence)
+                Button(attrs = {
+                    attr("type", "button")
+                    attr("aria-pressed", selected.toString())
+                    style {
+                        property("display", "inline")
+                        property("border", "0")
+                        property("border-radius", "0.4em")
+                        property("padding", "2px 3px")
+                        property("background", if (selected) "color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)" else "transparent")
+                        property("color", "inherit")
+                        property("font", "inherit")
+                        property("text-align", "left")
+                        property("cursor", "pointer")
+                    }
+                    onClick { onSentenceClicked(sourceKey) }
+                }) {
+                    StudyInspectionSentenceText(
+                        text = sentence.sourceText,
+                        tokens = sentence.sourceTokens,
+                        selected = selected,
+                        mappingColors = colors,
+                    )
+                }
+                cursor = start + sentence.sourceText.length
+            }
+        }
+        if (cursor < passage.text.length) Text(passage.text.substring(cursor))
+    }
+}
+
 internal data class StudyEmphasisWord(
     val sentenceIndex: Int,
     val tokenIndex: Int,
@@ -3614,6 +3763,8 @@ private fun StudyWordsTab(
     strings: UiStrings,
     onWordClick: (StudyVocabularyRow) -> Unit,
 ) {
+    val revealedRows = remember(rows) { mutableStateMapOf<Int, Boolean>() }
+
     if (rows.isEmpty()) {
         Div(attrs = { classes(Styles.studyPreparingMeanings) }) {
             MaterialSymbol("progress_activity")
@@ -3633,14 +3784,32 @@ private fun StudyWordsTab(
             }
         }
         Tbody {
-            rows.forEach { row ->
+            rows.forEachIndexed { index, row ->
+                val isRevealed = revealedRows[index] == true
                 Tr {
                     Th(attrs = { attr("scope", "row") }) {
                         Button(attrs = {
                             classes(Styles.studyWordsWord)
+                            if (isRevealed) {
+                                classes(Styles.studyWordsRevealed)
+                                attr("aria-label", row.word)
+                            } else {
+                                classes(Styles.studyWordsReveal)
+                                attr("aria-label", strings.chatPracticeReveal)
+                                attr("title", strings.chatPracticeReveal)
+                            }
                             attr("type", "button")
-                            onClick { onWordClick(row) }
-                        }) { Text(row.word) }
+                            onClick {
+                                if (!isRevealed) revealedRows[index] = true
+                                onWordClick(row)
+                            }
+                        }) {
+                            if (isRevealed) {
+                                Text(row.word)
+                            } else {
+                                MaterialSymbol("visibility")
+                            }
+                        }
                     }
                     Td {
                         studyVocabularyMeaningLines(row.literalMeaning, row.meaning).forEachIndexed { index, meaning ->
@@ -3688,6 +3857,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String = when (this) 
     StudySessionMode.WATCH -> strings.chatWatchTab
     StudySessionMode.QA -> strings.chatQa.tab
     StudySessionMode.TRANSLATION -> strings.chatTranslation.tab
+    StudySessionMode.DESCRIBE -> strings.chatDescribe.tab
     StudySessionMode.STORY -> strings.chatStoryTab
     StudySessionMode.ADVENTURE -> strings.chatAdventure.tab
     StudySessionMode.VISUALIZE -> strings.chatVisualize.tab
@@ -3711,6 +3881,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.WATCH -> strings.chatWatchSkill
     StudySessionMode.QA -> strings.chatAllSkill
     StudySessionMode.TRANSLATION -> strings.chatReadSkill
+    StudySessionMode.DESCRIBE -> strings.chatReadSkill
     StudySessionMode.STORY -> strings.chatStorySkill
     StudySessionMode.ADVENTURE -> strings.chatAdventureSkill
     StudySessionMode.VISUALIZE -> strings.chatVisualizeSkill

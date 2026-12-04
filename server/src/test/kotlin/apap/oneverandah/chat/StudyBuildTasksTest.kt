@@ -4,17 +4,90 @@ import apap.oneverandah.api.StudyBuildElement
 import apap.oneverandah.api.StudyBuildElementKind
 import apap.oneverandah.api.StudyBuildState
 import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.StudyDescribePassage
+import apap.oneverandah.api.StudyDescribeRequest
+import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionRequest
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudySentence
+import apap.oneverandah.api.StudyToken
+import apap.oneverandah.api.StudyTokenStatus
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 class StudyBuildTasksTest {
+    @Test
+    fun `describe task passes study text and existing examples then persists once`() = runBlocking {
+        val repository = InMemoryStudySessionsRepository()
+        val store = StudySessionStore(repository)
+        val requests = mutableListOf<StudyDescribeRequest>()
+        val ai = object : StudyAiClient by FakeStudyAiClient() {
+            override suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> {
+                requests += request
+                return (1..4).map { index ->
+                    StudyDescribePassage(
+                        title = "Morning $index",
+                        text = "I wake up.",
+                        translation = "Je me réveille.",
+                        sentences = listOf(StudyInspectionSentence("I wake up.", "Je me réveille.")),
+                    )
+                }
+            }
+        }
+        val deviceService = DeviceService(
+            repository = InMemoryDeviceRepository(),
+            tokenGenerator = { "describe-build-token-abcdefghijklmnop" },
+        )
+        val sessions = StudySessionsService(repository, deviceService)
+        val tasks = StudyBuildTasks(store, StudyService(ai), sessions)
+        val session = StudySessionResponse(
+            text = "I wake up.",
+            textLanguageTag = "en",
+            sentences = listOf(
+                StudySentence(
+                    text = "I wake up.",
+                    tokens = listOf(
+                        StudyToken(
+                            text = "wake",
+                            status = StudyTokenStatus.READY,
+                            exampleSentences = listOf(StudyExampleSentence("I wake early.", "Je me lève tôt.")),
+                        ),
+                    ),
+                ),
+            ),
+            practiceSentences = listOf(StudyExampleSentence("I say hello.", "Je dis bonjour.")),
+        )
+        store.create(
+            SavedStudySessionRecord(
+                id = "describe-once",
+                deviceTokenHash = "device-hash",
+                languageTag = "fr",
+                text = session.text,
+                textLanguageTag = session.textLanguageTag,
+                session = session,
+                createdAt = 1,
+                updatedAt = 1,
+                build = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            ),
+        )
+        val task = StudyBuildTask("describe-once", StudyBuildElement(StudyBuildElementKind.DESCRIBE))
+
+        tasks.execute(task)
+        tasks.execute(task)
+
+        assertEquals(1, requests.size)
+        assertEquals("I wake up.", requests.single().text)
+        assertEquals(setOf("I wake early.", "I say hello."), requests.single().examples.map { it.text }.toSet())
+        val saved = assertNotNull(store.findById("describe-once")).session
+        assertEquals(4, saved.describe?.size)
+        assertEquals(true, saved.describeAttempted)
+        assertEquals(false, saved.describeFailed)
+    }
+
     @Test
     fun `inspection task calls AI once and skips already attempted sessions`() = runBlocking {
         val repository = InMemoryStudySessionsRepository()
