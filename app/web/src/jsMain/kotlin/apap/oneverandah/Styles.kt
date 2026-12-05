@@ -466,6 +466,12 @@ object Styles {
     const val studyPracticeHintMeaning = "study-practice-hint-meaning"
     const val studySpeakBlock = "study-speak-block"
     const val studySpeakPrompt = "study-speak-prompt"
+    const val studyActBlock = "study-act-block"
+    const val studyActPrompt = "study-act-prompt"
+    const val studyActCues = "study-act-cues"
+    const val studyActCue = "study-act-cue"
+    const val studyActCueLabel = "study-act-cue-label"
+    const val studyActCueValue = "study-act-cue-value"
     const val studySpeakPhases = "study-speak-phases"
     const val studySpeakPhase = "study-speak-phase"
     const val studySpeakPhaseActive = "study-speak-phase-active"
@@ -769,6 +775,7 @@ object Styles {
     const val studyWatchSeekMarker = "study-watch-seek-marker"
     const val studyWatchSeekThumb = "study-watch-seek-thumb"
     const val studyWatchTime = "study-watch-time"
+    const val studyWatchSpeed = "study-watch-speed"
     const val studyWatchFullscreen = "study-watch-fullscreen"
     const val studyWatchPlayerFullscreen = "study-watch-player-fullscreen"
     const val storiesSoon = "stories-soon"
@@ -3962,6 +3969,45 @@ object Styles {
             line-height: 1.45;
             font-weight: 600;
         }
+        .${studyActBlock} {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding: 16px;
+            border-radius: 20px;
+            background: color-mix(in srgb, var(--md-sys-color-primary) 5%, var(--md-sys-color-surface));
+        }
+        .${studyActPrompt} {
+            margin: 0;
+            font-size: 20px;
+            line-height: 1.45;
+            font-weight: 700;
+        }
+        .${studyActCues} {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+            gap: 8px;
+        }
+        .${studyActCue} {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            padding: 10px 12px;
+            border: 1px solid var(--md-sys-color-outline);
+            border-radius: 14px;
+            background: var(--md-sys-color-surface);
+        }
+        .${studyActCueLabel} {
+            color: var(--md-sys-color-on-surface-variant);
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .04em;
+        }
+        .${studyActCueValue} {
+            font-size: 15px;
+            font-weight: 600;
+        }
         .${studySpeakPhases} {
             display: flex;
             flex-wrap: wrap;
@@ -6529,6 +6575,17 @@ object Styles {
         .${studyWatchControls} .${sentencePlay} {
             flex: 0 0 auto;
             white-space: nowrap;
+        }
+        .${studyWatchSpeed} {
+            flex: 0 0 auto;
+            max-width: 88px;
+            padding: 8px 9px;
+            border: 1px solid var(--md-sys-color-outline);
+            border-radius: 12px;
+            color: var(--md-sys-color-on-surface);
+            background: var(--md-sys-color-surface);
+            font: inherit;
+            font-size: 13px;
         }
         .${studyWatchPlayer} .${studyPreparingMeanings} {
             padding: 0 16px;

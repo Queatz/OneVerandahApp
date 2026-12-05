@@ -27,9 +27,12 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.encodeToString
@@ -273,16 +276,25 @@ class QwenStudyClientTest {
     }
 
     @Test
-    fun `Describe prompt requests natural vocabulary reuse and parses four mapped passages`() = runBlocking {
+    fun `Describe prompt uses two-pass generation and alignment with unambiguous language rules`() = runBlocking {
         val requestBodies = mutableListOf<String>()
-        val passage = """
-            {"title":"A morning","text":"I wake.","translation":"Je me lève.","sentences":[{"sourceText":"I wake.","translatedText":"Je me lève.","sourceTokens":[{"text":"I ","mappingId":"1"},{"text":"wake."}],"translatedTokens":[{"text":"Je ","mappingId":"1"},{"text":"me lève."}]}]}
+        val draftPassages = (1..4).joinToString(",") { index ->
+            """
+                {"title":"Passage $index","text":"I wake.","translation":"Je me lève.","sentences":[{"targetText":"I wake.","translatedText":"Je me lève."}]}
+            """.trimIndent()
+        }
+        val draftResponse = """{"passages":[$draftPassages]}"""
+        val alignResponse = """
+            {"sentences":[{"targetText":"I wake.","translatedText":"Je me lève.","targetTokens":[{"text":"I ","mappingId":"1"},{"text":"wake","mappingId":null},{"text":"."}],"translatedTokens":[{"text":"Je ","mappingId":"1"},{"text":"me lève."}]}]}
         """.trimIndent()
-        val response = """{"passages":[$passage,$passage,$passage,$passage]}"""
         val engine = MockEngine { request ->
-            requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val rawBody = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            synchronized(requestBodies) {
+                requestBodies += rawBody
+            }
+            val payload = if (rawBody.contains("Create exactly four distinct")) draftResponse else alignResponse
             respond(
-                content = qwenChatResponse(response),
+                content = qwenChatResponse(payload),
                 status = HttpStatusCode.OK,
                 headers = headersOf(HttpHeaders.ContentType, "application/json"),
             )
@@ -299,21 +311,167 @@ class QwenStudyClientTest {
             ),
         )
 
+        assertEquals(5, requestBodies.size)
+        val draftBody = requestBodies.first()
+        val draftSystem = Json.parseToJsonElement(draftBody).jsonObject["messages"]!!
+            .jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        val alignBodies = requestBodies.drop(1)
+        val alignSystem = Json.parseToJsonElement(alignBodies.first()).jsonObject["messages"]!!
+            .jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+
         assertEquals(4, passages.size)
+        assertEquals(listOf("Passage 1", "Passage 2", "Passage 3", "Passage 4"), passages.map { it.title })
         assertEquals("1", passages.first().sentences.single().sourceTokens.first().mappingId)
+        assertNull(passages.first().sentences.single().sourceTokens[1].mappingId)
+        assertNull(passages.first().sentences.single().sourceTokens[2].mappingId)
         assertEquals("1", passages.first().sentences.single().translatedTokens.first().mappingId)
-        assertContains(requestBodies.single(), "80%")
-        assertContains(requestBodies.single(), "first-person")
-        assertContains(requestBodies.single(), "spoken turn of about 3–6 connected sentences")
-        assertContains(requestBodies.single(), "Avoid one short standalone sentence per fact")
-        assertContains(requestBodies.single(), "ကျွန်တော်က မြန်မာပြည်မှာ မွေးတယ်")
-        assertContains(requestBodies.single(), "I'm from Mandalay, you know")
-        assertContains(requestBodies.single(), "English (en)")
-        assertContains(requestBodies.single(), "French (fr)")
-        assertContains(requestBodies.single(), "\"temperature\":0.65")
-        assertContains(requestBodies.single(), "I wake early.")
-        assertContains(requestBodies.single(), "I wake.")
+
+        assertFalse(draftSystem.lines().any { it.startsWith(" ") })
+        assertFalse(draftSystem.contains("source", ignoreCase = true))
+        assertContains(draftSystem, "80%")
+        assertContains(draftSystem, "aim to cover most")
+        assertContains(draftSystem, "first-person")
+        assertContains(draftSystem, "Vary the situations heavily across the four passages")
+        assertContains(draftSystem, "Use casual, conversational, native, natural spoken language only")
+        assertContains(draftSystem, "distinct spoken and literary registers")
+        assertContains(draftSystem, "modern and everyday")
+        assertContains(draftSystem, "Strictly avoid literary or formal grammar, stiff or heavy clauses")
+        assertContains(draftSystem, "connectors, fillers, sentence endings, contractions, and particles where appropriate")
+        assertContains(draftSystem, "Drop redundant pronouns when the subject or referent is already clear from prior context, where natural in the target language")
+        assertContains(draftSystem, "never insert artificial spaces inside words or before attached endings or particles")
+        assertContains(draftSystem, "unexplained topic jumps")
+        assertContains(draftSystem, "English (en)")
+        assertContains(draftSystem, "French (fr)")
+        assertContains(draftBody, "\"temperature\":0.65")
+        assertContains(draftBody, "I wake early.")
+        assertContains(draftBody, "I wake.")
+        assertFalse(draftBody.contains("Burmese"))
+        assertFalse(draftBody.contains("Myanmar"))
+        assertFalse(draftBody.contains("Mandalay"))
+        assertFalse(draftBody.contains("Singapore"))
+        assertFalse(draftBody.contains("Style contrast"))
+        assertFalse(draftBody.contains("ကျွန်တော်"))
+        assertFalse(draftBody.contains("ညီမလေး"))
+
+        assertFalse(alignSystem.lines().any { it.startsWith(" ") })
+        assertFalse(alignSystem.contains("source", ignoreCase = true))
+        assertContains(alignSystem, "targetText")
+        assertContains(alignSystem, "targetTokens")
+        assertContains(alignSystem, "Omit \"mappingId\" (or set it to null) for unmapped tokens")
+        assertContains(alignSystem, "never drop spaces")
+        alignBodies.forEach { alignBody ->
+            assertContains(alignBody, "\"temperature\":0.2")
+            assertContains(alignBody, "targetText: I wake.")
+            assertContains(alignBody, "translatedText: Je me lève.")
+        }
+
+        val emptyExamplesBodies = mutableListOf<String>()
+        val emptyExamplesAi = DashScopeStudyAiClient(
+            qwenConfig(),
+            HttpClient(
+                MockEngine { request ->
+                    val rawBody = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                    synchronized(emptyExamplesBodies) {
+                        emptyExamplesBodies += rawBody
+                    }
+                    val payload = if (rawBody.contains("Create exactly four distinct")) draftResponse else alignResponse
+                    respond(
+                        content = qwenChatResponse(payload),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                },
+            ),
+        )
+        emptyExamplesAi.generateStudyDescribe(
+            StudyDescribeRequest(
+                text = "I wake.",
+                textLanguageTag = "en",
+                languageTag = "fr",
+                examples = emptyList(),
+            ),
+        )
+        assertFalse(emptyExamplesBodies.first().contains("Lesson example sentences"))
         client.close()
+    }
+
+    @Test
+    fun `Describe parser recovers dropped token whitespace and handles null or legacy keys`() {
+        val parsed = QwenStudyDescribeParser.parse(
+            """
+            {
+              "passages": [
+                {
+                  "title": "Morning",
+                  "text": "I wake.",
+                  "translation": "Je me lève.",
+                  "sentences": [
+                    {
+                      "targetText": "I wake.",
+                      "translatedText": "Je me lève.",
+                      "targetTokens": [
+                        {"text": "I", "mappingId": "1"},
+                        {"text": "wake", "mappingId": ""},
+                        {"text": "."}
+                      ],
+                      "translatedTokens": [
+                        {"text": "Je", "mappingId": "1"},
+                        {"text": "me", "mappingId": null},
+                        {"text": "lève."}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "Evening",
+                  "text": "I sleep.",
+                  "translation": "Je dors.",
+                  "sentences": [
+                    {
+                      "sourceText": "I sleep.",
+                      "translatedText": "Je dors.",
+                      "sourceTokens": [
+                        {"text": "I", "mappingId": "1"},
+                        {"text": "walk."}
+                      ],
+                      "translatedTokens": [
+                        {"text": "Je ", "mappingId": "1"},
+                        {"text": "dors."}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val firstSentence = parsed[0].sentences.single()
+        assertEquals(listOf("I", " ", "wake", "."), firstSentence.sourceTokens.map { it.text })
+        assertEquals("I wake.", firstSentence.sourceTokens.joinToString("") { it.text })
+        assertEquals("1", firstSentence.sourceTokens[0].mappingId)
+        assertNull(firstSentence.sourceTokens[1].mappingId)
+        assertNull(firstSentence.sourceTokens[2].mappingId)
+        assertEquals(listOf("Je", " ", "me", " ", "lève."), firstSentence.translatedTokens.map { it.text })
+        assertEquals("1", firstSentence.translatedTokens[0].mappingId)
+
+        val mismatchedSentence = parsed[1].sentences.single()
+        assertEquals(listOf("I sleep."), mismatchedSentence.sourceTokens.map { it.text })
+        assertNull(mismatchedSentence.sourceTokens.single().mappingId)
+        assertNull(mismatchedSentence.translatedTokens.first().mappingId)
+
+        assertFailsWith<IllegalArgumentException> {
+            QwenStudyDescribeParser.parseDrafts(
+                """
+                {"passages":[
+                  {"title":"1","text":"A.","translation":"A.","sentences":[{"targetText":"B.","translatedText":"A."}]},
+                  {"title":"2","text":"A.","translation":"A.","sentences":[{"targetText":"A.","translatedText":"A."}]},
+                  {"title":"3","text":"A.","translation":"A.","sentences":[{"targetText":"A.","translatedText":"A."}]},
+                  {"title":"4","text":"A.","translation":"A.","sentences":[{"targetText":"A.","translatedText":"A."}]}
+                ]}
+                """.trimIndent(),
+            )
+        }
     }
 
     @Test

@@ -78,6 +78,15 @@ class StudyWatchTimelineTest {
     }
 
     @Test
+    fun `playback speed options match the Watch selector labels`() {
+        assertEquals(
+            listOf(".5x", ".75x", "1x", "1.25x", "1.5x"),
+            WATCH_PLAYBACK_SPEED_OPTIONS.map { it.label },
+        )
+        assertEquals(listOf(0.5, 0.75, 1.0, 1.25, 1.5), WATCH_PLAYBACK_SPEED_OPTIONS.map { it.rate })
+    }
+
+    @Test
     fun `preload indexes include current scene and the next three`() {
         assertEquals(emptyList(), watchPreloadIndexes(0, 0))
         assertEquals(listOf(0), watchPreloadIndexes(0, 1))

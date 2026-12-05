@@ -9,6 +9,7 @@ import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class StudyStoryTabTest {
@@ -43,6 +44,7 @@ class StudyStoryTabTest {
             listOf(
                 StudySessionMode.LISTEN,
                 StudySessionMode.SPEAK,
+                StudySessionMode.ACT,
                 StudySessionMode.RECALL,
                 StudySessionMode.WRITE,
                 StudySessionMode.EXPRESS,
@@ -57,6 +59,32 @@ class StudyStoryTabTest {
         )
         assertEquals(listOf(StudySessionMode.TEST), groups[4].modes)
         assertTrue(StudySessionTabGroup.TOOLS !in groups.map { it.group })
+    }
+
+    @Test
+    fun `Act cues use distinct emojis and rotate without immediate repeats`() {
+        val allCues = STUDY_ACT_EMOTIONS + STUDY_ACT_VOLUMES + STUDY_ACT_AUDIENCES + STUDY_ACT_SPEEDS
+        assertEquals(16, allCues.map { it.emoji }.toSet().size)
+        assertEquals(
+            listOf("Excited", "Happy", "Sad", "Scared", "Tired", "Surprised", "Indifferent"),
+            STUDY_ACT_EMOTIONS.map { it.label },
+        )
+        assertEquals(listOf("Quietly", "Normally", "Loudly"), STUDY_ACT_VOLUMES.map { it.label })
+        assertEquals(
+            listOf("Thinking out loud", "To a friend", "To a group of people"),
+            STUDY_ACT_AUDIENCES.map { it.label },
+        )
+        assertEquals(listOf("Slowly", "Normal", "Quickly"), STUDY_ACT_SPEEDS.map { it.label })
+
+        var previous = nextStudyActPrompt()
+        repeat(50) {
+            val next = nextStudyActPrompt(previous)
+            assertNotEquals(previous.emotion, next.emotion)
+            assertNotEquals(previous.volume, next.volume)
+            assertNotEquals(previous.audience, next.audience)
+            assertNotEquals(previous.speed, next.speed)
+            previous = next
+        }
     }
 
     @Test

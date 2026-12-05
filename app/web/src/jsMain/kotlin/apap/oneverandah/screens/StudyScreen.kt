@@ -2790,6 +2790,14 @@ private fun StudySessionContent(
                     onPracticeSentences = onPracticeSentences,
                 )
             }
+            StudySessionMode.ACT -> {
+                StudyActTab(
+                    session = session,
+                    anyLoading = anyLoading,
+                    strings = strings,
+                    onPracticeSentences = onPracticeSentences,
+                )
+            }
             StudySessionMode.RECALL -> {
                 StudyRecallTab(
                     session = session,
@@ -3009,10 +3017,57 @@ internal fun StudySentenceVisual(
 
 internal enum class StudySessionMode {
     ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, READ,
-    LISTEN, SPEAK, RECALL, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
+    LISTEN, SPEAK, ACT, RECALL, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
 }
 
 internal enum class StudySessionTabGroup { START, EXPOSURE, PRACTICE, CHALLENGE, FINISH, TOOLS }
+
+internal data class StudyActCue(val label: String, val emoji: String)
+
+internal data class StudyActPrompt(
+    val emotion: StudyActCue,
+    val volume: StudyActCue,
+    val audience: StudyActCue,
+    val speed: StudyActCue,
+)
+
+internal val STUDY_ACT_EMOTIONS = listOf(
+    StudyActCue("Excited", "🤩"),
+    StudyActCue("Happy", "😊"),
+    StudyActCue("Sad", "😢"),
+    StudyActCue("Scared", "😨"),
+    StudyActCue("Tired", "😴"),
+    StudyActCue("Surprised", "😲"),
+    StudyActCue("Indifferent", "😐"),
+)
+
+internal val STUDY_ACT_VOLUMES = listOf(
+    StudyActCue("Quietly", "🤫"),
+    StudyActCue("Normally", "🗣️"),
+    StudyActCue("Loudly", "📢"),
+)
+
+internal val STUDY_ACT_AUDIENCES = listOf(
+    StudyActCue("Thinking out loud", "💭"),
+    StudyActCue("To a friend", "👤"),
+    StudyActCue("To a group of people", "👥"),
+)
+
+internal val STUDY_ACT_SPEEDS = listOf(
+    StudyActCue("Slowly", "🐢"),
+    StudyActCue("Normal", "🚶"),
+    StudyActCue("Quickly", "🐇"),
+)
+
+internal fun nextStudyActCue(options: List<StudyActCue>, previous: StudyActCue?): StudyActCue =
+    options.filterNot { it == previous }.ifEmpty { options }.random()
+
+internal fun nextStudyActPrompt(previous: StudyActPrompt? = null): StudyActPrompt = StudyActPrompt(
+    emotion = nextStudyActCue(STUDY_ACT_EMOTIONS, previous?.emotion),
+    volume = nextStudyActCue(STUDY_ACT_VOLUMES, previous?.volume),
+    audience = nextStudyActCue(STUDY_ACT_AUDIENCES, previous?.audience),
+    speed = nextStudyActCue(STUDY_ACT_SPEEDS, previous?.speed),
+)
 
 internal data class StudySessionModeGroup(
     val group: StudySessionTabGroup,
@@ -3038,6 +3093,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
         listOf(
             StudySessionMode.LISTEN,
             StudySessionMode.SPEAK,
+            StudySessionMode.ACT,
             StudySessionMode.RECALL,
             StudySessionMode.WRITE,
             StudySessionMode.EXPRESS,
@@ -3865,6 +3921,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String = when (this) 
     StudySessionMode.WORDS -> strings.chatWordsTab
     StudySessionMode.LISTEN -> strings.chatListenTab
     StudySessionMode.SPEAK -> strings.chatSpeakTab
+    StudySessionMode.ACT -> strings.chatAct.tab
     StudySessionMode.RECALL -> strings.chatAdventure.recall.tab
     StudySessionMode.READ -> strings.chatReadTab
     StudySessionMode.WRITE -> strings.chatWriteTab
@@ -3889,6 +3946,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.WORDS -> strings.chatWordsSkill
     StudySessionMode.LISTEN -> strings.chatListenSkill
     StudySessionMode.SPEAK -> strings.chatSpeakSkill
+    StudySessionMode.ACT -> strings.chatSpeakSkill
     StudySessionMode.RECALL -> strings.chatRecallSkill
     StudySessionMode.READ -> strings.chatReadSkill
     StudySessionMode.WRITE -> strings.chatWriteSkill
@@ -3912,6 +3970,16 @@ internal data class WatchSceneClip(
     val sentenceIndex: Int,
     val url: String,
     val durationMs: Int,
+)
+
+internal data class WatchPlaybackSpeedOption(val rate: Double, val label: String)
+
+internal val WATCH_PLAYBACK_SPEED_OPTIONS = listOf(
+    WatchPlaybackSpeedOption(0.5, ".5x"),
+    WatchPlaybackSpeedOption(0.75, ".75x"),
+    WatchPlaybackSpeedOption(1.0, "1x"),
+    WatchPlaybackSpeedOption(1.25, "1.25x"),
+    WatchPlaybackSpeedOption(1.5, "1.5x"),
 )
 
 internal data class WatchTimeline(
@@ -4534,6 +4602,7 @@ private fun StudyWatchTab(
     var sceneIndex by remember(session.text) { mutableStateOf(0) }
     var positionMs by remember(session.text) { mutableStateOf(0) }
     var wantPlaying by remember(session.text) { mutableStateOf(false) }
+    var playbackRate by remember(session.text) { mutableStateOf(1.0) }
     var didAutostart by remember(session.text) { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var seekStartMs by remember(session.text) { mutableStateOf(0) }
@@ -4664,6 +4733,7 @@ private fun StudyWatchTab(
             url = clip.url,
             startSec = startSec,
             play = wantPlaying,
+            playbackRate = playbackRate,
             onTime = { currentSec, durationSec ->
                 if (latestDragging) return@loadWatchAudioAt
                 if (durationSec > 0.0) {
@@ -4884,6 +4954,27 @@ private fun StudyWatchTab(
             }) {
                 MaterialSymbol(if (wantPlaying) "pause_circle" else "play_circle")
                 Text(if (wantPlaying) strings.chatWatchPause else strings.chatWatchPlay)
+            }
+            Select(attrs = {
+                classes(Styles.studyWatchSpeed)
+                attr("aria-label", strings.chatWatchSpeed)
+                onChange {
+                    val selectedRate = (it.nativeEvent.target as? HTMLSelectElement)?.value?.toDoubleOrNull()
+                        ?: return@onChange
+                    playbackRate = selectedRate
+                    activeStudyAudio
+                        ?.takeIf { element -> activeStudyAudioUrl == currentClip?.url }
+                        ?.let { element ->
+                            activeStudyAudioRate = selectedRate
+                            applyActiveStudyAudioRate(element)
+                        }
+                }
+            }) {
+                WATCH_PLAYBACK_SPEED_OPTIONS.forEach { option ->
+                    Option(option.rate.toString(), attrs = {
+                        if (option.rate == playbackRate) selected()
+                    }) { Text(option.label) }
+                }
             }
             Span(attrs = { classes(Styles.studyWatchTime) }) {
                 Text("${formatWatchClock(positionMs)} / ${formatWatchClock(timeline.totalMs)}")
@@ -6264,6 +6355,162 @@ private fun StudySpeakTab(
                 Text(strings.chatExpressEmpty)
             }
         }
+    }
+}
+
+@Composable
+private fun StudyActTab(
+    session: StudySessionResponse,
+    anyLoading: Boolean,
+    strings: UiStrings,
+    onPracticeSentences: (List<StudyExampleSentence>) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val languageTag = Localization.language.tag
+    val sessionExamples = remember(session) { collectExpressPracticeSentences(session) }
+    val vocabulary = remember(session) { collectExpressVocabulary(session) }
+    var queue by remember(session.text) { mutableStateOf(sessionExamples.shuffledPracticeSentences()) }
+    var sentenceIndex by remember(session.text) { mutableStateOf(0) }
+    var prompt by remember(session.text) { mutableStateOf(nextStudyActPrompt()) }
+    var generating by remember(session.text) { mutableStateOf(false) }
+    var generateError by remember(session.text) { mutableStateOf<String?>(null) }
+    var advanceAfterGeneration by remember(session.text) { mutableStateOf(false) }
+
+    val meaningsStillLoading = anyLoading || session.sentences.any { sentence ->
+        sentence.tokens.any { it.status == StudyTokenStatus.PENDING }
+    }
+
+    LaunchedEffect(sessionExamples) {
+        if (sessionExamples.isEmpty()) return@LaunchedEffect
+        val existingKeys = queue.map {
+            "${it.translation.trim().lowercase()}|${it.text.trim().lowercase()}"
+        }.toMutableSet()
+        val additions = sessionExamples.filter { example ->
+            val key = "${example.translation.trim().lowercase()}|${example.text.trim().lowercase()}"
+            existingKeys.add(key)
+        }
+        if (additions.isNotEmpty()) queue = queue + additions.shuffledPracticeSentences()
+    }
+
+    fun generateMore() {
+        if (generating) return
+        generating = true
+        generateError = null
+        scope.launch {
+            runCatching {
+                ChatApi.studyExpressGenerate(
+                    StudyExpressGenerateRequest(
+                        text = session.text,
+                        textLanguageTag = session.textLanguageTag,
+                        languageTag = languageTag,
+                        vocabulary = vocabulary,
+                        previousSentences = queue.map { it.text }.filter { it.isNotBlank() },
+                    ),
+                )
+            }.onSuccess { response ->
+                val fresh = response.sentences.mapNotNull { item ->
+                    val text = item.text.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val translation = item.translation.trim().takeIf { it.isNotEmpty() }
+                        ?: return@mapNotNull null
+                    StudyExampleSentence(text = text, translation = translation)
+                }
+                if (fresh.isNotEmpty()) {
+                    val firstNewIndex = queue.size
+                    queue = queue + fresh.shuffledPracticeSentences()
+                    if (advanceAfterGeneration) sentenceIndex = firstNewIndex
+                    advanceAfterGeneration = false
+                    onPracticeSentences(fresh)
+                } else {
+                    advanceAfterGeneration = false
+                    generateError = strings.chatExpressFeedbackError
+                }
+            }.onFailure {
+                advanceAfterGeneration = false
+                generateError = strings.chatExpressFeedbackError
+            }
+            generating = false
+        }
+    }
+
+    LaunchedEffect(queue.isEmpty(), meaningsStillLoading, generating, generateError) {
+        if (!meaningsStillLoading && !generating && generateError == null && queue.isEmpty()) {
+            generateMore()
+        }
+    }
+
+    fun nextSentence() {
+        prompt = nextStudyActPrompt(prompt)
+        if (sentenceIndex < queue.lastIndex) {
+            sentenceIndex += 1
+        } else if (!generating) {
+            advanceAfterGeneration = true
+            generateMore()
+        }
+    }
+
+    val item = queue.getOrNull(sentenceIndex)
+    Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatAct.hint) }
+    if (item != null) {
+        Div(attrs = { classes(Styles.studyActBlock) }) {
+            P(attrs = { classes(Styles.studyActPrompt) }) { Text(item.text) }
+            P { Text(item.translation) }
+            Div(attrs = { classes(Styles.studyActCues) }) {
+                StudyActCueView(strings.chatAct.emotion, prompt.emotion)
+                StudyActCueView(strings.chatAct.volume, prompt.volume)
+                StudyActCueView(strings.chatAct.audience, prompt.audience)
+                StudyActCueView(strings.chatAct.speed, prompt.speed)
+            }
+            Button(attrs = {
+                classes(Styles.chip)
+                attr("type", "button")
+                if (generating && sentenceIndex >= queue.lastIndex) attr("disabled", "")
+                onClick { nextSentence() }
+            }) { Text(strings.chatAct.next) }
+        }
+    }
+    when {
+        generating -> {
+            Div(attrs = { classes(Styles.studyPreparingMeanings) }) {
+                MaterialSymbol("progress_activity")
+                Text(strings.chatExpressGenerating)
+            }
+        }
+        queue.isEmpty() && meaningsStillLoading -> {
+            Div(attrs = { classes(Styles.studyPreparingMeanings) }) {
+                MaterialSymbol("progress_activity")
+                Text(strings.chatExpressLoading)
+            }
+        }
+        generateError != null -> {
+            Div(attrs = { classes(Styles.studyWriteBlock) }) {
+                P(attrs = {
+                    classes(Styles.studyWriteFeedback)
+                    attr("role", "status")
+                }) { Text(generateError!!) }
+                Button(attrs = {
+                    classes(Styles.chip)
+                    attr("type", "button")
+                    onClick {
+                        generateError = null
+                        generateMore()
+                    }
+                }) { Text(strings.chatPlayRetry) }
+            }
+        }
+        queue.isEmpty() -> {
+            Div(attrs = { classes(Styles.studyPreparingMeanings) }) {
+                MaterialSymbol("progress_activity")
+                Text(strings.chatExpressEmpty)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyActCueView(label: String, cue: StudyActCue) {
+    Div(attrs = { classes(Styles.studyActCue) }) {
+        Span(attrs = { classes(Styles.studyActCueLabel) }) { Text(label) }
+        Span(attrs = { classes(Styles.studyActCueValue) }) { Text("${cue.emoji} ${cue.label}") }
     }
 }
 
@@ -8127,6 +8374,7 @@ private fun loadWatchAudioAt(
     url: String,
     startSec: Double,
     play: Boolean,
+    playbackRate: Double,
     onTime: (currentSec: Double, durationSec: Double) -> Unit,
     onEnded: () -> Unit,
 ) {
@@ -8144,6 +8392,8 @@ private fun loadWatchAudioAt(
         created
     }
     clearStudyAudioHandlers(element)
+    activeStudyAudioRate = playbackRate
+    applyActiveStudyAudioRate(element)
     if (play) {
         studyAudioPlayingUrl = url
     }
@@ -8167,7 +8417,7 @@ private fun loadWatchAudioAt(
             onTime(safeStart, duration)
         }
         if (play) {
-            element.play()
+            tryPlayStudyAudio(element)
         } else {
             element.pause()
             studyAudioPlayingUrl = null

@@ -138,6 +138,16 @@ class StudyEmphasisStrings(
     val continueLabel: String,
 )
 
+data class StudyActStrings(
+    val tab: String,
+    val hint: String,
+    val next: String,
+    val emotion: String,
+    val volume: String,
+    val audience: String,
+    val speed: String,
+)
+
 data class StudyTalkStrings(
     val tab: String,
     val title: String,
@@ -912,6 +922,8 @@ data class UiStrings(
 ) {
     val chatTalk: StudyTalkStrings get() = studyTalkStrings(languageName)
     val chatComprehend: StudyComprehendStrings get() = studyComprehendStrings(languageName)
+    val chatAct: StudyActStrings get() = studyActStrings(languageName)
+    val chatWatchSpeed: String get() = if (languageName == "Tiếng Việt") "Tốc độ phát" else "Playback speed"
     val chatComprehendSkill: String get() = chatSkillListening
     val chatAllSkill: String get() = chatSkillEverything
     val chatWatchSkill: String get() = chatSkillListening
@@ -956,6 +968,29 @@ data class UiStrings(
     val chatTestLevelIntermediate: String get() = chatTest.levelIntermediate
     val chatTestLevelAdvanced: String get() = chatTest.levelAdvanced
     val chatTestLevelNative: String get() = chatTest.levelNative
+}
+
+private fun studyActStrings(languageName: String): StudyActStrings = when (languageName) {
+    "Tiếng Việt" -> StudyActStrings(
+        tab = "Diễn", hint = "Đọc câu thành tiếng theo các gợi ý bên dưới.", next = "Câu tiếp theo",
+        emotion = "Cảm xúc", volume = "Âm lượng", audience = "Người nghe", speed = "Tốc độ",
+    )
+    "Español" -> StudyActStrings(
+        tab = "Actuar", hint = "Di la frase en voz alta siguiendo las indicaciones.", next = "Siguiente frase",
+        emotion = "Emoción", volume = "Volumen", audience = "Público", speed = "Velocidad",
+    )
+    "Français" -> StudyActStrings(
+        tab = "Jouer", hint = "Dites la phrase à voix haute en suivant les consignes.", next = "Phrase suivante",
+        emotion = "Émotion", volume = "Volume", audience = "Public", speed = "Vitesse",
+    )
+    "Deutsch" -> StudyActStrings(
+        tab = "Spielen", hint = "Sprich den Satz laut nach den Vorgaben.", next = "Nächster Satz",
+        emotion = "Emotion", volume = "Lautstärke", audience = "Zuhörer", speed = "Tempo",
+    )
+    else -> StudyActStrings(
+        tab = "Act", hint = "Say the sentence out loud using the cues below.", next = "Next sentence",
+        emotion = "Emotion", volume = "Volume", audience = "Audience", speed = "Speed",
+    )
 }
 
 private fun studyTalkStrings(languageName: String): StudyTalkStrings = when (languageName) {
