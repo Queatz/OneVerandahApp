@@ -103,6 +103,63 @@ class StudyBuildServiceTest {
     }
 
     @Test
+    fun `Describe retry revives a build after automatic retries are exhausted`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = InMemoryStudySessionsRepository()
+        val devices = DeviceService(InMemoryDeviceRepository())
+        val token = devices.issueToken().deviceToken
+        val events = CopyOnWriteArrayList<String>()
+        val describeFailure = AtomicBoolean(true)
+        val ai = FakeBuildStudyAi(events, describeFailure = describeFailure)
+        val images = FakeBuildImageGenerator(events)
+        val (_, service) = harness(repository, devices, ai, images, scope, maxAttempts = 1)
+        try {
+            val created = service.create(
+                token,
+                StudyBuildRequest(text = "Hello.", languageTag = "en", sourceMessageId = "describe-retry-after-failure"),
+            )
+            awaitTerminal(service, created.id)
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE))),
+            )
+            val failed = withTimeout(10_000L) {
+                var saved = service.getSession(created.id) ?: error("Study session disappeared")
+                while (!saved.session.describeFailed ||
+                    saved.build?.failed.orEmpty().none { it.kind == StudyBuildElementKind.DESCRIBE }
+                ) {
+                    delay(5L)
+                    saved = service.getSession(created.id) ?: error("Study session disappeared")
+                }
+                saved
+            }
+            assertEquals(1, ai.describeCalls.get())
+            assertTrue(failed.session.describeAttempted)
+
+            describeFailure.set(false)
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE))),
+            )
+            val described = withTimeout(10_000L) {
+                var saved = service.getSession(created.id) ?: error("Study session disappeared")
+                while (saved.session.describe == null) {
+                    delay(5L)
+                    saved = service.getSession(created.id) ?: error("Study session disappeared")
+                }
+                saved
+            }
+            assertEquals(2, ai.describeCalls.get())
+            assertEquals(4, described.session.describe?.size)
+            assertFalse(described.session.describeFailed)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `talk generation repairs replies outside the study vocabulary pool`() = runBlocking {
         val ai = FakeBuildStudyAi(CopyOnWriteArrayList(), invalidTalkReply = true)
         val study = StudyService(aiClient = ai)
@@ -768,6 +825,7 @@ class StudyBuildServiceTest {
         private val duplicateTalkConversations: Boolean = false,
         private val talkDescriptionWithPeople: Boolean = false,
         private val talkWorldGate: CompletableDeferred<Unit>? = null,
+        private val describeFailure: AtomicBoolean? = null,
     ) : StudyAiClient {
         val skeletonCalls = AtomicInteger()
         val talkWorldCalls = AtomicInteger()
@@ -780,6 +838,7 @@ class StudyBuildServiceTest {
 
         override suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> {
             describeCalls.incrementAndGet()
+            if (describeFailure?.get() == true) error("Describe generation failed")
             return (1..4).map { index ->
                 val target = "I remember ${request.text}."
                 val translation = "Je me souviens de la leçon."

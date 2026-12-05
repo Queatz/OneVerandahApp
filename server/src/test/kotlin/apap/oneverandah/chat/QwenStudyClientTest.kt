@@ -276,23 +276,37 @@ class QwenStudyClientTest {
     }
 
     @Test
-    fun `Describe prompt uses two-pass generation and alignment with unambiguous language rules`() = runBlocking {
+    fun `Describe prompt uses heavy creative pass in target language then translates and aligns`() = runBlocking {
         val requestBodies = mutableListOf<String>()
         val draftPassages = (1..4).joinToString(",") { index ->
-            """
-                {"title":"Passage $index","text":"I wake.","translation":"Je me lève.","sentences":[{"targetText":"I wake.","translatedText":"Je me lève."}]}
-            """.trimIndent()
+            """{"text":"I wake up early, you know, since I slept late—$index."}"""
         }
         val draftResponse = """{"passages":[$draftPassages]}"""
-        val alignResponse = """
-            {"sentences":[{"targetText":"I wake.","translatedText":"Je me lève.","targetTokens":[{"text":"I ","mappingId":"1"},{"text":"wake","mappingId":null},{"text":"."}],"translatedTokens":[{"text":"Je ","mappingId":"1"},{"text":"me lève."}]}]}
+        fun alignResponseFor(index: Int): String = """
+            {
+              "title":"Morning $index",
+              "translation":"Je me lève tôt, tu sais, comme j'ai dormi tard—$index.",
+              "sentences":[
+                {
+                  "targetText":"I wake up early, you know, since I slept late—$index.",
+                  "translatedText":"Je me lève tôt, tu sais, comme j'ai dormi tard—$index.",
+                  "targetTokens":[{"text":"I ","mappingId":"1"},{"text":"wake up early, you know, since I slept late—$index","mappingId":null},{"text":"."}],
+                  "translatedTokens":[{"text":"Je ","mappingId":"1"},{"text":"me lève tôt, tu sais, comme j'ai dormi tard—$index."}]
+                }
+              ]
+            }
         """.trimIndent()
         val engine = MockEngine { request ->
             val rawBody = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
             synchronized(requestBodies) {
                 requestBodies += rawBody
             }
-            val payload = if (rawBody.contains("Create exactly four distinct")) draftResponse else alignResponse
+            val match = Regex("late—(\\d+)\\.").find(rawBody)
+            val payload = if (rawBody.contains("Write four natural, casual, first-person spoken passages")) {
+                draftResponse
+            } else {
+                alignResponseFor(match?.groupValues?.get(1)?.toInt() ?: 1)
+            }
             respond(
                 content = qwenChatResponse(payload),
                 status = HttpStatusCode.OK,
@@ -313,38 +327,44 @@ class QwenStudyClientTest {
 
         assertEquals(5, requestBodies.size)
         val draftBody = requestBodies.first()
-        val draftSystem = Json.parseToJsonElement(draftBody).jsonObject["messages"]!!
-            .jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        val draftJson = Json.parseToJsonElement(draftBody).jsonObject
+        val draftSystem = draftJson["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        val draftUser = draftJson["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content
         val alignBodies = requestBodies.drop(1)
-        val alignSystem = Json.parseToJsonElement(alignBodies.first()).jsonObject["messages"]!!
-            .jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        val alignJson = Json.parseToJsonElement(alignBodies.first()).jsonObject
+        val alignSystem = alignJson["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
 
         assertEquals(4, passages.size)
-        assertEquals(listOf("Passage 1", "Passage 2", "Passage 3", "Passage 4"), passages.map { it.title })
+        assertEquals(listOf("Morning 1", "Morning 2", "Morning 3", "Morning 4"), passages.map { it.title })
+        assertEquals("I wake up early, you know, since I slept late—1.", passages.first().text)
         assertEquals("1", passages.first().sentences.single().sourceTokens.first().mappingId)
         assertNull(passages.first().sentences.single().sourceTokens[1].mappingId)
         assertNull(passages.first().sentences.single().sourceTokens[2].mappingId)
         assertEquals("1", passages.first().sentences.single().translatedTokens.first().mappingId)
 
+        assertEquals("qwen4-max", draftJson["model"]?.jsonPrimitive?.content)
+        assertEquals("true", draftJson["enable_thinking"]?.jsonPrimitive?.content)
         assertFalse(draftSystem.lines().any { it.startsWith(" ") })
         assertFalse(draftSystem.contains("source", ignoreCase = true))
+        assertFalse(draftSystem.contains("French", ignoreCase = true))
+        assertFalse(draftSystem.contains("\"translation\""))
+        assertFalse(draftSystem.contains("\"sentences\""))
         assertContains(draftSystem, "80%")
-        assertContains(draftSystem, "aim to cover most")
+        assertContains(draftSystem, "Across the four passages overall")
         assertContains(draftSystem, "first-person")
-        assertContains(draftSystem, "Vary the situations heavily across the four passages")
-        assertContains(draftSystem, "Use casual, conversational, native, natural spoken language only")
+        assertContains(draftSystem, "distinct everyday situations")
+        assertContains(draftSystem, "casual, modern, conversational native speech")
         assertContains(draftSystem, "distinct spoken and literary registers")
-        assertContains(draftSystem, "modern and everyday")
-        assertContains(draftSystem, "Strictly avoid literary or formal grammar, stiff or heavy clauses")
-        assertContains(draftSystem, "connectors, fillers, sentence endings, contractions, and particles where appropriate")
-        assertContains(draftSystem, "Drop redundant pronouns when the subject or referent is already clear from prior context, where natural in the target language")
-        assertContains(draftSystem, "never insert artificial spaces inside words or before attached endings or particles")
-        assertContains(draftSystem, "unexplained topic jumps")
+        assertContains(draftSystem, "Strictly avoid literary grammar, bookish expressions, stiff clauses")
+        assertContains(draftSystem, "connectors, fillers, contractions, softeners, and sentence endings or particles")
+        assertContains(draftSystem, "Drop redundant subjects or pronouns when clear from context, where natural in English (en)")
+        assertContains(draftSystem, "never insert extra spaces inside words or before attached endings or particles")
         assertContains(draftSystem, "English (en)")
-        assertContains(draftSystem, "French (fr)")
-        assertContains(draftBody, "\"temperature\":0.65")
-        assertContains(draftBody, "I wake early.")
-        assertContains(draftBody, "I wake.")
+        assertContains(draftSystem, "never a bare array or JSON string")
+        assertContains(draftBody, "\"temperature\":0.78")
+        assertContains(draftUser, "I wake early.")
+        assertContains(draftUser, "I wake.")
+        assertTrue(draftUser.trimEnd().endsWith("everyday life."))
         assertFalse(draftBody.contains("Burmese"))
         assertFalse(draftBody.contains("Myanmar"))
         assertFalse(draftBody.contains("Mandalay"))
@@ -355,14 +375,18 @@ class QwenStudyClientTest {
 
         assertFalse(alignSystem.lines().any { it.startsWith(" ") })
         assertFalse(alignSystem.contains("source", ignoreCase = true))
+        assertContains(alignSystem, "French (fr)")
         assertContains(alignSystem, "targetText")
         assertContains(alignSystem, "targetTokens")
         assertContains(alignSystem, "Omit \"mappingId\" (or set it to null) for unmapped tokens")
         assertContains(alignSystem, "never drop spaces")
+        assertContains(alignSystem, "never a bare array or JSON string")
         alignBodies.forEach { alignBody ->
+            val alignBodyJson = Json.parseToJsonElement(alignBody).jsonObject
+            assertEquals("qwen4-max", alignBodyJson["model"]?.jsonPrimitive?.content)
+            assertEquals("false", alignBodyJson["enable_thinking"]?.jsonPrimitive?.content)
             assertContains(alignBody, "\"temperature\":0.2")
-            assertContains(alignBody, "targetText: I wake.")
-            assertContains(alignBody, "translatedText: Je me lève.")
+            assertContains(alignBody, "Target-language spoken passage")
         }
 
         val emptyExamplesBodies = mutableListOf<String>()
@@ -374,7 +398,12 @@ class QwenStudyClientTest {
                     synchronized(emptyExamplesBodies) {
                         emptyExamplesBodies += rawBody
                     }
-                    val payload = if (rawBody.contains("Create exactly four distinct")) draftResponse else alignResponse
+                    val match = Regex("late—(\\d+)\\.").find(rawBody)
+                    val payload = if (rawBody.contains("Write four natural, casual, first-person spoken passages")) {
+                        draftResponse
+                    } else {
+                        alignResponseFor(match?.groupValues?.get(1)?.toInt() ?: 1)
+                    }
                     respond(
                         content = qwenChatResponse(payload),
                         status = HttpStatusCode.OK,
@@ -392,6 +421,69 @@ class QwenStudyClientTest {
             ),
         )
         assertFalse(emptyExamplesBodies.first().contains("Lesson example sentences"))
+        client.close()
+    }
+
+    @Test
+    fun `Describe alignment retries once per passage if sentences omit passage words`() = runBlocking {
+        var draftCalls = 0
+        val alignAttempts = IntArray(4)
+        val draftResponse = """
+            {"passages":[
+              {"text":"One first. One second."},
+              {"text":"Two only."},
+              {"text":"Three only."},
+              {"text":"Four only."}
+            ]}
+        """.trimIndent()
+        val engine = MockEngine { request ->
+            val rawBody = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val payload = if (rawBody.contains("Write four natural, casual, first-person spoken passages")) {
+                draftCalls += 1
+                draftResponse
+            } else {
+                val passageNumber = when {
+                    rawBody.contains("One first.") -> 1
+                    rawBody.contains("Two only.") -> 2
+                    rawBody.contains("Three only.") -> 3
+                    else -> 4
+                }
+                val attempt = synchronized(alignAttempts) { ++alignAttempts[passageNumber - 1] }
+                if (passageNumber == 1 && attempt == 1) {
+                    """{"title":"One","translation":"Un premier. Un deuxième.","sentences":[{"targetText":"One first.","translatedText":"Un premier."}]}"""
+                } else if (passageNumber == 1) {
+                    """
+                        {
+                          "title":"One",
+                          "translation":"Un premier. Un deuxième.",
+                          "sentences":[
+                            {"targetText":"One first.","translatedText":"Un premier.","targetTokens":[{"text":"One first."}],"translatedTokens":[{"text":"Un premier."}]},
+                            {"targetText":"One second.","translatedText":"Un deuxième.","targetTokens":[{"text":"One second."}],"translatedTokens":[{"text":"Un deuxième."}]}
+                          ]
+                        }
+                    """.trimIndent()
+                } else {
+                    val word = listOf("Two", "Three", "Four")[passageNumber - 2]
+                    """{"title":"$word","translation":"$word seul.","sentences":[{"targetText":"$word only.","translatedText":"$word seul."}]}"""
+                }
+            }
+            respond(
+                content = qwenChatResponse(payload),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        val passages = ai.generateStudyDescribe(
+            StudyDescribeRequest(text = "One.", textLanguageTag = "en", languageTag = "fr"),
+        )
+
+        assertEquals(1, draftCalls)
+        assertEquals(2, alignAttempts[0])
+        assertEquals(2, passages.first().sentences.size)
+        assertEquals("One second.", passages.first().sentences[1].sourceText)
         client.close()
     }
 
@@ -462,16 +554,152 @@ class QwenStudyClientTest {
 
         assertFailsWith<IllegalArgumentException> {
             QwenStudyDescribeParser.parseDrafts(
-                """
-                {"passages":[
-                  {"title":"1","text":"A.","translation":"A.","sentences":[{"targetText":"B.","translatedText":"A."}]},
-                  {"title":"2","text":"A.","translation":"A.","sentences":[{"targetText":"A.","translatedText":"A."}]},
-                  {"title":"3","text":"A.","translation":"A.","sentences":[{"targetText":"A.","translatedText":"A."}]},
-                  {"title":"4","text":"A.","translation":"A.","sentences":[{"targetText":"A.","translatedText":"A."}]}
-                ]}
-                """.trimIndent(),
+                """{"passages":[{"text":"A."},{"text":""},{"text":"C."},{"text":"D."}]}""",
             )
         }
+        assertFailsWith<IllegalArgumentException> {
+            QwenStudyDescribeParser.parseAlignedPassage(
+                "First sentence. Second sentence.",
+                """{"title":"One","translation":"Première. Deuxième.","sentences":[{"targetText":"First sentence.","translatedText":"Première."}]}""",
+            )
+        }
+    }
+
+    @Test
+    fun `Describe parser accepts wrapped JSON strings arrays and prose and shows previews on invalid input`() {
+        val alignedJson = """
+            {
+              "title":"Morning",
+              "translation":"Je me lève.",
+              "sentences":[
+                {
+                  "targetText":"I wake.",
+                  "translatedText":"Je me lève.",
+                  "targetTokens":[{"text":"I ","mappingId":"1"},{"text":"wake."}],
+                  "translatedTokens":[{"text":"Je ","mappingId":"1"},{"text":"me lève."}]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        listOf(
+            alignedJson,
+            Json.encodeToString(alignedJson),
+            Json.encodeToString("```json\n$alignedJson\n```"),
+            "[$alignedJson]",
+            """{"passage":$alignedJson}""",
+            """{"passages":[$alignedJson]}""",
+            """[Note] Here is the alignment:
+                ```json
+                $alignedJson
+                ```""".trimIndent(),
+        ).forEach { payload ->
+            val parsed = QwenStudyDescribeParser.parseAlignedPassage("I wake.", payload)
+            assertEquals("Morning", parsed.title, payload)
+            assertEquals("Je me lève.", parsed.translation, payload)
+            assertEquals("1", parsed.sentences.single().sourceTokens.first().mappingId, payload)
+        }
+
+        val sentenceArray = """
+            [
+              {"targetText":"I went home.","translatedText":"Je suis rentré."},
+              {"targetText":"I felt tired.","translatedText":"J'étais fatigué."}
+            ]
+        """.trimIndent()
+        val parsedSentenceArray = QwenStudyDescribeParser.parseAlignedPassage(
+            "I went home. I felt tired.",
+            sentenceArray,
+        )
+        assertEquals("Je suis rentré. J'étais fatigué.", parsedSentenceArray.translation)
+        assertEquals("Je suis rentré.", parsedSentenceArray.title)
+        assertEquals(2, parsedSentenceArray.sentences.size)
+
+        val draftsJson = """{"passages":[{"text":"One."},{"text":"Two."},{"text":"Three."},{"text":"Four."}]}"""
+        listOf(
+            draftsJson,
+            Json.encodeToString(draftsJson),
+            """[{"text":"One."},{"text":"Two."},{"text":"Three."},{"text":"Four."}]""",
+            """Here are the drafts:
+                ```json
+                [{"text":"One."},{"text":"Two."},{"text":"Three."},{"text":"Four."}]
+                ```""".trimIndent(),
+        ).forEach { payload ->
+            assertEquals(listOf("One.", "Two.", "Three.", "Four."), QwenStudyDescribeParser.parseDrafts(payload), payload)
+        }
+
+        val arrayError = assertFailsWith<IllegalArgumentException> {
+            QwenStudyDescribeParser.parseAlignedPassage("I wake.", """["not an alignment"]""")
+        }
+        assertContains(arrayError.message.orEmpty(), "root must be a JSON object")
+        assertContains(arrayError.message.orEmpty(), "not an alignment")
+
+        val nullError = assertFailsWith<IllegalArgumentException> {
+            QwenStudyDescribeParser.parseAlignedPassage("I wake.", "null")
+        }
+        assertContains(nullError.message.orEmpty(), "null")
+
+        val textError = assertFailsWith<IllegalArgumentException> {
+            QwenStudyDescribeParser.parseAlignedPassage("I wake.", "not JSON from qwen")
+        }
+        assertContains(textError.message.orEmpty(), "not JSON from qwen")
+    }
+
+    @Test
+    fun `Describe alignment retries on null DashScope content and non-object roots up to three attempts`() = runBlocking {
+        val alignAttempts = IntArray(4)
+        val draftResponse = """
+            {"passages":[
+              {"text":"One only."},
+              {"text":"Two only."},
+              {"text":"Three only."},
+              {"text":"Four only."}
+            ]}
+        """.trimIndent()
+        val engine = MockEngine { request ->
+            val rawBody = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            if (rawBody.contains("Write four natural, casual, first-person spoken passages")) {
+                respond(
+                    content = qwenChatResponse(draftResponse),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            } else {
+                val passageNumber = when {
+                    rawBody.contains("One only.") -> 1
+                    rawBody.contains("Two only.") -> 2
+                    rawBody.contains("Three only.") -> 3
+                    else -> 4
+                }
+                val attempt = synchronized(alignAttempts) { ++alignAttempts[passageNumber - 1] }
+                val body = when {
+                    passageNumber == 1 && attempt == 1 -> """{"choices":[{"message":{"content":null}}]}"""
+                    passageNumber == 1 && attempt == 2 -> qwenChatResponse("""["invalid"]""")
+                    else -> {
+                        val word = listOf("One", "Two", "Three", "Four")[passageNumber - 1]
+                        qwenChatResponse(
+                            Json.encodeToString(
+                                """{"title":"$word","translation":"$word seul.","sentences":[{"targetText":"$word only.","translatedText":"$word seul."}]}""",
+                            ),
+                        )
+                    }
+                }
+                respond(
+                    content = body,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        val passages = ai.generateStudyDescribe(
+            StudyDescribeRequest(text = "One.", textLanguageTag = "en", languageTag = "fr"),
+        )
+
+        assertEquals(3, alignAttempts[0])
+        assertEquals(listOf("One", "Two", "Three", "Four"), passages.map { it.title })
+        client.close()
     }
 
     @Test

@@ -62,6 +62,46 @@ class StudyStoryTabTest {
     }
 
     @Test
+    fun `Describe retry snapshot clears previous failure while retaining attempted state`() {
+        val current = StudySessionResponse(
+            text = "I wake early.",
+            textLanguageTag = "en",
+            sentences = emptyList(),
+            describeAttempted = true,
+            describeFailed = true,
+        )
+        val incoming = current.copy(describeFailed = false)
+
+        val merged = mergeStudySessionSnapshot(current, incoming)
+
+        assertTrue(merged.describeAttempted)
+        assertEquals(false, merged.describeFailed)
+    }
+
+    @Test
+    fun `Describe retry shows loading immediately while the retry is pending`() {
+        val failed = StudySessionResponse(
+            text = "I wake early.",
+            textLanguageTag = "en",
+            sentences = emptyList(),
+            describeAttempted = true,
+            describeFailed = true,
+        )
+
+        assertEquals(false, shouldShowDescribeLoading(failed, retrying = false))
+        assertTrue(shouldShowDescribeLoading(failed, retrying = true))
+        assertTrue(shouldShowDescribeLoading(failed.copy(describeFailed = false), retrying = false))
+    }
+
+    @Test
+    fun `Describe retry resolves persisted id from active or route session when mapping is missing`() {
+        assertEquals("mapped-session", resolveStudyBuildSessionId("mapped-session", null, null))
+        assertEquals("active-session", resolveStudyBuildSessionId(null, "active-session", null))
+        assertEquals("route-session", resolveStudyBuildSessionId(null, null, "route-session"))
+        assertEquals("active-session", resolveStudyBuildSessionId("mapped-session", "active-session", "route-session"))
+    }
+
+    @Test
     fun `Act cues use distinct emojis and rotate without immediate repeats`() {
         val allCues = STUDY_ACT_EMOTIONS + STUDY_ACT_VOLUMES + STUDY_ACT_AUDIENCES + STUDY_ACT_SPEEDS
         assertEquals(16, allCues.map { it.emoji }.toSet().size)

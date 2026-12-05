@@ -179,7 +179,7 @@ fun StudyScreen(
     val studyAdventureProgressBySessionId = remember { mutableStateMapOf<String, StudyAdventureProgress>() }
     val studyBreakdownProgressBySessionId = remember { mutableStateMapOf<String, StudyBreakdownProgress>() }
     var studyBuildStreamJob by remember { mutableStateOf<Job?>(null) }
-    // sourceMessageId (or session id fallback) -> persisted study row id
+    // Source message id and study session id -> persisted study row id
     val studyPersistedBySourceId = remember { mutableStateMapOf<String, String>() }
     var studySessionItems by remember { mutableStateOf<List<SavedStudySessionSummary>>(emptyList()) }
     var studySessionsLoading by remember { mutableStateOf(false) }
@@ -208,8 +208,19 @@ fun StudyScreen(
         } == true
         studyPersistedBySourceId.clear()
         refreshedItems.forEach { item ->
-            val key = item.sourceMessageId ?: item.id
-            studyPersistedBySourceId[key] = item.id
+            studyPersistedBySourceId[item.id] = item.id
+            item.sourceMessageId?.let { sourceMessageId ->
+                studyPersistedBySourceId[sourceMessageId] = item.id
+            }
+        }
+        activeStudySessionItem?.let { active ->
+            studyPersistedBySourceId[active.id] = active.id
+            active.sourceMessageId?.let { sourceMessageId ->
+                studyPersistedBySourceId[sourceMessageId] = active.id
+            }
+            studyTarget?.id?.takeIf { studySessionVisible }?.let { messageId ->
+                studyPersistedBySourceId[messageId] = active.id
+            }
         }
     }
 
@@ -918,12 +929,52 @@ fun StudyScreen(
         }
     }
 
-    fun retryStudyBuildElements(messageId: String, elements: List<StudyBuildElement> = emptyList()) {
-        val sessionId = studyPersistedBySourceId[messageId] ?: return
+    fun retryStudyBuildElements(
+        messageId: String,
+        elements: List<StudyBuildElement> = emptyList(),
+        onComplete: () -> Unit = {},
+    ) {
+        val retryingDescribe = elements.any { it.kind == StudyBuildElementKind.DESCRIBE }
+        val persistedSessionId = resolveStudyBuildSessionId(
+            mappedSessionId = studyPersistedBySourceId[messageId],
+            activeSessionId = activeStudySessionItem?.id,
+            routeSessionId = sessionId?.takeIf { studySessionVisible && studyTarget?.id == messageId },
+        )
+        if (persistedSessionId == null) {
+            if (retryingDescribe) {
+                val current = studyCache[messageId]
+                    ?: studySession?.takeIf { studyTarget?.id == messageId }
+                current?.let {
+                    replaceStudySession(messageId, it.copy(describeAttempted = true, describeFailed = true))
+                }
+            }
+            onComplete()
+            return
+        }
+        if (retryingDescribe) {
+            val current = studyCache[messageId]
+                ?: studySession?.takeIf { studyTarget?.id == messageId }
+            current?.let { replaceStudySession(messageId, it.copy(describeAttempted = true, describeFailed = false)) }
+        }
         scope.launch {
-            runCatching { ChatApi.retryStudyBuild(sessionId, elements) }
-                .onSuccess { applyStudyBuildState(messageId, it) }
-                .onFailure { if (studyTarget?.id == messageId) studyError = strings.chatStudyError }
+            try {
+                val build = ChatApi.retryStudyBuild(persistedSessionId, elements)
+                applyStudyBuildState(messageId, build)
+                if (studyTarget?.id == messageId && studySessionVisible) {
+                    subscribeToStudyBuild(messageId, persistedSessionId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                if (studyTarget?.id == messageId) studyError = strings.chatStudyError
+                if (retryingDescribe) {
+                    val current = studyCache[messageId]
+                        ?: studySession?.takeIf { studyTarget?.id == messageId }
+                    current?.let { replaceStudySession(messageId, it.copy(describeFailed = true)) }
+                }
+            } finally {
+                onComplete()
+            }
         }
     }
 
@@ -1416,6 +1467,18 @@ fun StudyScreen(
                         listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE)),
                     )
                 },
+                onRetryDescribe = { onComplete ->
+                    val target = studyTarget
+                    if (target == null) {
+                        onComplete()
+                    } else {
+                        retryStudyBuildElements(
+                            target.id,
+                            listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE)),
+                            onComplete,
+                        )
+                    }
+                },
                 onPlayScenarioUpdate = { scenarioId, transform ->
                     val targetId = studyTarget?.id ?: return@StudySessionPane
                     updatePlayScenario(targetId, scenarioId, transform)
@@ -1492,7 +1555,7 @@ fun StudyScreen(
     )
 }
 
-private fun mergeStudySessionSnapshot(
+internal fun mergeStudySessionSnapshot(
     current: StudySessionResponse?,
     incoming: StudySessionResponse,
 ): StudySessionResponse {
@@ -1508,10 +1571,20 @@ private fun mergeStudySessionSnapshot(
         inspectionFailed = inspection == null && (current.inspectionFailed || incoming.inspectionFailed),
         describe = describe,
         describeAttempted = current.describeAttempted || incoming.describeAttempted || describe != null,
-        describeFailed = current.describe == null && incoming.describe == null &&
-                (current.describeFailed || incoming.describeFailed),
+        describeFailed = describe == null && incoming.describeFailed,
     )
 }
+
+internal fun resolveStudyBuildSessionId(
+    mappedSessionId: String?,
+    activeSessionId: String?,
+    routeSessionId: String?,
+): String? = sequenceOf(mappedSessionId, activeSessionId, routeSessionId)
+    .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+    .firstOrNull()
+
+internal fun shouldShowDescribeLoading(session: StudySessionResponse, retrying: Boolean): Boolean =
+    session.describe == null && (retrying || !session.describeFailed)
 
 
 @Composable
@@ -2034,6 +2107,7 @@ private fun StudySessionPane(
     onRetryTalk: () -> Unit,
     onOpenTalk: () -> Unit,
     onOpenDescribe: () -> Unit,
+    onRetryDescribe: ((() -> Unit) -> Unit),
     onPlayScenarioUpdate: (String, (StudyPlayScenario) -> StudyPlayScenario) -> Unit,
     onPlayMessageImage: (scenarioId: String, imageId: String, imageUrl: String?) -> Unit,
     onPracticeSentences: (List<StudyExampleSentence>) -> Unit,
@@ -2096,6 +2170,7 @@ private fun StudySessionPane(
                         onRetryTalk = onRetryTalk,
                         onOpenTalk = onOpenTalk,
                         onOpenDescribe = onOpenDescribe,
+                        onRetryDescribe = onRetryDescribe,
                         onRetryExam = onRetryExam,
                         strings = strings,
                         onRetrySentence = onRetrySentence,
@@ -2226,6 +2301,7 @@ private fun StudySessionContent(
     onRetryTalk: () -> Unit,
     onOpenTalk: () -> Unit,
     onOpenDescribe: () -> Unit,
+    onRetryDescribe: ((() -> Unit) -> Unit),
     strings: UiStrings,
     onRetrySentence: (Int) -> Unit,
     onRetryImage: (Int) -> Unit,
@@ -2746,7 +2822,7 @@ private fun StudySessionContent(
                 session = session,
                 strings = strings,
                 opened = mode == StudySessionMode.DESCRIBE,
-                onRetry = onOpenDescribe,
+                onRetry = onRetryDescribe,
             )
             StudySessionMode.EMPHASIS -> StudyEmphasisTab(
                 session = session,
@@ -3523,9 +3599,10 @@ private fun StudyDescribeTab(
     session: StudySessionResponse,
     strings: UiStrings,
     opened: Boolean,
-    onRetry: () -> Unit,
+    onRetry: ((() -> Unit) -> Unit),
 ) {
     var selectedSentence by remember(session.text) { mutableStateOf<String?>(null) }
+    var retrying by remember(session.text) { mutableStateOf(false) }
     val passages = session.describe
     if (passages == null && !session.describeAttempted && !opened) return
     Div(attrs = {
@@ -3573,23 +3650,29 @@ private fun StudyDescribeTab(
                     )
                 }
             }
-            session.describeFailed -> {
+            shouldShowDescribeLoading(session, retrying) -> {
+                Div(attrs = { classes(Styles.chatStatus) }) {
+                    MaterialSymbol("progress_activity")
+                    Text(strings.chatDescribe.loading)
+                }
+            }
+            else -> {
                 Div(attrs = { classes(Styles.studySessionError) }) {
                     P { Text(strings.chatDescribe.error) }
                     Button(attrs = {
-                        classes(Styles.chip)
+                        classes(Styles.savedItemAction)
                         attr("type", "button")
-                        onClick { onRetry() }
+                        if (retrying) attr("disabled", "")
+                        onClick {
+                            if (!retrying) {
+                                retrying = true
+                                onRetry { retrying = false }
+                            }
+                        }
                     }) {
                         MaterialSymbol("refresh")
                         Text(strings.chatDescribe.retry)
                     }
-                }
-            }
-            else -> {
-                Div(attrs = { classes(Styles.chatStatus) }) {
-                    MaterialSymbol("progress_activity")
-                    Text(strings.chatDescribe.loading)
                 }
             }
         }
@@ -3787,7 +3870,11 @@ private fun StudyEmphasisTab(
                             Span(attrs = { classes(Styles.studyEmphasisDot) })
                         }
                     } else {
-                        Span { Text(sentenceToken.token.text) }
+                        Span(attrs = {
+                            style {
+                                property("opacity", "0.65")
+                            }
+                        }) { Text(sentenceToken.token.text) }
                     }
                 }
             }
