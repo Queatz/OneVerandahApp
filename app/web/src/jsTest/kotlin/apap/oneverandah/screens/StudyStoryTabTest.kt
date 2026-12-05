@@ -46,6 +46,7 @@ class StudyStoryTabTest {
                 StudySessionMode.SPEAK,
                 StudySessionMode.ACT,
                 StudySessionMode.RECALL,
+                StudySessionMode.CUES,
                 StudySessionMode.WRITE,
                 StudySessionMode.EXPRESS,
                 StudySessionMode.EMPHASIS,
@@ -244,26 +245,6 @@ class StudyStoryTabTest {
         )
         assertEquals(StudyStoryPhase.SENTENCES, phase2)
         assertEquals(1, step2)
-    }
-
-    @Test
-    fun `collectStoryMeaningNarrationTexts deduplicates and prioritizes literal meaning`() {
-        assertEquals(
-            listOf("to leave", "to exit"),
-            collectStoryMeaningNarrationTexts("to leave", "to exit"),
-        )
-        assertEquals(
-            listOf("hello"),
-            collectStoryMeaningNarrationTexts("hello", "hello"),
-        )
-        assertEquals(
-            listOf("greeting"),
-            collectStoryMeaningNarrationTexts("", "greeting"),
-        )
-        assertEquals(
-            emptyList(),
-            collectStoryMeaningNarrationTexts("", ""),
-        )
     }
 
     @Test

@@ -468,10 +468,11 @@ object Styles {
     const val studySpeakPrompt = "study-speak-prompt"
     const val studyActBlock = "study-act-block"
     const val studyActPrompt = "study-act-prompt"
+    const val studyActProgress = "study-act-progress"
     const val studyActCues = "study-act-cues"
     const val studyActCue = "study-act-cue"
-    const val studyActCueLabel = "study-act-cue-label"
-    const val studyActCueValue = "study-act-cue-value"
+    const val studyActCueEmoji = "study-act-cue-emoji"
+    const val studyActCueText = "study-act-cue-text"
     const val studySpeakPhases = "study-speak-phases"
     const val studySpeakPhase = "study-speak-phase"
     const val studySpeakPhaseActive = "study-speak-phase-active"
@@ -498,6 +499,19 @@ object Styles {
     const val studyRecallTimeUp = "study-recall-time-up"
     const val studyRecallProgress = "study-recall-progress"
     const val studyRecallScore = "study-recall-score"
+    const val studyCuesShell = "study-cues-shell"
+    const val studyCuesHeader = "study-cues-header"
+    const val studyCuesTitle = "study-cues-title"
+    const val studyCuesProgress = "study-cues-progress"
+    const val studyCuesNotice = "study-cues-notice"
+    const val studyCuesStage = "study-cues-stage"
+    const val studyCuesSentence = "study-cues-sentence"
+    const val studyCuesBlank = "study-cues-blank"
+    const val studyCuesRevealed = "study-cues-revealed"
+    const val studyCuesMeaning = "study-cues-meaning"
+    const val studyCuesArrow = "study-cues-arrow"
+    const val studyCuesButton = "study-cues-button"
+    const val studyCuesComplete = "study-cues-complete"
     const val studyVisualizeShell = "study-visualize-shell"
     const val studyVisualizeFullscreen = "study-visualize-fullscreen"
     const val studyVisualizeHeader = "study-visualize-header"
@@ -3978,35 +3992,67 @@ object Styles {
             background: color-mix(in srgb, var(--md-sys-color-primary) 5%, var(--md-sys-color-surface));
         }
         .${studyActPrompt} {
+            width: 100%;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
             margin: 0;
             font-size: 20px;
             line-height: 1.45;
             font-weight: 700;
         }
+        .${studyActPrompt}:focus-visible {
+            outline: 2px solid var(--md-sys-color-primary);
+            outline-offset: 4px;
+            border-radius: 4px;
+        }
+        .${studyActProgress} {
+            align-self: flex-end;
+            margin: -4px 0 -8px;
+            color: var(--md-sys-color-on-surface-variant);
+            font-size: 13px;
+            font-variant-numeric: tabular-nums;
+        }
         .${studyActCues} {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-            gap: 8px;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 6px;
         }
         .${studyActCue} {
             display: flex;
             flex-direction: column;
-            gap: 5px;
-            padding: 10px 12px;
-            border: 1px solid var(--md-sys-color-outline);
-            border-radius: 14px;
-            background: var(--md-sys-color-surface);
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+            text-align: center;
         }
-        .${studyActCueLabel} {
+        .${studyActCueEmoji} {
+            display: block;
+            font-size: clamp(30px, 6vw, 42px);
+            line-height: 1.1;
+            transform-origin: 50% 80%;
+            animation: study-act-wiggle 1.8s ease-in-out infinite;
+        }
+        .${studyActCue}:nth-child(2) .${studyActCueEmoji} { animation-delay: -.45s; }
+        .${studyActCue}:nth-child(3) .${studyActCueEmoji} { animation-delay: -.9s; }
+        .${studyActCue}:nth-child(4) .${studyActCueEmoji} { animation-delay: -1.35s; }
+        .${studyActCueText} {
             color: var(--md-sys-color-on-surface-variant);
-            font-size: 12px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: .04em;
-        }
-        .${studyActCueValue} {
-            font-size: 15px;
+            font-size: clamp(10px, 2.8vw, 13px);
             font-weight: 600;
+            line-height: 1.3;
+            overflow-wrap: anywhere;
+        }
+        @keyframes study-act-wiggle {
+            0%, 100% { transform: rotate(-4deg); }
+            50% { transform: rotate(4deg); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyActCueEmoji} { animation: none; }
         }
         .${studySpeakPhases} {
             display: flex;
@@ -4212,6 +4258,171 @@ object Styles {
         .${studyRecallScore} {
             font-size: 22px;
             font-weight: 700;
+        }
+        .${studyCuesShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            min-height: 390px;
+            padding: 18px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 26px;
+            background: radial-gradient(circle at 50% 0%, #436b71 0, #1d3035 45%, #111c20 100%);
+            color: #f7fbfa;
+            box-shadow: 0 18px 46px rgba(8, 18, 24, .26);
+        }
+        .${studyCuesHeader} {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 42px;
+        }
+        .${studyCuesTitle} {
+            flex: 1;
+            font-size: 17px;
+            font-weight: 800;
+            letter-spacing: .03em;
+        }
+        .${studyCuesProgress} {
+            margin: 0;
+            color: rgba(247,251,250,.72);
+            font-size: 14px;
+            font-variant-numeric: tabular-nums;
+        }
+        .${studyCuesStage} {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: clamp(18px, 4vh, 36px);
+            width: min(100%, 820px);
+            min-height: 300px;
+            align-self: center;
+            box-sizing: border-box;
+            padding: 12px 8px;
+            text-align: center;
+        }
+        .${studyCuesSentence} {
+            max-width: 100%;
+            color: #fff;
+            font-size: clamp(30px, 5.4vw, 58px);
+            font-weight: 750;
+            line-height: 1.42;
+            overflow-wrap: anywhere;
+            animation: study-cues-enter 520ms cubic-bezier(.2,.8,.25,1) both;
+        }
+        .${studyCuesBlank} {
+            display: inline-block;
+            min-width: 1.25em;
+            border-bottom: .075em solid #a9e3ce;
+            color: #b6f1d8;
+            text-align: center;
+            white-space: pre;
+            vertical-align: baseline;
+        }
+        button.${studyCuesBlank} {
+            margin: 0;
+            padding: 0;
+            border-top: 0;
+            border-right: 0;
+            border-left: 0;
+            background: transparent;
+            font: inherit;
+            color: inherit;
+            cursor: pointer;
+        }
+        .${studyCuesRevealed} {
+            transform-origin: center bottom;
+            animation: study-cues-reveal 460ms cubic-bezier(.2,.8,.25,1.15) both;
+        }
+        button.${studyCuesRevealed}:hover { filter: brightness(1.12); }
+        button.${studyCuesRevealed}:active { transform: scale(.97); }
+        button.${studyCuesRevealed}:focus-visible {
+            outline: 2px solid #b6f1d8;
+            outline-offset: 4px;
+            border-radius: 6px;
+        }
+        .${studyCuesMeaning} {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+            width: min(100%, 620px);
+            color: rgba(247,251,250,.86);
+        }
+        .${studyCuesMeaning} p {
+            max-width: 100%;
+            margin: 0;
+            font-size: clamp(17px, 2.5vw, 22px);
+            font-weight: 550;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+        .${studyCuesArrow} {
+            color: #a9e3ce;
+            font-size: 24px;
+            line-height: 1;
+            animation: study-cues-point 1.8s ease-in-out infinite;
+        }
+        .${studyCuesButton} {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: min(100%, 250px);
+            min-height: 58px;
+            margin-top: auto;
+            padding: 13px 28px;
+            border: 1px solid rgba(255,255,255,.26);
+            border-radius: 999px;
+            background: #b6f1d8;
+            color: #17362d;
+            font: inherit;
+            font-size: 19px;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 8px 24px rgba(0,0,0,.2);
+            transition: transform 160ms ease, filter 160ms ease;
+        }
+        .${studyCuesButton}:hover { filter: brightness(1.05); transform: translateY(-2px); }
+        .${studyCuesButton}:active { transform: scale(.97); }
+        .${studyCuesButton}:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 3px;
+        }
+        .${studyCuesNotice}, .${studyCuesComplete} {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            min-height: 280px;
+            color: rgba(247,251,250,.84);
+            text-align: center;
+            line-height: 1.55;
+            overflow-wrap: anywhere;
+        }
+        .${studyCuesComplete} p { margin: 0; font-size: 25px; font-weight: 750; }
+        @keyframes study-cues-enter {
+            from { opacity: 0; transform: translateY(12px) scale(.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes study-cues-reveal {
+            0% { opacity: .35; transform: translateY(7px) scale(.9); }
+            65% { opacity: 1; transform: translateY(-2px) scale(1.08); }
+            100% { transform: translateY(0) scale(1); }
+        }
+        @keyframes study-cues-point {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-4px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyCuesSentence}, .${studyCuesRevealed}, .${studyCuesArrow} {
+                animation: none;
+            }
+            .${studyCuesButton} { transition: none; }
         }
         .${studyVisualizeShell} {
             display: flex;
@@ -6018,11 +6229,14 @@ object Styles {
         }
         .study-adventure-review {
             flex: 1 1 0;
-            justify-content: flex-start;
+            justify-content: center;
             gap: 16px;
             min-height: 0;
             max-height: min(72vh, 720px);
             overflow: hidden;
+        }
+        .study-adventure-review:has(.study-adventure-flash-grid) {
+            justify-content: flex-start;
         }
         .study-adventure-review-sentence {
             max-width: 900px;
@@ -6581,11 +6795,13 @@ object Styles {
             max-width: 88px;
             padding: 8px 9px;
             border: 1px solid var(--md-sys-color-outline);
-            border-radius: 12px;
+            border-radius: 999px;
             color: var(--md-sys-color-on-surface);
             background: var(--md-sys-color-surface);
             font: inherit;
             font-size: 13px;
+            text-align: center;
+            font-weight: 900;
         }
         .${studyWatchPlayer} .${studyPreparingMeanings} {
             padding: 0 16px;
@@ -6712,10 +6928,11 @@ object Styles {
         .${studyEmphasisWord} {
             position: relative;
             display: inline-block;
-            margin: 0 1px;
+            margin: 0 2px 0 6px;
             font-weight: 700;
             line-height: 1;
             vertical-align: baseline;
+            text-shadow: 0 0 16px #ffffff63;
         }
         .${studyEmphasisImage} {
             position: absolute;

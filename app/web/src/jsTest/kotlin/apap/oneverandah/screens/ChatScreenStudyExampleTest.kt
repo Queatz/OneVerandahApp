@@ -325,41 +325,6 @@ class ChatScreenStudyExampleTest {
     }
 
     @Test
-    fun `story meaning narration keeps literal then context and trims`() {
-        assertEquals(
-            listOf("hello", "greeting in this sentence"),
-            collectStoryMeaningNarrationTexts(
-                literalMeaning = "  hello  ",
-                contextualMeaning = " greeting in this sentence ",
-            ),
-        )
-    }
-
-    @Test
-    fun `story meaning narration skips blanks and duplicate glosses`() {
-        assertEquals(
-            listOf("Hello"),
-            collectStoryMeaningNarrationTexts(
-                literalMeaning = "Hello",
-                contextualMeaning = "hello",
-            ),
-        )
-        assertEquals(
-            listOf("only context"),
-            collectStoryMeaningNarrationTexts(
-                literalMeaning = "   ",
-                contextualMeaning = "only context",
-            ),
-        )
-        assertTrue(
-            collectStoryMeaningNarrationTexts(
-                literalMeaning = "",
-                contextualMeaning = "  ",
-            ).isEmpty(),
-        )
-    }
-
-    @Test
     fun `study text prefers language-study widget sentence`() {
         val message = studyChatMessage(
             text = "Here's how to greet someone in Vietnamese.\n\nXin chào bạn.",

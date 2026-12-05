@@ -2881,6 +2881,14 @@ private fun StudySessionContent(
                     strings = strings,
                 )
             }
+            StudySessionMode.CUES -> {
+                StudyCuesTab(
+                    session = session,
+                    anyLoading = anyLoading,
+                    strings = strings,
+                    keyboardEnabled = mode == StudySessionMode.CUES,
+                )
+            }
             StudySessionMode.READ -> {
                 val readClipUrls = speechItems.mapNotNull { (key, _) -> sentenceAudio[key]?.url }
                 val readAudioReady = speechItems.isNotEmpty() && readClipUrls.size == speechItems.size
@@ -3093,7 +3101,7 @@ internal fun StudySentenceVisual(
 
 internal enum class StudySessionMode {
     ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, READ,
-    LISTEN, SPEAK, ACT, RECALL, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
+    LISTEN, SPEAK, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
 }
 
 internal enum class StudySessionTabGroup { START, EXPOSURE, PRACTICE, CHALLENGE, FINISH, TOOLS }
@@ -3171,6 +3179,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.SPEAK,
             StudySessionMode.ACT,
             StudySessionMode.RECALL,
+            StudySessionMode.CUES,
             StudySessionMode.WRITE,
             StudySessionMode.EXPRESS,
             StudySessionMode.EMPHASIS,
@@ -3891,6 +3900,9 @@ private fun StudyEmphasisTab(
             token.contextualMeaning.takeIf(String::isNotBlank)?.let { meaning ->
                 P(attrs = { classes(Styles.studySessionHint) }) { Text(meaning) }
             }
+            Span(attrs = { classes(Styles.studySessionHint) }) {
+                Text("${current.sentenceIndex + 1} / ${session.sentences.size}")
+            }
             Button(attrs = {
                 classes(Styles.btnPrimary)
                 attr("type", "button")
@@ -4010,6 +4022,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String = when (this) 
     StudySessionMode.SPEAK -> strings.chatSpeakTab
     StudySessionMode.ACT -> strings.chatAct.tab
     StudySessionMode.RECALL -> strings.chatAdventure.recall.tab
+    StudySessionMode.CUES -> strings.chatCues.tab
     StudySessionMode.READ -> strings.chatReadTab
     StudySessionMode.WRITE -> strings.chatWriteTab
     StudySessionMode.EXPRESS -> strings.chatExpressTab
@@ -4035,6 +4048,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.SPEAK -> strings.chatSpeakSkill
     StudySessionMode.ACT -> strings.chatSpeakSkill
     StudySessionMode.RECALL -> strings.chatRecallSkill
+    StudySessionMode.CUES -> strings.chatRecallSkill
     StudySessionMode.READ -> strings.chatReadSkill
     StudySessionMode.WRITE -> strings.chatWriteSkill
     StudySessionMode.EXPRESS -> strings.chatExpressSkill
@@ -4248,24 +4262,6 @@ internal fun collectStoryWordSteps(session: StudySessionResponse): List<StoryWor
         }
     }
     return steps
-}
-
-/**
- * Learner-language meaning lines to speak after the target word in Story mode.
- * Skips blanks and de-duplicates identical literal/context glosses.
- */
-internal fun collectStoryMeaningNarrationTexts(
-    literalMeaning: String,
-    contextualMeaning: String,
-): List<String> {
-    val literal = literalMeaning.trim()
-    val contextual = contextualMeaning.trim()
-    val lines = mutableListOf<String>()
-    if (literal.isNotEmpty()) lines += literal
-    if (contextual.isNotEmpty() && !contextual.equals(literal, ignoreCase = true)) {
-        lines += contextual
-    }
-    return lines
 }
 
 internal enum class StudyCreationStepStatus {
@@ -5111,8 +5107,6 @@ private fun StudyStoryTab(
     var isFullscreen by remember { mutableStateOf(false) }
     val latestIsFullscreen by rememberUpdatedState(isFullscreen)
     val latestStoryElement by rememberUpdatedState(storyElement)
-    // Learner-language meaning clips (literal / context) keyed by spoken text.
-    val meaningAudio = remember(session.text) { mutableStateMapOf<String, String>() }
     val exampleAudio = remember(session.text) { mutableStateMapOf<String, String>() }
     val learnerLanguageTag = Localization.language.tag
 
@@ -5130,7 +5124,6 @@ private fun StudyStoryTab(
 
     fun advanceStory() {
         // Start each next story step from the top, wrapping to the first card at the end.
-        if (scrollOnContinue) scrollStudyContentToTop()
         val (nextPhase, nextIndex) = nextStoryContinuePosition(
             phase = phase,
             stepIndex = stepIndex,
@@ -5141,6 +5134,7 @@ private fun StudyStoryTab(
         stepIndex = nextIndex
         lastAutoplayKey = null
         replayNonce += 1
+        if (scrollOnContinue) scrollStudyContentToTop(storyElement)
     }
 
     fun replayStoryAudio() {
@@ -5194,7 +5188,6 @@ private fun StudyStoryTab(
 
     fun goBackStory() {
         if (!canGoBack) return
-        if (scrollOnContinue) scrollStudyContentToTop()
         when (phase) {
             StudyStoryPhase.WORDS -> stepIndex = safeWordIndex - 1
             StudyStoryPhase.SENTENCES -> {
@@ -5206,6 +5199,7 @@ private fun StudyStoryTab(
                 }
             }
         }
+        if (scrollOnContinue) scrollStudyContentToTop(storyElement)
     }
 
     val totalSteps = wordSteps.size + sentenceCount
@@ -5271,18 +5265,13 @@ private fun StudyStoryTab(
             val exampleKey = "${step.sentenceIndex}-${step.tokenIndex}-${step.exampleIndex}"
             val isExampleBreakdownVisible = expandedExampleKey == exampleKey
             val sentenceClipUrl = sentenceAudio["sentence-${step.sentenceIndex}"]?.url
-            val meaningTexts = collectStoryMeaningNarrationTexts(
-                literalMeaning = token.literalMeaning,
-                contextualMeaning = token.contextualMeaning,
-            )
             // Include clip url so the first timed segment can replace a missing-timing attempt.
-            // Meaning texts are part of the key so late-arriving dissections also get spoken.
             val wordAutoplayKey =
                 "word-${step.sentenceIndex}-${step.tokenIndex}-${token.text}|${sentenceClipUrl.orEmpty()}|$replayNonce"
             val autoplayKey = if (example != null) {
                 "example-${step.sentenceIndex}-${step.tokenIndex}-${step.exampleIndex}|${example.text}|${example.translation}|$replayNonce"
             } else {
-                "$wordAutoplayKey#${meaningTexts.joinToString(separator = "\u0001")}"
+                wordAutoplayKey
             }
             LaunchedEffect(autoplayKey) {
                 if (lastAutoplayKey == autoplayKey) return@LaunchedEffect
@@ -5314,47 +5303,10 @@ private fun StudyStoryTab(
                 }
                 val previousKey = lastAutoplayKey
                 lastAutoplayKey = autoplayKey
-                val previousWordKey = previousKey?.substringBefore('#')
-                val shouldPlayWord = previousWordKey != wordAutoplayKey
+                val shouldPlayWord = previousKey != wordAutoplayKey
                 if (shouldPlayWord) {
                     playStudyToken(step.sentenceIndex, step.tokenIndex, token.text)
                 }
-                if (meaningTexts.isEmpty()) return@LaunchedEffect
-
-                // Prefetch meaning TTS while the word clip plays (learner UI language).
-                val meaningUrls = mutableListOf<String>()
-                for (text in meaningTexts) {
-                    val cached = meaningAudio[text]
-                    if (cached != null) {
-                        meaningUrls += cached
-                        continue
-                    }
-                    val url = runCatching {
-                        loadStudySpeechDataUrl(SpeechRequest(text, learnerLanguageTag))
-                    }.getOrNull()
-                    if (url != null) {
-                        meaningAudio[text] = url
-                        meaningUrls += url
-                    }
-                }
-                if (meaningUrls.isEmpty()) return@LaunchedEffect
-
-                // Wait for the word clip: allow slow token-TTS fallback to start, then
-                // drain whatever is playing so meanings do not overlap it.
-                if (shouldPlayWord) {
-                    var waitedForStartMs = 0
-                    while (studyAudioPlayingUrl == null && waitedForStartMs < 4_000) {
-                        delay(40)
-                        waitedForStartMs += 40
-                    }
-                } else {
-                    delay(80)
-                }
-                while (studyAudioPlayingUrl != null) {
-                    delay(40)
-                }
-                if (lastAutoplayKey != autoplayKey) return@LaunchedEffect
-                playAudioSequence(meaningUrls)
             }
 
             Div(attrs = { classes(Styles.studyStoryCard) }) {
@@ -6454,6 +6406,9 @@ private fun StudyActTab(
 ) {
     val scope = rememberCoroutineScope()
     val languageTag = Localization.language.tag
+    val sentenceAudio = remember(session.text, session.textLanguageTag) {
+        mutableStateMapOf<String, String>()
+    }
     val sessionExamples = remember(session) { collectExpressPracticeSentences(session) }
     val vocabulary = remember(session) { collectExpressVocabulary(session) }
     var queue by remember(session.text) { mutableStateOf(sessionExamples.shuffledPracticeSentences()) }
@@ -6462,6 +6417,24 @@ private fun StudyActTab(
     var generating by remember(session.text) { mutableStateOf(false) }
     var generateError by remember(session.text) { mutableStateOf<String?>(null) }
     var advanceAfterGeneration by remember(session.text) { mutableStateOf(false) }
+
+    suspend fun sentenceAudioUrl(text: String): String? {
+        val spokenText = text.trim().takeIf { it.isNotEmpty() } ?: return null
+        val cacheKey = "${session.textLanguageTag}|$spokenText"
+        return sentenceAudio[cacheKey] ?: runCatching {
+            loadStudySpeechDataUrl(SpeechRequest(spokenText, session.textLanguageTag))
+        }.getOrNull()?.also { sentenceAudio[cacheKey] = it }
+    }
+
+    fun speakSentence(text: String) {
+        scope.launch {
+            sentenceAudioUrl(text)?.let(::playAudio)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { stopActiveStudyAudio() }
+    }
 
     val meaningsStillLoading = anyLoading || session.sentences.any { sentence ->
         sentence.tokens.any { it.status == StudyTokenStatus.PENDING }
@@ -6536,16 +6509,30 @@ private fun StudyActTab(
     }
 
     val item = queue.getOrNull(sentenceIndex)
+    LaunchedEffect(item?.text, sentenceIndex) {
+        val text = item?.text ?: return@LaunchedEffect
+        val audioUrl = sentenceAudioUrl(text) ?: return@LaunchedEffect
+        if (queue.getOrNull(sentenceIndex)?.text == text) {
+            playAudio(audioUrl, restart = true)
+        }
+    }
     Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatAct.hint) }
     if (item != null) {
         Div(attrs = { classes(Styles.studyActBlock) }) {
-            P(attrs = { classes(Styles.studyActPrompt) }) { Text(item.text) }
+            Span(attrs = { classes(Styles.studyActProgress) }) {
+                Text("${sentenceIndex + 1} / ${queue.size}")
+            }
+            Button(attrs = {
+                classes(Styles.studyActPrompt)
+                attr("type", "button")
+                onClick { speakSentence(item.text) }
+            }) { Text(item.text) }
             P { Text(item.translation) }
             Div(attrs = { classes(Styles.studyActCues) }) {
-                StudyActCueView(strings.chatAct.emotion, prompt.emotion)
-                StudyActCueView(strings.chatAct.volume, prompt.volume)
-                StudyActCueView(strings.chatAct.audience, prompt.audience)
-                StudyActCueView(strings.chatAct.speed, prompt.speed)
+                StudyActCueView(prompt.emotion)
+                StudyActCueView(prompt.volume)
+                StudyActCueView(prompt.speed)
+                StudyActCueView(prompt.audience)
             }
             Button(attrs = {
                 classes(Styles.chip)
@@ -6594,10 +6581,10 @@ private fun StudyActTab(
 }
 
 @Composable
-private fun StudyActCueView(label: String, cue: StudyActCue) {
+private fun StudyActCueView(cue: StudyActCue) {
     Div(attrs = { classes(Styles.studyActCue) }) {
-        Span(attrs = { classes(Styles.studyActCueLabel) }) { Text(label) }
-        Span(attrs = { classes(Styles.studyActCueValue) }) { Text("${cue.emoji} ${cue.label}") }
+        Span(attrs = { classes(Styles.studyActCueEmoji) }) { Text(cue.emoji) }
+        Span(attrs = { classes(Styles.studyActCueText) }) { Text(cue.label) }
     }
 }
 
@@ -8641,15 +8628,28 @@ private fun playAudioSegment(url: String, beginMs: Int, endMs: Int) {
 }
 
 
-/**
- * Smooth-scrolls the study screen content pane back to the top.
- *
- * Story Continue can leave the user mid-page after a taller step; the next
- * card should start from the top of the study screen.
- */
-private fun scrollStudyContentToTop() {
-    val container = document.querySelector(".${Styles.content}") as? HTMLElement ?: return
-    if (container.scrollTop <= 0.5) return
-    val options = js("({ behavior: 'smooth', top: 0.0 })")
-    container.asDynamic().scrollTo(options)
+/** Smooth-scrolls the study content pane until the Story shell is at its top. */
+private fun scrollStudyContentToTop(storyElement: HTMLElement?) {
+    // Let Compose commit the new card and the browser finish laying it out before measuring.
+    window.requestAnimationFrame {
+        window.requestAnimationFrame {
+            val story = storyElement
+                ?: document.querySelector(".${Styles.studyStoryShell}") as? HTMLElement
+                ?: return@requestAnimationFrame
+            val container = story.closest(".${Styles.content}") as? HTMLElement
+                ?: return@requestAnimationFrame
+            story.scrollTop = 0.0
+
+            val containerStyle = window.getComputedStyle(container)
+            val paddingTop = containerStyle.paddingTop.removeSuffix("px").toDoubleOrNull() ?: 0.0
+            val visibleTop = container.getBoundingClientRect().top + paddingTop
+            val delta = story.getBoundingClientRect().top - visibleTop
+            if (kotlin.math.abs(delta) < 1.0) return@requestAnimationFrame
+
+            val targetTop = (container.scrollTop + delta).coerceAtLeast(0.0)
+            val options = js("({ behavior: 'smooth', top: 0.0 })")
+            options.top = targetTop
+            container.asDynamic().scrollTo(options)
+        }
+    }
 }

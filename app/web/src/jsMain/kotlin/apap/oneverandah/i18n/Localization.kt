@@ -95,6 +95,19 @@ class StudyVisualizeStrings(
     val collection: String,
 )
 
+class StudyCuesStrings(
+    val tab: String,
+    val preparing: String,
+    val empty: String,
+    val reveal: String,
+    val continueLabel: String,
+    val restart: String,
+    val complete: String,
+    val missingWord: String,
+    val playWord: (word: String) -> String,
+    val progress: (current: Int, total: Int) -> String,
+)
+
 class StudySessionTabGroupsStrings(
     val start: String,
     val exposure: String,
@@ -923,6 +936,7 @@ data class UiStrings(
     val chatTalk: StudyTalkStrings get() = studyTalkStrings(languageName)
     val chatComprehend: StudyComprehendStrings get() = studyComprehendStrings(languageName)
     val chatAct: StudyActStrings get() = studyActStrings(languageName)
+    val chatCues: StudyCuesStrings get() = studyCuesStrings(languageName)
     val chatWatchSpeed: String get() = if (languageName == "Tiếng Việt") "Tốc độ phát" else "Playback speed"
     val chatComprehendSkill: String get() = chatSkillListening
     val chatAllSkill: String get() = chatSkillEverything
@@ -990,6 +1004,45 @@ private fun studyActStrings(languageName: String): StudyActStrings = when (langu
     else -> StudyActStrings(
         tab = "Act", hint = "Say the sentence out loud using the cues below.", next = "Next sentence",
         emotion = "Emotion", volume = "Volume", audience = "Audience", speed = "Speed",
+    )
+}
+
+private fun studyCuesStrings(languageName: String): StudyCuesStrings = when (languageName) {
+    "Tiếng Việt" -> StudyCuesStrings(
+        tab = "Gợi ý", preparing = "Đang chuẩn bị câu gợi ý…", empty = "Chưa có câu gợi ý để luyện tập.",
+        reveal = "Hiện từ", continueLabel = "Tiếp tục", restart = "Luyện lại", complete = "Hoàn thành!",
+        missingWord = "từ còn thiếu", playWord = { word -> "Phát “$word”" },
+        progress = { current, total -> "$current / $total" },
+    )
+    "Español" -> StudyCuesStrings(
+        tab = "Pistas", preparing = "Preparando frases…", empty = "Todavía no hay frases para practicar.",
+        reveal = "Revelar", continueLabel = "Continuar", restart = "Practicar de nuevo", complete = "¡Completado!",
+        missingWord = "palabra que falta", playWord = { word -> "Reproducir $word" },
+        progress = { current, total -> "$current / $total" },
+    )
+    "Français" -> StudyCuesStrings(
+        tab = "Indices", preparing = "Préparation des phrases…", empty = "Aucune phrase n’est encore prête.",
+        reveal = "Révéler", continueLabel = "Continuer", restart = "Recommencer", complete = "Terminé !",
+        missingWord = "mot manquant", playWord = { word -> "Écouter $word" },
+        progress = { current, total -> "$current / $total" },
+    )
+    "Deutsch" -> StudyCuesStrings(
+        tab = "Hinweise", preparing = "Sätze werden vorbereitet…", empty = "Noch keine Sätze zum Üben verfügbar.",
+        reveal = "Aufdecken", continueLabel = "Weiter", restart = "Erneut üben", complete = "Geschafft!",
+        missingWord = "fehlendes Wort", playWord = { word -> "„$word“ abspielen" },
+        progress = { current, total -> "$current / $total" },
+    )
+    "中文" -> StudyCuesStrings(
+        tab = "提示", preparing = "正在准备句子…", empty = "暂无可练习的句子提示。",
+        reveal = "显示单词", continueLabel = "继续", restart = "再练一次", complete = "完成！",
+        missingWord = "缺少的单词", playWord = { word -> "播放$word" },
+        progress = { current, total -> "$current / $total" },
+    )
+    else -> StudyCuesStrings(
+        tab = "Cues", preparing = "Preparing sentence cues…", empty = "No sentence cues are ready to practice yet.",
+        reveal = "Reveal", continueLabel = "Continue", restart = "Practice again", complete = "Complete!",
+        missingWord = "missing word", playWord = { word -> "Play $word" },
+        progress = { current, total -> "$current / $total" },
     )
 }
 
