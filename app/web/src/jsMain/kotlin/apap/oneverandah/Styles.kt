@@ -419,6 +419,15 @@ object Styles {
     const val studyExamStart = "study-exam-start"
     const val studySessionCardActions = "study-session-card-actions"
     const val studySessionSectionTitle = "study-session-section-title"
+    const val studyWordsGrid = "study-words-grid"
+    const val studyWordsCard = "study-words-card"
+    const val studyWordsPhoto = "study-words-photo"
+    const val studyWordsPhotoImage = "study-words-photo-image"
+    const val studyWordsCardContent = "study-words-card-content"
+    const val studyWordsCardWord = "study-words-card-word"
+    const val studyWordsMeaning = "study-words-meaning"
+    const val studyWordsMeaningLine = "study-words-meaning-line"
+    const val studyWordsContextMeaning = "study-words-context-meaning"
     const val studyWordsTable = "study-words-table"
     const val studyWordsWord = "study-words-word"
     const val studyWordsReveal = "study-words-reveal"
@@ -1609,7 +1618,7 @@ object Styles {
             justify-content: center;
             gap: 8px;
             border: 1px solid #ffffff16;
-            transition: filter 0.2s, transform 0.1s;
+            transition: filter 0.8s, transform 0.1s;
         }
         .${btnPrimary}:hover { filter: brightness(1.07); }
         .${btnPrimary}:active { transform: scale(0.98); }
@@ -3605,6 +3614,86 @@ object Styles {
             font-size: 15px;
             font-weight: 700;
             color: var(--md-sys-color-on-surface);
+        }
+        .${studyWordsGrid} {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+            align-items: stretch;
+            gap: 18px;
+            width: 100%;
+        }
+        .${studyWordsCard} {
+            overflow: hidden;
+            border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 65%, transparent);
+            border-radius: 18px;
+            background: var(--md-sys-color-surface);
+            box-shadow: 0 3px 12px color-mix(in srgb, var(--md-shadow) 12%, transparent);
+        }
+        .${studyWordsPhoto} {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 8px;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            overflow: hidden;
+            box-sizing: border-box;
+            padding: 14px;
+            color: var(--md-sys-color-on-surface-variant);
+            text-align: center;
+            background: var(--md-sys-color-surface-variant);
+        }
+        .${studyWordsPhoto} .${materialSymbols} { font-size: 28px; }
+        .${studyWordsPhotoImage} {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 8px;
+        }
+        .${studyWordsCardContent} {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 16px;
+        }
+        .${studyWordsCardContent} .${studyWordsCardWord} {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            max-width: 100%;
+            min-height: 44px;
+            padding: 0 12px;
+            border-radius: 12px;
+            overflow-wrap: anywhere;
+            background: color-mix(in srgb, var(--md-sys-color-primary) 10%, var(--md-sys-color-surface));
+            font-size: 20px;
+        }
+        .${studyWordsCardContent} .${studyWordsCardWord}.${studyWordsReveal} {
+            color: var(--md-sys-color-on-surface-variant);
+        }
+        .${studyWordsCardWord}:focus-visible {
+            outline: 2px solid var(--md-sys-color-primary);
+            outline-offset: 2px;
+        }
+        .${studyWordsMeaning} {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            width: 100%;
+        }
+        .${studyWordsMeaningLine} {
+            margin: 0;
+            color: var(--md-sys-color-on-surface);
+            font-size: 15px;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+        .${studyWordsContextMeaning} {
+            color: var(--md-sys-color-on-surface-variant);
+            font-size: 14px;
         }
         .${studyWordsTable} {
             width: 100%;
@@ -6816,11 +6905,6 @@ object Styles {
         .${studyFluencyKeyboardHint} {
             display: block;
         }
-        .${studyFluencyKeyboardHint}::before {
-            content: "•";
-            display: inline-block;
-            margin-right: 0.55em;
-        }
         .${studyFluencyWords} {
             font-size: clamp(27px, 5vw, 42px);
             line-height: 1.65;
@@ -7143,6 +7227,8 @@ object Styles {
             left: 50%;
             top: calc(100% + 4px);
             transform: translateX(-50%);
+            transform-origin: 50% 50%;
+            animation: study-emphasis-dot-breathe 1.8s ease-in-out infinite;
             width: 12px;
             height: 12px;
             box-sizing: border-box;
@@ -7150,6 +7236,13 @@ object Styles {
             border-radius: 50%;
             background: #e53935;
             box-shadow: 1px 2px 4px 0px #ffadad inset, -1px -1px 2px 0px #e9e9e9 inset, 0 0 12px 0 #e53935;
+        }
+        @keyframes study-emphasis-dot-breathe {
+            0%, 100% { transform: translateX(-50%) scale(1); }
+            50% { transform: translateX(-50%) scale(1.25); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyEmphasisDot} { animation: none; }
         }
         .${studyExampleSentence} {
             margin: 0 0 10px;

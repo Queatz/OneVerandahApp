@@ -161,6 +161,18 @@ class StudyBuildPlannerTest {
     }
 
     @Test
+    fun `missing exams are planned for completed and partial sessions`() {
+        listOf(StudyBuildStatus.COMPLETE, StudyBuildStatus.PARTIAL).forEach { status ->
+            val saved = record(
+                state = StudyBuildState(status = status),
+                currentSession = session(),
+            )
+
+            assertTrue(planner.plan(saved).any { it.element.kind == StudyBuildElementKind.EXAM })
+        }
+    }
+
+    @Test
     fun `older Talk world waits for the used character portrait before building its expression`() {
         val source = completeTalkWorld()
         val world = source.copy(
@@ -248,7 +260,11 @@ class StudyBuildPlannerTest {
         )
 
         assertEquals(
-            setOf(StudyBuildElementKind.CHUNKS, StudyBuildElementKind.WORD_RECALL_SCENARIOS),
+            setOf(
+                StudyBuildElementKind.CHUNKS,
+                StudyBuildElementKind.WORD_RECALL_SCENARIOS,
+                StudyBuildElementKind.EXAM,
+            ),
             planner.plan(complete).map { it.element.kind }.toSet(),
         )
     }

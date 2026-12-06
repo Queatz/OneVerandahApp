@@ -229,7 +229,7 @@ internal fun StudyFluencyTab(session: StudySessionResponse, strings: UiStrings) 
                     }
                 }
                 StudyFluencySfx.bell()
-                if (progress.stage < 8) delay(5_000)
+                if (progress.stage < 8) delay(3_000)
                 progress = finishStudyFluencyTimer(progress)
             }
             StudyFluencyPhase.LISTENING -> {

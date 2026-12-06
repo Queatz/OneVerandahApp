@@ -1510,15 +1510,15 @@ class StudyServiceTest {
         assertEquals(StudyExamScoring.feedback("en"), scored.grade.feedback)
         assertEquals(40L, scored.grade.scoredAt)
 
-        val fallbackScene = service.examScene(
+        val sceneWithoutCharacters = service.examScene(
             StudyExamSceneRequest(session = session.copy(characters = emptyList()), languageTag = "en"),
         )
-        assertTrue(fallbackScene.beats.all { it.speakerId == "main" && it.speakerName == "Ari" })
-        assertTrue(fallbackScene.isTenRoundExam())
+        assertTrue(sceneWithoutCharacters.beats.all { it.speakerId == "main" && it.speakerName == "Ari" })
+        assertTrue(sceneWithoutCharacters.isTenRoundExam())
     }
 
     @Test
-    fun `short generated scene becomes ten alternating rounds`() = runBlocking {
+    fun `short generated scene is rejected instead of replaced with fallback`() {
         val sentences = (1..6).map { StudySentence(text = "Sentence $it.", tokens = emptyList()) }
         val beats = sentences.mapIndexed { index, sentence ->
             val kind = if (index % 2 == 0) StudyExamBeatKind.LISTEN else StudyExamBeatKind.SPEAK
@@ -1542,10 +1542,11 @@ class StudyServiceTest {
             sentences = sentences,
         )
 
-        val scene = StudyService(ai).examScene(StudyExamSceneRequest(session = session, languageTag = "en"))
-
-        assertTrue(scene.isTenRoundExam())
-        assertEquals(sentences.map { it.text }.toSet(), scene.beats.map { it.sourceSentence }.toSet())
+        assertFailsWith<IllegalArgumentException> {
+            runBlocking {
+                StudyService(ai).examScene(StudyExamSceneRequest(session = session, languageTag = "en"))
+            }
+        }
     }
 
     @Test
@@ -1568,7 +1569,7 @@ class StudyServiceTest {
         )
 
         assertEquals(List(20) { "Xin chào." }, scene.beats.map { it.sourceSentence })
-        assertTrue(scene.beats.first().line.orEmpty().contains("Xin chào."))
+        assertEquals("Xin chào, lần 1.", scene.beats.first().line)
     }
 
     @Test
@@ -1633,22 +1634,56 @@ class StudyServiceTest {
     }
 
     @Test
-    fun `failed exam generation falls back to a playable scene`() = runBlocking {
-        val scene = StudyService(FakeStudyAiClient(examSceneFailure = true)).examScene(
-            StudyExamSceneRequest(
-                session = StudySessionResponse(
-                    text = "Xin chào.",
-                    textLanguageTag = "vi",
-                    sentences = listOf(StudySentence(text = "Xin chào.", tokens = emptyList())),
-                ),
-                languageTag = "en",
-            ),
+    fun `failed exam generation is propagated instead of falling back`() {
+        assertFailsWith<IllegalArgumentException> {
+            runBlocking {
+                StudyService(FakeStudyAiClient(examSceneFailure = true)).examScene(
+                    StudyExamSceneRequest(
+                        session = StudySessionResponse(
+                            text = "Xin chào.",
+                            textLanguageTag = "vi",
+                            sentences = listOf(StudySentence(text = "Xin chào.", tokens = emptyList())),
+                        ),
+                        languageTag = "en",
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `duplicate listen lines or prompts are rejected instead of falling back`() {
+        val sourceSentence = StudySentence(text = "Xin chào.", tokens = emptyList())
+        val session = StudySessionResponse(
+            text = sourceSentence.text,
+            textLanguageTag = "vi",
+            sentences = listOf(sourceSentence),
+        )
+        val validScene = fakeExamScene()
+        val duplicateLines = validScene.copy(
+            beats = validScene.beats.map { beat ->
+                if (beat.kind == StudyExamBeatKind.LISTEN) beat.copy(line = "Xin chào.") else beat
+            },
+        )
+        val duplicatePrompts = validScene.copy(
+            beats = validScene.beats.map { beat ->
+                if (beat.kind == StudyExamBeatKind.LISTEN) {
+                    beat.copy(prompt = "The neighbor says something to you.")
+                } else {
+                    beat
+                }
+            },
         )
 
-        assertEquals(20, scene.beats.size)
-        assertTrue(scene.isTenRoundExam())
-        assertEquals("Ari", scene.beats.first().speakerName)
-        assertTrue(scene.beats.all { it.sourceSentence == "Xin chào." })
+        listOf(duplicateLines, duplicatePrompts).forEach { invalidScene ->
+            assertFailsWith<IllegalArgumentException> {
+                runBlocking {
+                    StudyService(FakeStudyAiClient(examScene = invalidScene)).examScene(
+                        StudyExamSceneRequest(session = session, languageTag = "en"),
+                    )
+                }
+            }
+        }
     }
 
     @Test
@@ -2393,8 +2428,8 @@ private fun fakeExamScene() = StudyExamScene(
             kind = StudyExamBeatKind.LISTEN,
             speakerId = "invented",
             speakerName = "Someone else",
-            line = "Xin chào.",
-            prompt = "What did the neighbor mean?",
+            line = "Xin chào, lần 1.",
+            prompt = "The neighbor starts the conversation in turn 1.",
             expectedMeaning = "A greeting.",
             sourceSentence = "Xin chào.",
         ),
@@ -2415,8 +2450,8 @@ private fun fakeExamScene() = StudyExamScene(
                 kind = StudyExamBeatKind.LISTEN,
                 speakerId = "invented",
                 speakerName = "Someone else",
-                line = "Xin chào.",
-                prompt = "What did the neighbor mean?",
+                line = "Xin chào, lần $round.",
+                prompt = "The neighbor adds a thought in turn $round.",
                 expectedMeaning = "A greeting.",
                 sourceSentence = "Xin chào.",
             ),

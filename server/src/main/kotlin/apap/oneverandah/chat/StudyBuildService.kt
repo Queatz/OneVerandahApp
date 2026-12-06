@@ -1,6 +1,7 @@
 package apap.oneverandah.chat
 
 import apap.oneverandah.api.SavedStudySession
+import apap.oneverandah.api.StudyBuildElement
 import apap.oneverandah.api.StudyBuildElementKind
 import apap.oneverandah.api.StudyBuildEvent
 import apap.oneverandah.api.StudyBuildJournalEntry
@@ -11,6 +12,7 @@ import apap.oneverandah.api.StudyBuildRetryRequest
 import apap.oneverandah.api.StudyBuildState
 import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.config.AppConfig
 import apap.oneverandah.model.Language
 import kotlinx.coroutines.CoroutineScope
@@ -147,9 +149,12 @@ class StudyBuildService(
                 )
             } ?: return null
         }
+        val terminalBuild = record.build?.status == StudyBuildStatus.COMPLETE ||
+                record.build?.status == StudyBuildStatus.PARTIAL
+        val missingExam = terminalBuild && record.session.examScene?.isTenRoundExam() != true
         if (
-            (record.build?.status == StudyBuildStatus.COMPLETE || record.build?.status == StudyBuildStatus.PARTIAL) &&
-            planner.plan(record).any {
+            terminalBuild &&
+            (missingExam || planner.plan(record).any {
                 it.element.kind == StudyBuildElementKind.EXAMPLE_DISSECT ||
                         it.element.kind == StudyBuildElementKind.CHUNKS ||
                         it.element.kind == StudyBuildElementKind.WORD_RECALL_SCENARIOS ||
@@ -159,11 +164,38 @@ class StudyBuildService(
                         it.element.kind == StudyBuildElementKind.TALK_AUDIO ||
                         it.element.kind == StudyBuildElementKind.INSPECTION ||
                         it.element.kind == StudyBuildElementKind.DESCRIBE
-            }
+            })
         ) {
             record = store.update(key, immediate = true) { current ->
                 val build = current.build ?: return@update null
-                current.copy(build = build.copy(status = StudyBuildStatus.BUILDING, updatedAt = clock()))
+                if (build.status != StudyBuildStatus.COMPLETE && build.status != StudyBuildStatus.PARTIAL) {
+                    return@update current
+                }
+                val currentMissingExam = current.session.examScene?.isTenRoundExam() != true
+                val pendingKinds = planner.plan(current).map { it.element.kind }.toSet()
+                val hasOtherPendingBuilds = pendingKinds.any {
+                    it == StudyBuildElementKind.EXAMPLE_DISSECT ||
+                            it == StudyBuildElementKind.CHUNKS ||
+                            it == StudyBuildElementKind.WORD_RECALL_SCENARIOS ||
+                            it == StudyBuildElementKind.TALK_WORLD ||
+                            it == StudyBuildElementKind.TALK_SCENE_IMAGE ||
+                            it == StudyBuildElementKind.TALK_EXPRESSION ||
+                            it == StudyBuildElementKind.TALK_AUDIO ||
+                            it == StudyBuildElementKind.INSPECTION ||
+                            it == StudyBuildElementKind.DESCRIBE
+                }
+                if (!currentMissingExam && !hasOtherPendingBuilds) return@update current
+                val examKey = StudyBuildElement(StudyBuildElementKind.EXAM).key
+                current.copy(
+                    build = build.copy(
+                        status = StudyBuildStatus.BUILDING,
+                        failed = if (currentMissingExam) build.failed.filterNot { it.key == examKey } else build.failed,
+                        failureReasons = if (currentMissingExam) build.failureReasons - examKey else build.failureReasons,
+                        attempts = if (currentMissingExam) build.attempts - examKey else build.attempts,
+                        automaticRevives = if (currentMissingExam) build.automaticRevives - examKey else build.automaticRevives,
+                        updatedAt = clock(),
+                    ),
+                )
             } ?: return null
         }
         queue.start()

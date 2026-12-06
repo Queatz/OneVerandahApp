@@ -1562,6 +1562,13 @@ class DashScopeStudyAiClient(
         require(scene.beats.size == STUDY_EXAM_BEAT_COUNT) {
             "Qwen study exam scene must contain $STUDY_EXAM_BEAT_COUNT beats, got ${scene.beats.size}"
         }
+        val listenLines = scene.beats
+            .filter { it.kind == StudyExamBeatKind.LISTEN }
+            .mapNotNull { it.line?.trim()?.takeIf(String::isNotEmpty) }
+        require(
+            listenLines.size == STUDY_EXAM_ROUND_COUNT &&
+                listenLines.map { it.lowercase() }.distinct().size == STUDY_EXAM_ROUND_COUNT,
+        ) { "Qwen study exam listen lines must be unique across all rounds" }
         val beats = scene.beats.mapIndexed { index, beat ->
             val round = index / 2 + 1
             beat.copy(id = if (index % 2 == 0) "listen-$round" else "speak-$round")
@@ -2413,9 +2420,11 @@ class DashScopeStudyAiClient(
         - "outline" is exactly $STUDY_EXAM_ROUND_COUNT short action lines in the learner UI language ${languageName(activeLanguageTag)} ($activeLanguageTag), one per round, describing what the learner needs to do. Form: "<verb> <cast name> <task taken from this session's own situation>". Do not reveal hidden study-language lines.
         - "setting" is a short situation in the learner UI language.
         - Invent NEW spoken LISTEN lines in ${languageName(textLanguageTag)} ($textLanguageTag) that reuse the session's vocabulary and grammatical structures. Never paste, quote, or lightly reframe a study sentence. Never copy or quote the study sentences. Each listen line must be unique and must advance the conversation.
+        - Make this a natural, casual back-and-forth between the learner and the character. Every SPEAK beat must answer or react to the immediately preceding LISTEN beat, adding a relevant detail or moving the chat forward.
+        - Never mirror the character's question or turn their statement into the same question back. For example, do NOT have Thiri say what she is doing and then ask the learner to ask Thiri what she is doing; instead, have the learner respond to what Thiri said.
         - VOCABULARY LIMIT (strict): every study-language LISTEN line, and every word the learner is asked to say in a SPEAK beat, may ONLY use words that appear in the supplied "Allowed study vocabulary" list, i.e. the main study sentences and the example sentences listed under each word. The learner has not studied any other words. The only exception is foundational grammar needed to build correct sentences (pronouns, articles, particles, classifiers, auxiliaries, prepositions, conjunctions, negation, question words, and basic forms of 'to be'). Never introduce any other new noun, verb, adjective, adverb, or name-of-thing. If the situation seems to need an unstudied word, change the situation instead. SPEAK cues and expectedMeaning must only require a reply the learner can build from the allowed vocabulary.
         - LISTEN prompt (strict): the learner only listens and writes what they understood — they do NOT reply on a LISTEN beat (the reply belongs to the next SPEAK beat). So a LISTEN beat's "prompt" must be a short third-person description of what the speaker is saying to the learner, in the learner UI language, written as a statement about the speaker, e.g. "<cast name> greets you." or "<cast name> asks if your work is going smoothly." Never write an instruction, command, request, or task to the learner in a LISTEN prompt (never "Greet <cast name> back", "Ask <cast name> ...", "Tell ...", "Reply ...", "Answer ..."). The LISTEN prompt must match the meaning of that beat's "line" but must not reveal its study-language words. Instructions to the learner belong only in SPEAK prompts and the outline.
-        - A SPEAK beat has no line field. Its prompt is that round's outline item, written as an instruction asking for a situated reply in the study language (this imperative style is for SPEAK only). expectedMeaning describes what a useful reply must communicate.
+        - A SPEAK beat has no line field. Its prompt is that round's outline item, written as an instruction asking for a situated reply to the immediately preceding LISTEN line in the study language (this imperative style is for SPEAK only). The outline must describe the learner's next conversational turn, not an isolated quiz task. expectedMeaning describes what a useful reply must communicate.
         - sourceSentence names the study sentence whose pattern this round tests. It is metadata only — it must not be copied into line.
         - Write prompts and expectedMeaning ONLY in the learner UI language ${languageName(activeLanguageTag)} ($activeLanguageTag).
         - Keep each cue and answer intent short, clear, and suitable for a beginner or intermediate learner. Do not include a grade, points, transcript, or answer text.

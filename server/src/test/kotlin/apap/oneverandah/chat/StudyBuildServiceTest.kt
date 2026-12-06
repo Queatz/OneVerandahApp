@@ -160,6 +160,42 @@ class StudyBuildServiceTest {
     }
 
     @Test
+    fun `failed exam is retried when a partial session is opened again`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = InMemoryStudySessionsRepository()
+        val devices = DeviceService(InMemoryDeviceRepository())
+        val token = devices.issueToken().deviceToken
+        val events = CopyOnWriteArrayList<String>()
+        val examFailure = AtomicBoolean(true)
+        val ai = FakeBuildStudyAi(events, examFailure = examFailure)
+        val images = FakeBuildImageGenerator(events)
+        val (_, service) = harness(repository, devices, ai, images, scope, maxAttempts = 1)
+        val exam = StudyBuildElement(StudyBuildElementKind.EXAM)
+        try {
+            val created = service.create(
+                token,
+                StudyBuildRequest(text = "Hello.", languageTag = "en", sourceMessageId = "exam-retry-on-open"),
+            )
+            val failed = awaitTerminal(service, created.id)
+            assertEquals(StudyBuildStatus.PARTIAL, failed.build?.status)
+            assertEquals(null, failed.session.examScene)
+            assertTrue(failed.build?.failed.orEmpty().any { it.key == exam.key })
+            assertEquals(1, failed.build?.attempts?.get(exam.key))
+
+            examFailure.set(false)
+            service.ensureBuilding(created.id)
+            val retried = awaitTerminal(service, created.id)
+
+            assertEquals(20, retried.session.examScene?.beats?.size)
+            assertEquals(2, ai.examCalls.get())
+            assertEquals(1, retried.build?.attempts?.get(exam.key))
+            assertFalse(retried.build?.failed.orEmpty().any { it.key == exam.key })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `talk generation repairs replies outside the study vocabulary pool`() = runBlocking {
         val ai = FakeBuildStudyAi(CopyOnWriteArrayList(), invalidTalkReply = true)
         val study = StudyService(aiClient = ai)
@@ -826,6 +862,7 @@ class StudyBuildServiceTest {
         private val talkDescriptionWithPeople: Boolean = false,
         private val talkWorldGate: CompletableDeferred<Unit>? = null,
         private val describeFailure: AtomicBoolean? = null,
+        private val examFailure: AtomicBoolean? = null,
     ) : StudyAiClient {
         val skeletonCalls = AtomicInteger()
         val talkWorldCalls = AtomicInteger()
@@ -835,6 +872,7 @@ class StudyBuildServiceTest {
         val skeletonFinished = CompletableDeferred<Unit>()
         val talkWorldStarted = CompletableDeferred<Unit>()
         val describeCalls = AtomicInteger()
+        val examCalls = AtomicInteger()
 
         override suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> {
             describeCalls.incrementAndGet()
@@ -936,6 +974,8 @@ class StudyBuildServiceTest {
 
         override suspend fun generateExamScene(request: StudyExamSceneGenerationRequest): StudyExamScene {
             events += "exam"
+            examCalls.incrementAndGet()
+            if (examFailure?.get() == true) error("Exam generation failed")
             val sourceSentence = request.sentences.first().text
             val character = request.characters.first()
             return StudyExamScene(
@@ -949,8 +989,8 @@ class StudyBuildServiceTest {
                             kind = StudyExamBeatKind.LISTEN,
                             speakerId = character.id,
                             speakerName = character.name,
-                            line = sourceSentence,
-                            prompt = "What did Lan say?",
+                            line = "$sourceSentence Round $round.",
+                            prompt = "Lan starts turn $round.",
                             expectedMeaning = "A friendly greeting.",
                             sourceSentence = sourceSentence,
                         ),

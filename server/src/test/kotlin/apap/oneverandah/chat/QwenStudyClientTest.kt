@@ -1289,6 +1289,8 @@ class QwenStudyClientTest {
         assertContains(bodies[0], "Never paste, quote, or lightly reframe a study sentence")
         assertContains(bodies[0], "EXACTLY 10 rounds")
         assertContains(bodies[0], "EXACTLY 20 beats")
+        assertContains(bodies[0], "SPEAK beat must answer or react to the immediately preceding LISTEN beat")
+        assertContains(bodies[0], "Never mirror the character's question or turn their statement into the same question back")
         assertContains(bodies[1], "Merely repeating the heard study-language line is not comprehension")
         assertContains(bodies[1], "without responding to the moment")
         client.close()
@@ -1323,6 +1325,32 @@ class QwenStudyClientTest {
         assertEquals(scene.beats.map { it.id }.distinct().size, scene.beats.size)
         assertEquals((1..10).map { "listen-$it" }, scene.beats.filter { it.kind == StudyExamBeatKind.LISTEN }.map { it.id })
         assertEquals((1..10).map { "speak-$it" }, scene.beats.filter { it.kind == StudyExamBeatKind.SPEAK }.map { it.id })
+        client.close()
+    }
+
+    @Test
+    fun `study exam generation rejects repeated listen lines`() = runBlocking {
+        val engine = MockEngine {
+            respond(
+                content = qwenChatResponse(examSceneJson(repeatListenLines = true)),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        assertFailsWith<IllegalArgumentException> {
+            ai.generateExamScene(
+                StudyExamSceneGenerationRequest(
+                    text = "Xin chào.",
+                    textLanguageTag = "vi",
+                    languageTag = "en",
+                    sentences = listOf(StudySentence(text = "Xin chào.", tokens = emptyList())),
+                    characters = listOf(StudyStoryCharacter("main", "Lan", "main", "A neighbor.")),
+                ),
+            )
+        }
         client.close()
     }
 
@@ -1381,12 +1409,12 @@ class QwenStudyClientTest {
     private fun examGenerationContent(callIndex: Int): String? =
         if (callIndex == 1) examSceneJson() else null
 
-    private fun examSceneJson(reuseFirstIds: Boolean = false): String {
+    private fun examSceneJson(reuseFirstIds: Boolean = false, repeatListenLines: Boolean = false): String {
         val outline = (1..10).joinToString(",") { "\"Task $it\"" }
         val beats = (1..10).flatMap { round ->
             val idRound = if (reuseFirstIds) 1 else round
             listOf(
-                """{"id":"listen-$idRound","kind":"LISTEN","speakerId":"main","speakerName":"Lan","line":"Câu $round.","prompt":"What did Lan mean?","expectedMeaning":"Meaning $round.","sourceSentence":"Xin chào."}""",
+                """{"id":"listen-$idRound","kind":"LISTEN","speakerId":"main","speakerName":"Lan","line":"Câu ${if (repeatListenLines) 1 else round}.","prompt":"What did Lan mean?","expectedMeaning":"Meaning $round.","sourceSentence":"Xin chào."}""",
                 """{"id":"speak-$idRound","kind":"SPEAK","speakerId":"main","speakerName":"Lan","prompt":"Reply $round.","expectedMeaning":"Reply $round.","sourceSentence":"Xin chào."}""",
             )
         }.joinToString(",")

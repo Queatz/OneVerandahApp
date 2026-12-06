@@ -64,8 +64,21 @@ class StudyBuildPlanner(
     private fun pendingElements(record: SavedStudySessionRecord): List<StudyBuildElement> {
         val state = record.build ?: return emptyList()
         if (state.status == StudyBuildStatus.COMPLETE || state.status == StudyBuildStatus.PARTIAL) {
-            return pendingInspection(record) + pendingChunkBuilds(record) + pendingExampleDissections(record) +
-                    pendingWordRecallScenarios(record) + pendingTalkBuilds(record) + pendingDescribeBuilds(record)
+            return buildList {
+                addAll(this@StudyBuildPlanner.pendingInspection(record))
+                addAll(this@StudyBuildPlanner.pendingChunkBuilds(record))
+                addAll(this@StudyBuildPlanner.pendingExampleDissections(record))
+                addAll(this@StudyBuildPlanner.pendingWordRecallScenarios(record))
+                addAll(this@StudyBuildPlanner.pendingTalkBuilds(record))
+                addAll(this@StudyBuildPlanner.pendingDescribeBuilds(record))
+                addAll(
+                    if (record.session.examScene?.isTenRoundExam() != true) {
+                        listOf(StudyBuildElement(StudyBuildElementKind.EXAM))
+                    } else {
+                        emptyList()
+                    }
+                )
+            }
         }
 
         if (record.session.sentences.isEmpty()) {

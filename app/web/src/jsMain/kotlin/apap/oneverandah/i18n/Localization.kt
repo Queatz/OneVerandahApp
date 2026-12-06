@@ -1627,7 +1627,7 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         title = "Explore & Comprehend",
         sceneIndicator = { current, total -> "Scene $current of $total" },
         generatingScenes = "Designing 3 orchestrated 3D scenes with Qwen…",
-        generatingAssets = { done, total -> "Generating transparent characters, objects & audio ($done/$total)…" },
+        generatingAssets = { done, total -> "Generating characters, objects & audio ($done/$total)…" },
         generatingStep = { kind, detail ->
             when (kind) {
                 "music" -> "Generating music for scene $detail…"

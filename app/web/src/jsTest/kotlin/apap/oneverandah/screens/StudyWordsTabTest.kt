@@ -19,17 +19,18 @@ class StudyWordsTabTest {
                             text = "Hola",
                             literalMeaning = "hello",
                             contextualMeaning = "greeting",
+                            imageUrl = "https://example.com/hola.jpg",
                             exampleSentences = listOf(StudyExampleSentence("Hola, ejemplo", "Example greeting")),
                         ),
                         StudyToken(text = ",", status = StudyTokenStatus.PLAIN),
                         StudyToken(text = "pending", status = StudyTokenStatus.PENDING, literalMeaning = "not ready"),
-                        StudyToken(text = "mundo", literalMeaning = "world"),
+                        StudyToken(text = "mundo", literalMeaning = "world", imageUrl = " "),
                     ),
                 ),
                 StudySentence(
                     text = "Hola otra vez",
                     tokens = listOf(
-                        StudyToken(text = "hola", contextualMeaning = "later meaning"),
+                        StudyToken(text = "hola", contextualMeaning = "later meaning", imageUrl = "https://example.com/duplicate.jpg"),
                         StudyToken(text = "empty", status = StudyTokenStatus.READY),
                     ),
                 ),
@@ -38,7 +39,7 @@ class StudyWordsTabTest {
 
         assertEquals(
             listOf(
-                StudyVocabularyRow(0, 0, "Hola", "greeting", "hello"),
+                StudyVocabularyRow(0, 0, "Hola", "greeting", "hello", "https://example.com/hola.jpg"),
                 StudyVocabularyRow(0, 3, "mundo", "world", "world"),
             ),
             rows,
