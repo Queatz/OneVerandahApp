@@ -12,6 +12,7 @@ import apap.oneverandah.api.StudyBuildRetryRequest
 import apap.oneverandah.api.StudyBuildState
 import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.api.isStudyGardenKind
 import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.config.AppConfig
 import apap.oneverandah.model.Language
@@ -54,6 +55,7 @@ class StudyBuildService(
         maxAttempts = attemptLimit,
         supportsTalkImages = studyService.supportsTalkImages,
         supportsTalkAudio = talkAudioGenerator != null,
+        supportsGardenMusic = studyService.supportsGardenMusic,
     )
     private val planningLocks = ConcurrentHashMap<String, Mutex>()
     private val recoveryStarted = AtomicBoolean(false)
@@ -164,7 +166,8 @@ class StudyBuildService(
                         it.element.kind == StudyBuildElementKind.TALK_AUDIO ||
                         it.element.kind == StudyBuildElementKind.INSPECTION ||
                         it.element.kind == StudyBuildElementKind.DESCRIBE ||
-                        it.element.kind == StudyBuildElementKind.GROUPS
+                        it.element.kind == StudyBuildElementKind.GROUPS ||
+                        it.element.kind.isStudyGardenKind()
             })
         ) {
             record = store.update(key, immediate = true) { current ->
@@ -184,7 +187,8 @@ class StudyBuildService(
                             it == StudyBuildElementKind.TALK_AUDIO ||
                             it == StudyBuildElementKind.INSPECTION ||
                             it == StudyBuildElementKind.DESCRIBE ||
-                            it == StudyBuildElementKind.GROUPS
+                            it == StudyBuildElementKind.GROUPS ||
+                            it.isStudyGardenKind()
                 }
                 if (!currentMissingExam && !hasOtherPendingBuilds) return@update current
                 val examKey = StudyBuildElement(StudyBuildElementKind.EXAM).key
@@ -215,11 +219,14 @@ class StudyBuildService(
         val record = store.findById(key) ?: return null
         val lazyGroupsOnly = request.elements.isNotEmpty() &&
                 request.elements.all { it.kind == StudyBuildElementKind.GROUPS }
-        if (!lazyGroupsOnly && record.deviceTokenHash != device.tokenHash) return null
+        val lazyGardenOnly = request.elements.isNotEmpty() &&
+                request.elements.all { it.kind.isStudyGardenKind() }
+        val gardenRequested = request.elements.any { it.kind.isStudyGardenKind() }
+        if (!lazyGroupsOnly && !lazyGardenOnly && record.deviceTokenHash != device.tokenHash) return null
         var shouldPlan = false
         val retried = planningLocks.computeIfAbsent(key) { Mutex() }.withLock {
             var current = store.findById(key) ?: return@withLock null
-            if (current.build == null && lazyGroupsOnly) {
+            if (current.build == null && (lazyGroupsOnly || lazyGardenOnly)) {
                 current = store.update(key, immediate = true) { latest ->
                     if (latest.build != null) return@update latest
                     latest.copy(
@@ -227,6 +234,14 @@ class StudyBuildService(
                         buildRequest = null,
                     )
                 } ?: return@withLock null
+            }
+            if (gardenRequested && !current.session.gardenAttempted) {
+                current = store.update(key, immediate = true) { latest ->
+                    if (latest.session.gardenAttempted) return@update latest
+                    latest.copy(session = latest.session.copy(gardenAttempted = true))
+                } ?: return@withLock null
+                store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
+                shouldPlan = true
             }
             val requestedKeys = request.elements.mapTo(mutableSetOf()) { it.key }
             if (StudyBuildElementKind.DESCRIBE.name in requestedKeys && current.session.describe == null) {
@@ -251,13 +266,18 @@ class StudyBuildService(
             }
             val currentBuild = current.build ?: return@withLock null
             val candidates = (
-                currentBuild.failed.filter { request.elements.isEmpty() || it.key in requestedKeys } +
+                currentBuild.failed.filter {
+                    request.elements.isEmpty() || it.key in requestedKeys ||
+                            (gardenRequested && it.kind.isStudyGardenKind())
+                } +
                         planner.incompleteTalkElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteDescribeElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteGroupsElements(current)
-                            .filter { request.elements.isEmpty() || it.key in requestedKeys }
+                            .filter { request.elements.isEmpty() || it.key in requestedKeys } +
+                        planner.incompleteGardenElements(current)
+                            .filter { request.elements.isEmpty() || gardenRequested || it.key in requestedKeys }
                 ).distinctBy { it.key }
             if (candidates.isEmpty()) {
                 return@withLock currentBuild.copy(inFlight = queue.activeElements(key))

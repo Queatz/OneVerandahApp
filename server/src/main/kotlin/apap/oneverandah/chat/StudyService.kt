@@ -60,6 +60,9 @@ import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.STUDY_DESCRIBE_PASSAGE_COUNT
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyGarden
+import apap.oneverandah.api.StudyGardenLayout
+import apap.oneverandah.api.StudyGardenWorld
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyQaRequest
@@ -363,6 +366,10 @@ fun interface StudyComprehendMusicGenerator {
     suspend fun generate(prompt: String): String
 }
 
+fun interface StudyGardenMusicGenerator {
+    suspend fun generate(prompt: String, lyrics: String): String
+}
+
 interface StudyAiClient {
     /**
      * Pulls verbatim study-language material out of mixed chat/coaching text.
@@ -380,6 +387,17 @@ interface StudyAiClient {
         throw UnsupportedOperationException("Study Describe generation is not implemented by this AI client")
     suspend fun generateStudyGroups(request: StudyGroupsRequest): List<StudyWordGroup> =
         throw UnsupportedOperationException("Study Groups generation is not implemented by this AI client")
+    suspend fun generateStudyGardenThemes(
+        phraseBatches: List<List<String>>,
+        textLanguageTag: String,
+    ): List<String> = throw UnsupportedOperationException("Study Garden generation is not implemented by this AI client")
+    suspend fun generateStudyGardenPhraseEmojis(
+        garden: StudyGarden,
+        textLanguageTag: String,
+    ): Map<String, List<String>> =
+        throw UnsupportedOperationException("Study Garden emoji generation is not implemented by this AI client")
+    suspend fun generateStudyGardenLayout(garden: StudyGarden): StudyGardenLayout =
+        throw UnsupportedOperationException("Study Garden layout generation is not implemented by this AI client")
 
     /**
      * Turns a learner prompt into the study text they meant (e.g. generate
@@ -453,10 +471,44 @@ class StudyService(
     private val musicGenerator: StudyComprehendMusicGenerator? = null,
     private val comprehendMaxAttempts: Int = DEFAULT_COMPREHEND_MAX_ATTEMPTS,
     private val comprehendRetryBackoffMillis: List<Long> = DEFAULT_COMPREHEND_RETRY_BACKOFF_MILLIS,
+    private val gardenMusicGenerator: StudyGardenMusicGenerator? = null,
 ) {
     private val log = LoggerFactory.getLogger(StudyService::class.java)
 
     val supportsTalkImages: Boolean get() = imageGenerator != null
+    val supportsGardenMusic: Boolean get() = gardenMusicGenerator != null
+
+    suspend fun planGardenWorld(phrases: List<String>, textLanguageTag: String): StudyGardenWorld {
+        val normalizedPhrases = phrases.map(String::trim).filter(String::isNotEmpty)
+        require(normalizedPhrases.isNotEmpty()) { "Study Garden requires at least one practice phrase." }
+        val phraseBatches = normalizedPhrases.chunked(apap.oneverandah.api.STUDY_GARDEN_PHRASES_PER_GARDEN)
+        val themes = aiClient.generateStudyGardenThemes(phraseBatches, Language.normalizeContentTag(textLanguageTag))
+        require(themes.size == phraseBatches.size) {
+            "Study Garden must generate exactly one theme for each phrase group."
+        }
+        return StudyGardenBuilder.planWorld(normalizedPhrases, themes)
+    }
+
+    suspend fun gardenPhraseEmojis(garden: StudyGarden, textLanguageTag: String): StudyGarden =
+        StudyGardenBuilder.withPhraseEmojis(
+            garden,
+            aiClient.generateStudyGardenPhraseEmojis(garden, Language.normalizeContentTag(textLanguageTag)),
+        )
+
+    suspend fun gardenLayout(garden: StudyGarden): StudyGardenLayout =
+        StudyGardenBuilder.normalizeLayout(garden, aiClient.generateStudyGardenLayout(garden))
+
+    suspend fun gardenMusic(studyText: String): String {
+        val generator = requireNotNull(gardenMusicGenerator) { "Study Garden music generation is unavailable." }
+        val url = generator.generate(
+            "Create a gentle, loopable vocal ambient theme for exploring a secluded, foggy moonlit garden. " +
+                    "Sing the supplied lyrics clearly and naturally, with soft breathy flute, distant bell tones, warm low strings, " +
+                    "subtle water and night-insect textures, and no abrupt changes or percussion-heavy sections. Use only the supplied lyrics.",
+            studyText,
+        ).trim()
+        require(url.isNotEmpty()) { "Study Garden music generation returned no audio URL." }
+        return url
+    }
 
     /** Shared async job store for playground stills, character portraits, and sentence visuals. */
     private val studyImages = ConcurrentHashMap<String, StudyPlaygroundImageResponse>()

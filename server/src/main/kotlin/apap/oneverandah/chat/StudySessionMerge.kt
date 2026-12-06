@@ -9,6 +9,7 @@ import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.mergeStudyBreakdownProgress
 import apap.oneverandah.api.mergeStudyComprehendWorlds
 import apap.oneverandah.api.mergeStudyQaTurns
+import apap.oneverandah.api.mergeStudyGardenWorlds
 
 object StudySessionMerge {
     fun mergeClientSave(
@@ -29,6 +30,8 @@ object StudySessionMerge {
                 groups = null,
                 groupsAttempted = false,
                 groupsFailed = false,
+                gardenWorld = null,
+                gardenAttempted = false,
             )
         } else {
             incoming.session.copy(
@@ -37,6 +40,8 @@ object StudySessionMerge {
                 groups = null,
                 groupsAttempted = false,
                 groupsFailed = false,
+                gardenWorld = null,
+                gardenAttempted = false,
             )
         }
         return incoming.copy(
@@ -119,6 +124,10 @@ object StudySessionMerge {
                     stored.groups != null || incoming.groups != null,
             groupsFailed = (stored.groups == null && incoming.groups == null) &&
                     (stored.groupsFailed || incoming.groupsFailed),
+            gardenWorld = incoming.gardenWorld?.let { mergeStudyGardenWorlds(stored.gardenWorld, it) }
+                ?: stored.gardenWorld,
+            gardenAttempted = stored.gardenAttempted || incoming.gardenAttempted ||
+                    stored.gardenWorld != null || incoming.gardenWorld != null,
         )
     }
 

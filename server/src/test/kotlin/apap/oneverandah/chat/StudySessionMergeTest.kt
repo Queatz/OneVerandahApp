@@ -5,6 +5,10 @@ import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyExamScene
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyGarden
+import apap.oneverandah.api.StudyGardenLayout
+import apap.oneverandah.api.StudyGardenTholos
+import apap.oneverandah.api.StudyGardenWorld
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudyPlayChatMessage
@@ -278,6 +282,37 @@ class StudySessionMergeTest {
         assertEquals("New text", merged.text)
         assertEquals(null, merged.session.talkWorld)
         assertEquals(null, merged.build)
+    }
+
+    @Test
+    fun `client saves cannot clear completed Garden data and changed context resets it`() {
+        val gardenWorld = StudyGardenWorld(
+            gardens = listOf(
+                StudyGarden(
+                    index = 0,
+                    theme = "Quiet lotus pond",
+                    tholoi = listOf(StudyGardenTholos("tholos", "Xin chào.", 0.3f, 0.4f, listOf("🌿", "🌸", "🦋"))),
+                    layout = StudyGardenLayout(),
+                ),
+            ),
+            musicUrl = "https://audio/garden.mp3",
+        )
+        val stored = record(
+            StudySessionResponse("Xin chào.", "vi", emptyList(), gardenWorld = gardenWorld, gardenAttempted = true),
+            build = StudyBuildState(status = StudyBuildStatus.COMPLETE),
+        )
+        val staleSave = record(StudySessionResponse("Xin chào.", "vi", emptyList()))
+
+        val merged = StudySessionMerge.mergeClientSave(stored, staleSave)
+        val changedContext = StudySessionMerge.mergeClientSave(
+            stored,
+            record(StudySessionResponse("Xin tạm biệt.", "vi", emptyList())),
+        )
+
+        assertEquals(gardenWorld, merged.session.gardenWorld)
+        assertEquals(true, merged.session.gardenAttempted)
+        assertEquals(null, changedContext.session.gardenWorld)
+        assertEquals(false, changedContext.session.gardenAttempted)
     }
 
     private fun record(

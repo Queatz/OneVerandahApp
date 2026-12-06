@@ -171,6 +171,75 @@ class StudyBubblesLogicTest {
     }
 
     @Test
+    fun `correct tap grants a 6x speed burst that dies down over 4 seconds`() {
+        assertEquals(6.0, STUDY_BUBBLES_CORRECT_BOOST_MULTIPLIER, 1e-9)
+        assertEquals(4.0, STUDY_BUBBLES_CORRECT_BOOST_SECONDS, 1e-9)
+        assertEquals(6.0, studyBubbleCorrectBoostMultiplier(4.0), 1e-9)
+        assertEquals(3.5, studyBubbleCorrectBoostMultiplier(2.0), 1e-9)
+        assertEquals(1.0, studyBubbleCorrectBoostMultiplier(0.0), 1e-9)
+        assertEquals(6.0, studyBubbleCombinedSpeedMultiplier(spaceMultiplier = 3.0, correctBoostRemainingSeconds = 4.0), 1e-9)
+        assertEquals(3.0, studyBubbleCombinedSpeedMultiplier(spaceMultiplier = 3.0, correctBoostRemainingSeconds = 0.0), 1e-9)
+        assertEquals(3.0, studyBubbleCombinedSpeedMultiplier(spaceMultiplier = 3.0, correctBoostRemainingSeconds = 1.0), 1e-9)
+
+        val rng = Random(8)
+        val started = startStudyBubblesGame(sampleSentences, random = rng)
+        assertEquals(0.0, started.correctBoostRemainingSeconds, 1e-9)
+
+        val prompt = assertNotNull(started.currentPrompt)
+        val wrongBubble = started.bubbles.first { it.targetText != prompt.targetText }
+        val afterWrong = tapStudyBubble(started, wrongBubble.id, random = rng).state
+        assertEquals(0.0, afterWrong.correctBoostRemainingSeconds, 1e-9)
+
+        val correctBubble = started.bubbles.first { it.targetText == prompt.targetText }
+        val afterCorrect = tapStudyBubble(started, correctBubble.id, random = rng)
+        assertEquals(StudyBubbleTapResult.CORRECT, afterCorrect.result)
+        assertEquals(STUDY_BUBBLES_CORRECT_BOOST_SECONDS, afterCorrect.state.correctBoostRemainingSeconds, 1e-9)
+
+        val tracked = afterCorrect.state.bubbles.first { !it.popping }
+        val startX = tracked.x
+        val dt = 0.25
+        val boosted = stepStudyBubbles(afterCorrect.state, dtSeconds = dt, random = rng)
+        val baseline = stepStudyBubbles(
+            afterCorrect.state.copy(correctBoostRemainingSeconds = 0.0),
+            dtSeconds = dt,
+            random = rng,
+        )
+        val boostedDx = startX - boosted.bubbles.first { it.id == tracked.id }.x
+        val baselineDx = startX - baseline.bubbles.first { it.id == tracked.id }.x
+        assertEquals(baselineDx * 6.0, boostedDx, 1e-6)
+        assertEquals(STUDY_BUBBLES_CORRECT_BOOST_SECONDS - dt, boosted.correctBoostRemainingSeconds, 1e-9)
+        assertEquals(baseline.elapsedSeconds, boosted.elapsedSeconds, 1e-9)
+
+        val withSpace = stepStudyBubbles(
+            afterCorrect.state,
+            dtSeconds = dt,
+            random = rng,
+            speedMultiplier = STUDY_BUBBLES_SPACE_SPEED_MULTIPLIER,
+        )
+        val withSpaceDx = startX - withSpace.bubbles.first { it.id == tracked.id }.x
+        assertEquals(boostedDx, withSpaceDx, 1e-6)
+
+        var decaying = afterCorrect.state.copy(lives = 3)
+        repeat(16) {
+            decaying = stepStudyBubbles(decaying.copy(lives = 3), dtSeconds = dt, random = rng)
+        }
+        assertEquals(0.0, decaying.correctBoostRemainingSeconds, 1e-9)
+        assertEquals(1.0, studyBubbleCorrectBoostMultiplier(decaying.correctBoostRemainingSeconds), 1e-9)
+
+        decaying = decaying.copy(lives = 3)
+        decaying = ensureCorrectBubbleOnScreen(decaying, rng)
+        val nextCorrect = decaying.bubbles.first {
+            !it.popping && it.targetText == decaying.currentPrompt!!.targetText
+        }
+        val retriggered = tapStudyBubble(
+            decaying.copy(correctBoostRemainingSeconds = 1.2),
+            nextCorrect.id,
+            random = rng,
+        ).state
+        assertEquals(STUDY_BUBBLES_CORRECT_BOOST_SECONDS, retriggered.correctBoostRemainingSeconds, 1e-9)
+    }
+
+    @Test
     fun `bubbles float right to left and maintain approximately 12 visible bubbles on average`() {
         val rng = Random(77)
         var state = startStudyBubblesGame(sampleSentences, random = rng)

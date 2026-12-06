@@ -43,6 +43,7 @@ import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
+import apap.oneverandah.api.StudyGardenWorld
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudyInspectionToken
@@ -67,6 +68,9 @@ import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyTalkWorld
+import apap.oneverandah.api.mergeStudyGardenWorlds
+import apap.oneverandah.api.isStudyGardenKind
+import apap.oneverandah.api.studyPracticeExamples
 import apap.oneverandah.api.sentenceImageUrls
 import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyToken
@@ -696,6 +700,10 @@ fun StudyScreen(
                 StudyBuildElementKind.INSPECTION,
                 StudyBuildElementKind.DESCRIBE,
                 StudyBuildElementKind.GROUPS,
+                StudyBuildElementKind.GARDEN_PLAN,
+                StudyBuildElementKind.GARDEN_EMOJIS,
+                StudyBuildElementKind.GARDEN_LAYOUT,
+                StudyBuildElementKind.GARDEN_MUSIC,
                 -> Unit
             }
         }
@@ -736,6 +744,10 @@ fun StudyScreen(
                 StudyBuildElementKind.INSPECTION,
                 StudyBuildElementKind.DESCRIBE,
                 StudyBuildElementKind.GROUPS,
+                StudyBuildElementKind.GARDEN_PLAN,
+                StudyBuildElementKind.GARDEN_EMOJIS,
+                StudyBuildElementKind.GARDEN_LAYOUT,
+                StudyBuildElementKind.GARDEN_MUSIC,
                 -> Unit
             }
         }
@@ -752,6 +764,9 @@ fun StudyScreen(
             is StudyBuildEvent.Snapshot -> {
                 val previous = studyCache[messageId]
                 val session = event.session.session
+                val sameBuildContext = previous?.let {
+                    it.text == session.text && it.textLanguageTag == session.textLanguageTag
+                } == true
                 val oldAdventureProgress = studyAdventureProgressBySessionId[event.session.id]
                     ?: studyAdventureProgressBySessionId[messageId]
                 val adventureProgress = mergeAdventureProgress(oldAdventureProgress, event.session.adventureProgress)
@@ -803,6 +818,11 @@ fun StudyScreen(
                         } else {
                             session.practiceSentences
                         },
+                        gardenWorld = session.gardenWorld?.let { incoming ->
+                            if (sameBuildContext) mergeStudyGardenWorlds(previous.gardenWorld, incoming) else incoming
+                        } ?: previous?.gardenWorld?.takeIf { sameBuildContext },
+                        gardenAttempted = session.gardenAttempted ||
+                                (sameBuildContext && previous.gardenAttempted),
                     ),
                 )
                 studyPersistedBySourceId[messageId] = event.session.id
@@ -874,6 +894,18 @@ fun StudyScreen(
             is StudyBuildEvent.PlayScenarios -> applyPlayScenarios(messageId, event.scenarios)
             is StudyBuildEvent.ExamScene -> applyExamScene(messageId, event.scene)
             is StudyBuildEvent.TalkWorld -> applyStudyTalkWorld(messageId, event.world)
+            is StudyBuildEvent.GardenWorld -> {
+                val current = studyCache[messageId]
+                    ?: studySession?.takeIf { studyTarget?.id == messageId }
+                    ?: return
+                replaceStudySession(
+                    messageId,
+                    current.copy(
+                        gardenWorld = mergeStudyGardenWorlds(current.gardenWorld, event.world),
+                        gardenAttempted = true,
+                    ),
+                )
+            }
             is StudyBuildEvent.Renamed -> {
                 val id = studyPersistedBySourceId[messageId] ?: return
                 studySessionItems = studySessionItems.map { if (it.id == id) it.copy(name = event.name) else it }
@@ -943,6 +975,7 @@ fun StudyScreen(
     ) {
         val retryingDescribe = elements.any { it.kind == StudyBuildElementKind.DESCRIBE }
         val retryingGroups = elements.any { it.kind == StudyBuildElementKind.GROUPS }
+        val retryingGarden = elements.any { it.kind.isStudyGardenKind() }
         val persistedSessionId = resolveStudyBuildSessionId(
             mappedSessionId = studyPersistedBySourceId[messageId],
             activeSessionId = activeStudySessionItem?.id,
@@ -963,6 +996,11 @@ fun StudyScreen(
                     replaceStudySession(messageId, it.copy(groupsAttempted = true, groupsFailed = true))
                 }
             }
+            if (retryingGarden) {
+                val current = studyCache[messageId]
+                    ?: studySession?.takeIf { studyTarget?.id == messageId }
+                current?.let { replaceStudySession(messageId, it.copy(gardenAttempted = true)) }
+            }
             onComplete()
             return
         }
@@ -975,6 +1013,11 @@ fun StudyScreen(
             val current = studyCache[messageId]
                 ?: studySession?.takeIf { studyTarget?.id == messageId }
             current?.let { replaceStudySession(messageId, it.copy(groupsAttempted = true, groupsFailed = false)) }
+        }
+        if (retryingGarden) {
+            val current = studyCache[messageId]
+                ?: studySession?.takeIf { studyTarget?.id == messageId }
+            current?.let { replaceStudySession(messageId, it.copy(gardenAttempted = true)) }
         }
         scope.launch {
             try {
@@ -996,6 +1039,11 @@ fun StudyScreen(
                     val current = studyCache[messageId]
                         ?: studySession?.takeIf { studyTarget?.id == messageId }
                     current?.let { replaceStudySession(messageId, it.copy(groupsFailed = true)) }
+                }
+                if (retryingGarden) {
+                    val current = studyCache[messageId]
+                        ?: studySession?.takeIf { studyTarget?.id == messageId }
+                    current?.let { replaceStudySession(messageId, it.copy(gardenAttempted = true)) }
                 }
             } finally {
                 onComplete()
@@ -1523,6 +1571,25 @@ fun StudyScreen(
                         retryStudyBuildElements(
                             target.id,
                             listOf(StudyBuildElement(StudyBuildElementKind.GROUPS)),
+                            onComplete,
+                        )
+                    }
+                },
+                onOpenGarden = {
+                    val target = studyTarget ?: return@StudySessionPane
+                    retryStudyBuildElements(
+                        target.id,
+                        listOf(StudyBuildElement(StudyBuildElementKind.GARDEN_PLAN)),
+                    )
+                },
+                onRetryGarden = { onComplete ->
+                    val target = studyTarget
+                    if (target == null) {
+                        onComplete()
+                    } else {
+                        retryStudyBuildElements(
+                            target.id,
+                            listOf(StudyBuildElement(StudyBuildElementKind.GARDEN_PLAN)),
                             onComplete,
                         )
                     }
@@ -2165,6 +2232,8 @@ private fun StudySessionPane(
     onRetryDescribe: ((() -> Unit) -> Unit),
     onOpenGroups: () -> Unit,
     onRetryGroups: ((() -> Unit) -> Unit),
+    onOpenGarden: () -> Unit,
+    onRetryGarden: ((() -> Unit) -> Unit),
     onPlayScenarioUpdate: (String, (StudyPlayScenario) -> StudyPlayScenario) -> Unit,
     onPlayMessageImage: (scenarioId: String, imageId: String, imageUrl: String?) -> Unit,
     onPracticeSentences: (List<StudyExampleSentence>) -> Unit,
@@ -2230,6 +2299,8 @@ private fun StudySessionPane(
                         onRetryDescribe = onRetryDescribe,
                         onOpenGroups = onOpenGroups,
                         onRetryGroups = onRetryGroups,
+                        onOpenGarden = onOpenGarden,
+                        onRetryGarden = onRetryGarden,
                         onRetryExam = onRetryExam,
                         strings = strings,
                         onRetrySentence = onRetrySentence,
@@ -2363,6 +2434,8 @@ private fun StudySessionContent(
     onRetryDescribe: ((() -> Unit) -> Unit),
     onOpenGroups: () -> Unit,
     onRetryGroups: ((() -> Unit) -> Unit),
+    onOpenGarden: () -> Unit,
+    onRetryGarden: ((() -> Unit) -> Unit),
     strings: UiStrings,
     onRetrySentence: (Int) -> Unit,
     onRetryImage: (Int) -> Unit,
@@ -2598,6 +2671,7 @@ private fun StudySessionContent(
                                 if (tabMode == StudySessionMode.TALK) onOpenTalk()
                                 if (tabMode == StudySessionMode.DESCRIBE) onOpenDescribe()
                                 if (tabMode == StudySessionMode.GROUPS) onOpenGroups()
+                                if (tabMode == StudySessionMode.GARDEN) onOpenGarden()
                                 if (tabMode != StudySessionMode.ALL &&
                                     tabMode != StudySessionMode.STUDY &&
                                     tabMode != StudySessionMode.VISUALIZE &&
@@ -2668,7 +2742,8 @@ private fun StudySessionContent(
     val modesToRender = if (mode == StudySessionMode.ALL) {
         tabGroups.flatMap { it.modes }.filter { tabMode ->
             tabMode != StudySessionMode.ALL &&
-                (tabMode != StudySessionMode.GROUPS || session.groups != null || session.groupsAttempted)
+                (tabMode != StudySessionMode.GROUPS || session.groups != null || session.groupsAttempted) &&
+                (tabMode != StudySessionMode.GARDEN || session.gardenWorld != null || session.gardenAttempted)
         }
     } else {
         listOf(mode)
@@ -2738,6 +2813,29 @@ private fun StudySessionContent(
                     autoStart = mode != StudySessionMode.ALL,
                     strings = strings,
                     onPracticeSentences = onPracticeSentences,
+                )
+            }
+            StudySessionMode.GARDEN -> {
+                StudyGardenTab(
+                    session = session,
+                    world = session.gardenWorld,
+                    buildState = talkBuildState,
+                    strings = strings.chatGarden,
+                    onRetry = onRetryGarden,
+                    onSpeakPhrase = { phrase ->
+                        val exampleIndex = practiceSentencesForSpeech.indexOf(phrase)
+                        if (exampleIndex >= 0) {
+                            val clipUrl = sentenceAudio["example-$exampleIndex"]?.url
+                            if (clipUrl != null) {
+                                playAudio(clipUrl)
+                            } else scope.launch {
+                                val speech = runCatching {
+                                    loadStudySpeech(SpeechRequest(phrase, session.textLanguageTag))
+                                }.getOrNull() ?: return@launch
+                                playAudio(StudyAudioCache.dataUrl(speech))
+                            }
+                        }
+                    },
                 )
             }
             StudySessionMode.STUDY -> {
@@ -3185,7 +3283,7 @@ internal fun StudySentenceVisual(
 }
 
 internal enum class StudySessionMode {
-    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, READ,
+    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, GARDEN, READ,
     LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
 }
 
@@ -3272,6 +3370,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.EMPHASIS,
             StudySessionMode.VISUALIZE,
             StudySessionMode.BUBBLES,
+            StudySessionMode.GARDEN,
         ),
     ),
     StudySessionModeGroup(
@@ -4367,6 +4466,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.ADVENTURE -> "🗺️"
     StudySessionMode.VISUALIZE -> "🎨"
     StudySessionMode.BUBBLES -> "🫧"
+    StudySessionMode.GARDEN -> "🌫️"
     StudySessionMode.STUDY -> "📚"
     StudySessionMode.WORDS -> "🔤"
     StudySessionMode.GROUPS -> "🧩"
@@ -4397,6 +4497,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.ADVENTURE -> strings.chatAdventure.tab
         StudySessionMode.VISUALIZE -> strings.chatVisualize.tab
         StudySessionMode.BUBBLES -> strings.chatBubbles.tab
+        StudySessionMode.GARDEN -> strings.chatGarden.tab
         StudySessionMode.STUDY -> strings.chatStudyTab
         StudySessionMode.WORDS -> strings.chatWordsTab
         StudySessionMode.GROUPS -> strings.chatGroups.tab
@@ -4428,6 +4529,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.ADVENTURE -> strings.chatAdventureSkill
     StudySessionMode.VISUALIZE -> strings.chatVisualizeSkill
     StudySessionMode.BUBBLES -> strings.chatBubblesSkill
+    StudySessionMode.GARDEN -> strings.chatGardenSkill
     StudySessionMode.STUDY -> strings.chatStudySkill
     StudySessionMode.WORDS -> strings.chatWordsSkill
     StudySessionMode.GROUPS -> strings.chatWordsSkill
@@ -6060,12 +6162,8 @@ private fun StudyExampleBreakdown(
  * Collects Express prompts from dissected token example sentences.
  * Prefer [StudyExampleSentence.translation] (learner language) as the shown meaning.
  */
-internal fun collectExpressPracticeSentences(session: StudySessionResponse): List<StudyExampleSentence> {
-    val fromTokens = session.sentences.flatMap { sentence ->
-        sentence.tokens.flatMap { it.exampleSentences }
-    }
-    return mergePracticeSentences(fromTokens, session.practiceSentences)
-}
+internal fun collectExpressPracticeSentences(session: StudySessionResponse): List<StudyExampleSentence> =
+    studyPracticeExamples(session)
 
 internal fun mergePracticeSentences(
     existing: List<StudyExampleSentence>,

@@ -52,13 +52,12 @@ data class GeneratedMusic(
 
 fun interface MusicClient {
     suspend fun generateInstrumental(prompt: String): GeneratedMusic
+
+    suspend fun generateWithLyrics(prompt: String, lyrics: String): GeneratedMusic =
+        throw UnsupportedOperationException("Vocal music generation is not supported")
 }
 
-/**
- * Generates purely instrumental background music via Alibaba Cloud Model Studio's
- * `fun-music-v1` endpoint (`/api/v1/services/audio/music/generation`) and downloads
- * the resulting MP3 bytes so they can be persisted durably via `StorageService`.
- */
+/** Generates MP3 music through Alibaba Cloud Model Studio's `fun-music-v1` endpoint. */
 class DashScopeMusicClient(
     private val config: QwenChatConfig,
     private val client: HttpClient,
@@ -74,11 +73,8 @@ class DashScopeMusicClient(
         val rawTrimmed = prompt.trim()
         require(rawTrimmed.isNotEmpty()) { "Music prompt must not be blank" }
         val cleanPrompt = enforceInstrumentalOnlyPrompt(rawTrimmed).take(MAX_PROMPT_CHARS)
-        val endpoint = config.musicEndpoint.trim().ifEmpty { QwenChatConfig.DEFAULT_MUSIC_ENDPOINT }
-        val model = config.musicModel.trim().ifEmpty { QwenChatConfig.DEFAULT_MUSIC_MODEL }
-
         val requestBody = buildJsonObject {
-            put("model", model)
+            put("model", config.musicModel.trim().ifEmpty { QwenChatConfig.DEFAULT_MUSIC_MODEL })
             put(
                 "input",
                 buildJsonObject {
@@ -89,7 +85,32 @@ class DashScopeMusicClient(
                 },
             )
         }
+        return generateMusic(requestBody)
+    }
 
+    override suspend fun generateWithLyrics(prompt: String, lyrics: String): GeneratedMusic {
+        check(config.enabled) { "Qwen music generation requires QWEN_API_KEY" }
+        val cleanPrompt = prompt.trim().take(MAX_PROMPT_CHARS)
+        require(cleanPrompt.isNotEmpty()) { "Music prompt must not be blank" }
+        val cleanLyrics = normalizeStudyMusicLyrics(lyrics)
+        val requestBody = buildJsonObject {
+            put("model", config.musicModel.trim().ifEmpty { QwenChatConfig.DEFAULT_MUSIC_MODEL })
+            put(
+                "input",
+                buildJsonObject {
+                    put("prompt", cleanPrompt)
+                    put("lyrics", cleanLyrics)
+                    put("is_instrumental", false)
+                    put("format", "mp3")
+                    put("enable_aigc_watermark", false)
+                },
+            )
+        }
+        return generateMusic(requestBody)
+    }
+
+    private suspend fun generateMusic(requestBody: kotlinx.serialization.json.JsonObject): GeneratedMusic {
+        val endpoint = config.musicEndpoint.trim().ifEmpty { QwenChatConfig.DEFAULT_MUSIC_ENDPOINT }
         return try {
             val (status, rawBody) = withTransientHttpRetry("music generation request") {
                 val response = client.post(endpoint) {
@@ -236,5 +257,33 @@ class DashScopeMusicClient(
         }
     }
 }
+
+internal fun normalizeStudyMusicLyrics(rawLyrics: String): String {
+    val trimmed = rawLyrics.trim()
+    require(trimmed.isNotEmpty()) { "Study music lyrics must not be blank" }
+    val containsCjk = trimmed.codePoints().anyMatch(::isCjkCodePoint)
+    val maxCodePoints = if (containsCjk) MAX_CJK_LYRICS_CODE_POINTS else MAX_LATIN_LYRICS_CODE_POINTS
+    val limited = trimmed.codePoints().limit(maxCodePoints.toLong()).toArray()
+    val normalized = String(limited, 0, limited.size)
+    val codePointCount = normalized.codePointCount(0, normalized.length)
+    return normalized + " ".repeat((MIN_LYRICS_CODE_POINTS - codePointCount).coerceAtLeast(0))
+}
+
+private fun isCjkCodePoint(codePoint: Int): Boolean =
+    codePoint in 0x2E80..0x2FFF ||
+            codePoint in 0x3000..0x30FF ||
+            codePoint in 0x3100..0x31FF ||
+            codePoint in 0x3400..0x4DBF ||
+            codePoint in 0x4E00..0x9FFF ||
+            codePoint in 0xA960..0xA97F ||
+            codePoint in 0xAC00..0xD7AF ||
+            codePoint in 0xF900..0xFAFF ||
+            codePoint in 0xFF00..0xFFEF ||
+            codePoint in 0x20000..0x2FA1F ||
+            codePoint in 0x30000..0x323AF
+
+private const val MAX_CJK_LYRICS_CODE_POINTS = 350
+private const val MAX_LATIN_LYRICS_CODE_POINTS = 2_000
+private const val MIN_LYRICS_CODE_POINTS = 5
 
 class QwenMusicException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)

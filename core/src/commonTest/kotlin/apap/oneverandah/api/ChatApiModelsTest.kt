@@ -2,6 +2,7 @@ package apap.oneverandah.api
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -191,6 +192,121 @@ class ChatApiModelsTest {
             """{"text":"Xin chào.","textLanguageTag":"vi","sentences":[{"text":"Xin chào.","tokens":[]}]}""",
         )
         assertEquals(emptyList(), withoutField.practiceSentences)
+    }
+
+    @Test
+    fun `garden phrase list reuses token and session Express examples`() {
+        val session = StudySessionResponse(
+            text = "Xin chào.",
+            textLanguageTag = "vi",
+            sentences = listOf(
+                StudySentence(
+                    text = "Xin chào.",
+                    tokens = listOf(
+                        StudyToken(
+                            text = "xin",
+                            exampleSentences = listOf(
+                                StudyExampleSentence("  Tôi đi học. ", "I go to school."),
+                                StudyExampleSentence("Tôi thích trà.", "I like tea."),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            practiceSentences = listOf(
+                StudyExampleSentence("Tôi đi học.", "I go to school."),
+                StudyExampleSentence("Tôi ở đây.", "I am here."),
+            ),
+        )
+
+        assertEquals(
+            listOf("Tôi đi học.", "Tôi thích trà.", "Tôi ở đây."),
+            studyPracticePhrases(session),
+        )
+    }
+
+    @Test
+    fun `garden data round trips with study session response`() {
+        val original = StudySessionResponse(
+            text = "Xin chào.",
+            textLanguageTag = "vi",
+            sentences = emptyList(),
+            gardenWorld = StudyGardenWorld(
+                gardens = listOf(
+                    StudyGarden(
+                        index = 0,
+                        theme = "Misty lantern grove",
+                        tholoi = listOf(
+                            StudyGardenTholos("tholos-0", "Xin chào.", 0.3f, 0.4f, listOf("🌫️", "🪷", "🕯️")),
+                        ),
+                        layout = StudyGardenLayout(
+                            ponds = listOf(StudyGardenPond("pond-0", 0.5f, 0.5f, 0.1f)),
+                            bridges = listOf(
+                                StudyGardenBridge(
+                                    "bridge-0",
+                                    StudyGardenPoint(0.4f, 0.5f),
+                                    StudyGardenPoint(0.6f, 0.5f),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                musicUrl = "https://cdn.example/garden.mp3",
+            ),
+            gardenAttempted = true,
+        )
+
+        val decoded = json.decodeFromString<StudySessionResponse>(json.encodeToString(original))
+
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `garden world merge preserves generated steps and adds missing gardens`() {
+        val completed = StudyGarden(
+            index = 0,
+            theme = "First theme",
+            tholoi = listOf(StudyGardenTholos("tholos-0", "Phrase", 0.3f, 0.4f, listOf("🌿", "🌸", "🦋"))),
+            layout = StudyGardenLayout(ponds = listOf(StudyGardenPond("pond-0", 0.5f, 0.5f, 0.1f))),
+        )
+        val merged = mergeStudyGardenWorlds(
+            StudyGardenWorld(gardens = listOf(completed), musicUrl = "https://cdn.example/original.mp3"),
+            StudyGardenWorld(
+                gardens = listOf(
+                    completed.copy(
+                        theme = "Regenerated theme",
+                        tholoi = listOf(
+                            StudyGardenTholos("tholos-0", "Different phrase", 0.8f, 0.8f, listOf("🍃", "🌼", "🐝")),
+                        ),
+                        layout = StudyGardenLayout(),
+                    ),
+                    StudyGarden(index = 1, theme = "Next theme", tholoi = emptyList()),
+                ),
+                musicUrl = "https://cdn.example/new.mp3",
+            ),
+        )
+
+        assertEquals("First theme", merged.gardens[0].theme)
+        assertEquals(0.3f, merged.gardens[0].tholoi.single().x)
+        assertEquals(listOf("🌿", "🌸", "🦋"), merged.gardens[0].tholoi.single().emojis)
+        assertEquals(completed.layout, merged.gardens[0].layout)
+        assertEquals("https://cdn.example/original.mp3", merged.musicUrl)
+        assertEquals(2, merged.gardens.size)
+    }
+
+    @Test
+    fun `garden ponds block walking except across bridges`() {
+        val layout = StudyGardenLayout(
+            ponds = listOf(StudyGardenPond("pond", 0.5f, 0.5f, 0.2f)),
+            bridges = listOf(
+                StudyGardenBridge("bridge", StudyGardenPoint(0.3f, 0.5f), StudyGardenPoint(0.7f, 0.5f)),
+            ),
+        )
+
+        assertFalse(studyGardenIsWalkable(layout, 0.5f, 0.55f))
+        assertTrue(studyGardenIsWalkable(layout, 0.5f, 0.5f))
+        assertTrue(studyGardenIsWalkable(layout, 0.25f, 0.5f))
+        assertFalse(studyGardenIsWalkable(layout, -0.1f, 0.5f))
     }
 
     @Test

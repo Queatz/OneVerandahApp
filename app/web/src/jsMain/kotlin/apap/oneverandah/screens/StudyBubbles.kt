@@ -59,6 +59,8 @@ internal const val STUDY_BUBBLES_BASE_SPEED = 0.013
 internal const val STUDY_BUBBLES_MAX_SPEED_BONUS = 0.039
 internal const val STUDY_BUBBLES_SPEED_RAMP_TAU_SECONDS = 150.0
 internal const val STUDY_BUBBLES_SPACE_SPEED_MULTIPLIER = 3.0
+internal const val STUDY_BUBBLES_CORRECT_BOOST_MULTIPLIER = 6.0
+internal const val STUDY_BUBBLES_CORRECT_BOOST_SECONDS = 4.0
 internal const val STUDY_BUBBLES_POP_DURATION_SECONDS = 0.36
 internal const val STUDY_BUBBLES_WRONG_FLASH_SECONDS = 0.36
 internal const val STUDY_BUBBLES_HURT_FLASH_SECONDS = 0.75
@@ -254,6 +256,7 @@ internal data class StudyBubblesGameState(
     val hurtCount: Int = 0,
     val extraLifeFlashSeconds: Double = 0.0,
     val missCount: Int = 0,
+    val correctBoostRemainingSeconds: Double = 0.0,
 )
 
 internal data class StudyBubbleStar(
@@ -410,6 +413,22 @@ internal fun studyBubbleTravelSpeed(
     elapsedSeconds: Double,
     speedMultiplier: Double = 1.0,
 ): Double = studyBubbleSpeed(elapsedSeconds) * speedMultiplier.coerceAtLeast(0.0)
+
+internal fun studyBubbleCorrectBoostMultiplier(remainingSeconds: Double): Double {
+    val duration = STUDY_BUBBLES_CORRECT_BOOST_SECONDS
+    if (duration <= 0.0) return 1.0
+    val t = remainingSeconds.coerceIn(0.0, duration)
+    if (t <= 0.0) return 1.0
+    return 1.0 + (STUDY_BUBBLES_CORRECT_BOOST_MULTIPLIER - 1.0) * (t / duration)
+}
+
+internal fun studyBubbleCombinedSpeedMultiplier(
+    spaceMultiplier: Double = 1.0,
+    correctBoostRemainingSeconds: Double = 0.0,
+): Double = maxOf(
+    spaceMultiplier.coerceAtLeast(0.0),
+    studyBubbleCorrectBoostMultiplier(correctBoostRemainingSeconds),
+)
 
 internal fun isStudyBubbleVisible(bubble: StudyBubbleItem): Boolean =
     !bubble.popping && bubble.x > 0.0 && bubble.x <= 1.0
@@ -605,6 +624,7 @@ internal fun tapStudyBubble(
                 bubbles = updatedBubbles,
                 plannedQueue = emptyList(),
                 extraLifeFlashSeconds = if (gainedHeart) STUDY_BUBBLES_EXTRA_LIFE_TOAST_SECONDS else state.extraLifeFlashSeconds,
+                correctBoostRemainingSeconds = STUDY_BUBBLES_CORRECT_BOOST_SECONDS,
             ),
             result = StudyBubbleTapResult.CORRECT_COMPLETE,
         )
@@ -636,6 +656,7 @@ internal fun tapStudyBubble(
             plannedQueue = nextQueue,
             distanceUntilNextSpawn = 0.0,
             extraLifeFlashSeconds = if (gainedHeart) STUDY_BUBBLES_EXTRA_LIFE_TOAST_SECONDS else state.extraLifeFlashSeconds,
+            correctBoostRemainingSeconds = STUDY_BUBBLES_CORRECT_BOOST_SECONDS,
         ),
         result = outcomeResult,
     )
@@ -654,7 +675,12 @@ internal fun stepStudyBubbles(
     val prompt = state.currentPrompt ?: return state
     val promptKey = normalizeStudyBubbleText(prompt.targetText)
     val newElapsed = state.elapsedSeconds + dt
-    val speed = studyBubbleTravelSpeed(newElapsed, speedMultiplier)
+    val combinedMultiplier = studyBubbleCombinedSpeedMultiplier(
+        spaceMultiplier = speedMultiplier,
+        correctBoostRemainingSeconds = state.correctBoostRemainingSeconds,
+    )
+    val speed = studyBubbleTravelSpeed(newElapsed, combinedMultiplier)
+    val nextCorrectBoostRemaining = (state.correctBoostRemainingSeconds - dt).coerceAtLeast(0.0)
 
     var lives = state.lives
     var missedRightBubble = false
@@ -699,6 +725,7 @@ internal fun stepStudyBubbles(
             hurtCount = nextHurtCount,
             extraLifeFlashSeconds = nextExtraLifeFlash,
             missCount = nextMissCount,
+            correctBoostRemainingSeconds = nextCorrectBoostRemaining,
         )
     }
 
@@ -747,6 +774,7 @@ internal fun stepStudyBubbles(
         hurtCount = nextHurtCount,
         extraLifeFlashSeconds = nextExtraLifeFlash,
         missCount = nextMissCount,
+        correctBoostRemainingSeconds = nextCorrectBoostRemaining,
     )
 }
 

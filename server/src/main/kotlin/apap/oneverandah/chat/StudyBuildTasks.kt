@@ -7,6 +7,7 @@ import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyDissectSentenceRequest
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyGardenWorld
 import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudyExamSceneRequest
 import apap.oneverandah.api.StudyInspectionRequest
@@ -16,7 +17,9 @@ import apap.oneverandah.api.StudySessionRequest
 import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyTalkAudioKind
+import apap.oneverandah.api.hasPhraseEmojis
 import apap.oneverandah.api.isTenRoundExam
+import apap.oneverandah.api.studyPracticePhrases
 import apap.oneverandah.model.Language
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
@@ -37,6 +40,7 @@ class StudyBuildTasks(
         val record = store.findById(task.sessionId) ?: return
         if (isComplete(record, task)) {
             verifyTalkTaskResult(task)
+            verifyGardenTaskResult(task)
             return
         }
 
@@ -62,8 +66,13 @@ class StudyBuildTasks(
             StudyBuildElementKind.INSPECTION -> inspectTranslation(record)
             StudyBuildElementKind.DESCRIBE -> generateDescribe(record)
             StudyBuildElementKind.GROUPS -> generateGroups(record)
+            StudyBuildElementKind.GARDEN_PLAN -> planGardens(record)
+            StudyBuildElementKind.GARDEN_EMOJIS -> generateGardenEmojis(record, task)
+            StudyBuildElementKind.GARDEN_LAYOUT -> generateGardenLayout(record, task)
+            StudyBuildElementKind.GARDEN_MUSIC -> generateGardenMusic(record)
         }
         verifyTalkTaskResult(task)
+        verifyGardenTaskResult(task)
     }
 
     private suspend fun verifyTalkTaskResult(task: StudyBuildTask) {
@@ -111,6 +120,30 @@ class StudyBuildTasks(
                 }
             }
 
+            else -> null
+        }
+        if (errorMessage != null) throw IllegalStateException(errorMessage)
+    }
+
+    private suspend fun verifyGardenTaskResult(task: StudyBuildTask) {
+        val session = store.findById(task.sessionId)?.session ?: return
+        val errorMessage = when (task.element.kind) {
+            StudyBuildElementKind.GARDEN_PLAN ->
+                if (session.gardenWorld?.gardens.isNullOrEmpty()) "Garden planning completed without a garden." else null
+            StudyBuildElementKind.GARDEN_EMOJIS -> {
+                val garden = session.gardenWorld?.gardens?.firstOrNull { it.index == task.element.gardenIndex }
+                if (garden == null || !garden.hasPhraseEmojis()) {
+                    "Garden emoji generation did not produce three emojis for each phrase."
+                } else {
+                    null
+                }
+            }
+            StudyBuildElementKind.GARDEN_LAYOUT -> {
+                val garden = session.gardenWorld?.gardens?.firstOrNull { it.index == task.element.gardenIndex }
+                if (garden?.layout == null) "Garden layout generation did not produce a layout." else null
+            }
+            StudyBuildElementKind.GARDEN_MUSIC ->
+                if (session.gardenWorld?.musicUrl.isNullOrBlank()) "Garden music generation did not produce an audio URL." else null
             else -> null
         }
         if (errorMessage != null) throw IllegalStateException(errorMessage)
@@ -290,6 +323,96 @@ class StudyBuildTasks(
         } ?: return
         store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
     }
+
+    private suspend fun planGardens(record: SavedStudySessionRecord) {
+        if (record.session.gardenWorld?.gardens.orEmpty().isNotEmpty()) return
+        val world = studyService.planGardenWorld(
+            phrases = studyPracticePhrases(record.session),
+            textLanguageTag = record.textLanguageTag,
+        )
+        val updated = store.update(record.id) { current ->
+            if (!sameGardenGenerationInput(current, record)) return@update current
+            val existingWorld = current.session.gardenWorld ?: StudyGardenWorld()
+            if (existingWorld.gardens.isNotEmpty()) return@update current
+            current.copy(
+                session = current.session.copy(
+                    gardenWorld = existingWorld.copy(gardens = world.gardens),
+                ),
+            )
+        } ?: return
+        updated.session.gardenWorld?.let { store.publish(record.id, StudyBuildEvent.GardenWorld(it)) }
+    }
+
+    private suspend fun generateGardenEmojis(record: SavedStudySessionRecord, task: StudyBuildTask) {
+        val gardenIndex = requireNotNull(task.element.gardenIndex)
+        val garden = record.session.gardenWorld?.gardens?.firstOrNull { it.index == gardenIndex } ?: return
+        if (garden.hasPhraseEmojis()) return
+        val generatedGarden = studyService.gardenPhraseEmojis(garden, record.textLanguageTag)
+        val generatedById = generatedGarden.tholoi.associateBy { it.id }
+        val updated = store.update(record.id) { current ->
+            if (!sameGardenGenerationInput(current, record)) return@update current
+            val world = current.session.gardenWorld ?: return@update current
+            val existing = world.gardens.firstOrNull { it.index == gardenIndex } ?: return@update current
+            if (existing.hasPhraseEmojis()) return@update current
+            val merged = existing.copy(
+                tholoi = existing.tholoi.map { tholos ->
+                    val generated = generatedById[tholos.id]
+                    tholos.copy(emojis = tholos.emojis.ifEmpty { generated?.emojis.orEmpty() })
+                },
+            )
+            current.copy(
+                session = current.session.copy(
+                    gardenWorld = world.copy(
+                        gardens = world.gardens.map { if (it.index == gardenIndex) merged else it },
+                    ),
+                ),
+            )
+        } ?: return
+        updated.session.gardenWorld?.let { store.publish(record.id, StudyBuildEvent.GardenWorld(it)) }
+    }
+
+    private suspend fun generateGardenLayout(record: SavedStudySessionRecord, task: StudyBuildTask) {
+        val gardenIndex = requireNotNull(task.element.gardenIndex)
+        val garden = record.session.gardenWorld?.gardens?.firstOrNull { it.index == gardenIndex } ?: return
+        if (garden.layout != null) return
+        val layout = studyService.gardenLayout(garden)
+        val updated = store.update(record.id) { current ->
+            if (!sameGardenGenerationInput(current, record)) return@update current
+            val world = current.session.gardenWorld ?: return@update current
+            val existing = world.gardens.firstOrNull { it.index == gardenIndex } ?: return@update current
+            if (existing.layout != null) return@update current
+            current.copy(
+                session = current.session.copy(
+                    gardenWorld = world.copy(
+                        gardens = world.gardens.map { item ->
+                            if (item.index == gardenIndex) item.copy(layout = layout) else item
+                        },
+                    ),
+                ),
+            )
+        } ?: return
+        updated.session.gardenWorld?.let { store.publish(record.id, StudyBuildEvent.GardenWorld(it)) }
+    }
+
+    private suspend fun generateGardenMusic(record: SavedStudySessionRecord) {
+        if (!record.session.gardenWorld?.musicUrl.isNullOrBlank()) return
+        val musicUrl = studyService.gardenMusic(record.text)
+        val updated = store.update(record.id) { current ->
+            if (!sameGardenGenerationInput(current, record)) return@update current
+            val world = current.session.gardenWorld ?: StudyGardenWorld()
+            if (!world.musicUrl.isNullOrBlank()) return@update current
+            current.copy(session = current.session.copy(gardenWorld = world.copy(musicUrl = musicUrl)))
+        } ?: return
+        updated.session.gardenWorld?.let { store.publish(record.id, StudyBuildEvent.GardenWorld(it)) }
+    }
+
+    private fun sameGardenGenerationInput(
+        current: SavedStudySessionRecord,
+        source: SavedStudySessionRecord,
+    ): Boolean = current.text == source.text &&
+            current.textLanguageTag == source.textLanguageTag &&
+            current.languageTag == source.languageTag &&
+            studyPracticePhrases(current.session) == studyPracticePhrases(source.session)
 
     private suspend fun generateName(record: SavedStudySessionRecord) {
         val name = studySessionsService.generateName(record.text, record.languageTag)
@@ -814,5 +937,11 @@ class StudyBuildTasks(
         StudyBuildElementKind.INSPECTION -> record.session.inspection != null || record.session.inspectionAttempted
         StudyBuildElementKind.DESCRIBE -> record.session.describe != null
         StudyBuildElementKind.GROUPS -> record.session.groups != null
+        StudyBuildElementKind.GARDEN_PLAN -> record.session.gardenWorld?.gardens.orEmpty().isNotEmpty()
+        StudyBuildElementKind.GARDEN_EMOJIS -> record.session.gardenWorld?.gardens
+            ?.firstOrNull { it.index == task.element.gardenIndex }?.hasPhraseEmojis() == true
+        StudyBuildElementKind.GARDEN_LAYOUT -> record.session.gardenWorld?.gardens
+            ?.firstOrNull { it.index == task.element.gardenIndex }?.layout != null
+        StudyBuildElementKind.GARDEN_MUSIC -> !record.session.gardenWorld?.musicUrl.isNullOrBlank()
     }
 }

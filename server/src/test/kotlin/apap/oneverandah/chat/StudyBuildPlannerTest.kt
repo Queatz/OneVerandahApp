@@ -11,6 +11,9 @@ import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExamScene
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyChunk
+import apap.oneverandah.api.StudyGarden
+import apap.oneverandah.api.StudyGardenTholos
+import apap.oneverandah.api.StudyGardenWorld
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
@@ -447,6 +450,68 @@ class StudyBuildPlannerTest {
             planner.plan(building.copy(session = source.copy(groupsAttempted = false)))
                 .none { it.element.kind == StudyBuildElementKind.GROUPS },
         )
+    }
+
+    @Test
+    fun `garden planning waits for lazy request and dissection then plans each garden step once`() {
+        val gardenPlanner = StudyBuildPlanner(maxAttempts = 3, supportsGardenMusic = true)
+        val examples = (1..7).map { StudyExampleSentence("Phrase $it", "Meaning $it") }
+        val settledSession = session(
+            sentences = listOf(
+                StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.READY, exampleSentences = examples))),
+            ),
+        )
+        val unrequested = record(
+            state = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            currentSession = settledSession,
+            name = "Greeting",
+        )
+        assertTrue(gardenPlanner.plan(unrequested).none { it.element.kind.name.startsWith("GARDEN_") })
+
+        val opened = unrequested.copy(session = settledSession.copy(gardenAttempted = true))
+        assertEquals(
+            setOf(StudyBuildElementKind.GARDEN_PLAN, StudyBuildElementKind.GARDEN_MUSIC),
+            gardenPlanner.plan(opened).map { it.element.kind }.filter { it.name.startsWith("GARDEN_") }.toSet(),
+        )
+        assertEquals(
+            setOf(StudyBuildElementKind.GARDEN_PLAN),
+            StudyBuildPlanner().plan(opened).map { it.element.kind }.filter { it.name.startsWith("GARDEN_") }.toSet(),
+        )
+        val unsettled = opened.copy(
+            session = settledSession.copy(
+                gardenAttempted = true,
+                sentences = listOf(
+                    StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.PENDING, exampleSentences = examples))),
+                ),
+            ),
+        )
+        assertTrue(gardenPlanner.plan(unsettled).none { it.element.kind.name.startsWith("GARDEN_") })
+
+        val world = StudyGardenWorld(
+            gardens = (0..1).map { index ->
+                StudyGarden(
+                    index = index,
+                    theme = "Garden $index",
+                    tholoi = listOf(StudyGardenTholos("tholos-$index", "Phrase", 0.3f, 0.4f)),
+                )
+            },
+            musicUrl = "https://audio/garden.mp3",
+        )
+        val planned = opened.copy(session = opened.session.copy(gardenWorld = world))
+        val gardenTasks = gardenPlanner.plan(planned).map { it.element }
+            .filter { it.kind.name.startsWith("GARDEN_") }
+        assertEquals(4, gardenTasks.size)
+        assertEquals(setOf(0, 1), gardenTasks.mapNotNull { it.gardenIndex }.toSet())
+        assertTrue(gardenTasks.none {
+            it.kind == StudyBuildElementKind.GARDEN_PLAN || it.kind == StudyBuildElementKind.GARDEN_MUSIC
+        })
+
+        val attemptedOnce = planned.copy(
+            build = planned.build?.copy(attempts = mapOf("GARDEN_LAYOUT:0" to 1)),
+        )
+        assertTrue(gardenPlanner.plan(attemptedOnce).none {
+            it.element.kind == StudyBuildElementKind.GARDEN_LAYOUT && it.element.gardenIndex == 0
+        })
     }
 
     private fun record(

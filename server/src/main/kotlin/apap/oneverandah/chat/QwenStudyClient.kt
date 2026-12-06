@@ -21,6 +21,8 @@ import apap.oneverandah.api.StudyInspectionToken
 import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyGarden
+import apap.oneverandah.api.StudyGardenLayout
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyNearSynonym
@@ -1362,6 +1364,79 @@ class DashScopeStudyAiClient(
             includeThinkingFlag = true,
         )
         return QwenStudyGroupsParser.parse(content)
+    }
+
+    override suspend fun generateStudyGardenThemes(
+        phraseBatches: List<List<String>>,
+        textLanguageTag: String,
+    ): List<String> {
+        val userContent = buildString {
+            appendLine("Study language: ${languageName(textLanguageTag)} ($textLanguageTag)")
+            phraseBatches.forEachIndexed { index, phrases ->
+                appendLine("Garden ${index + 1} phrases:")
+                phrases.forEach { appendLine("- $it") }
+            }
+        }
+        val content = complete(
+            systemPrompt = """
+                Invent one distinct, concise, evocative garden theme for each numbered phrase batch. Themes should be moody, foggy, varied, and grounded in a memorable sensory image; do not translate or repeat the phrases. Return only JSON as {"themes":[{"index":0,"theme":"..."}]}, in the same order and with exactly one theme per batch.
+            """.trimIndent(),
+            userContent = userContent,
+            label = "study garden themes",
+            model = config.chatHeavyModel,
+            temperature = 0.8,
+            enableThinking = true,
+            includeThinkingFlag = true,
+        )
+        return QwenStudyGardenParser.parseThemes(content)
+    }
+
+    override suspend fun generateStudyGardenPhraseEmojis(
+        garden: StudyGarden,
+        textLanguageTag: String,
+    ): Map<String, List<String>> {
+        val userContent = buildString {
+            appendLine("Study language: ${languageName(textLanguageTag)} ($textLanguageTag)")
+            appendLine("Garden theme: ${garden.theme}")
+            appendLine("Phrases and stable tholos IDs:")
+            garden.tholoi.forEach { tholos ->
+                appendLine("${tholos.id}: ${tholos.phrase}")
+            }
+        }
+        val content = complete(
+            systemPrompt = """
+                For every phrase, create a mnemonic scene using exactly three distinct emojis in a meaningful sequence. The three symbols should cue the phrase's meaning or a memorable sound/image association, not merely decorate the garden. Preserve each supplied tholos ID exactly. Return only JSON as {"tholoi":[{"id":"...","emojis":["🌧️","🪟","☕"]}]}; include every ID once and no explanatory text.
+            """.trimIndent(),
+            userContent = userContent,
+            label = "study garden phrase emojis",
+            model = config.chatHeavyModel,
+            temperature = 0.7,
+            enableThinking = true,
+            includeThinkingFlag = true,
+        )
+        return QwenStudyGardenParser.parsePhraseEmojis(content, garden)
+    }
+
+    override suspend fun generateStudyGardenLayout(garden: StudyGarden): StudyGardenLayout {
+        val userContent = buildString {
+            appendLine("Theme: ${garden.theme}")
+            appendLine("Map coordinates are normalized from 0.0 to 1.0; preserve every tholos position exactly.")
+            garden.tholoi.forEach { tholos ->
+                appendLine("${tholos.id}: (${tholos.x}, ${tholos.y})")
+            }
+        }
+        val content = complete(
+            systemPrompt = """
+                Design a richly detailed, playable overhead garden around the fixed phrase tholoi. Make this layout unique to its theme and spatially varied. Use a central spawn, winding stone paths, 2-5 ponds, and a varied collection of trees, flowers, plants, small animals, bugs, benches, rocks, statues, and lanterns. Use normalized x/y coordinates between 0 and 1. Do not move tholoi; keep ponds clear of spawn and phrase tholoi. When a path crosses a pond, include a bridge. Build a compact, unmistakable environmental motif beside every tholos (several related features clustered within roughly 0.06-0.11 map units); vary each motif's silhouette, colors, plant density, and nearby landmark so the tholos is recognizable from a distance. Leave space immediately around tholos entrances for walking. Return only JSON with fields spawn:{x,y}, ponds:[{id,x,y,radius}], bridges:[{id,from:{x,y},to:{x,y},width}], paths:[{id,points:[{x,y}],width}], features:[{id,kind,emoji,x,y,scale}], and palette:{ground,path,water,accent,fog} using six-digit hex colors. Use at least 18 varied features and distribute the remaining features as smaller garden moments between the tholoi.
+            """.trimIndent(),
+            userContent = userContent,
+            label = "study garden layout",
+            model = config.chatHeavyModel,
+            temperature = 0.85,
+            enableThinking = true,
+            includeThinkingFlag = true,
+        )
+        return QwenStudyGardenParser.parseLayout(content)
     }
 
     override suspend fun generateStudySessionName(text: String, languageTag: String): String {

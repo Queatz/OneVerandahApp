@@ -589,6 +589,25 @@ object Styles {
     const val studyBubblesOverlayHint = "study-bubbles-overlay-hint"
     const val studyBubblesPrimary = "study-bubbles-primary"
     const val studyBubblesLifeToast = "study-bubbles-life-toast"
+    const val studyGardenShell = "study-garden-shell"
+    const val studyGardenStatus = "study-garden-status"
+    const val studyGardenHeading = "study-garden-heading"
+    const val studyGardenEyebrow = "study-garden-eyebrow"
+    const val studyGardenTitle = "study-garden-title"
+    const val studyGardenActions = "study-garden-actions"
+    const val studyGardenProgress = "study-garden-progress"
+    const val studyGardenRemaining = "study-garden-remaining"
+    const val studyGardenMusic = "study-garden-music"
+    const val studyGardenStage = "study-garden-stage"
+    const val studyGardenCanvas = "study-garden-canvas"
+    const val studyGardenCanvasActions = "study-garden-canvas-actions"
+    const val studyGardenFullscreen = "study-garden-fullscreen"
+    const val studyGardenPhraseCard = "study-garden-phrase-card"
+    const val studyGardenPhrase = "study-garden-phrase"
+    const val studyGardenQuestion = "study-garden-question"
+    const val studyGardenHint = "study-garden-hint"
+    const val studyGardenComplete = "study-garden-complete"
+    const val studyGardenAnnouncement = "study-garden-announcement"
     const val studyPlayBlock = "study-play-block"
     const val studyPlayDescription = "study-play-description"
     const val studyPlayLine = "study-play-line"
@@ -9378,5 +9397,242 @@ object Styles {
             .${studyGroupsItemOrdered} { flex: 1 1 135px; min-width: 130px; }
             .${studyGroupsItem} { padding: 13px 14px; }
         }
+        .${studyGardenShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding: 18px;
+            border: 1px solid rgba(164, 190, 172, .24);
+            border-radius: 24px;
+            background: linear-gradient(155deg, rgba(28, 48, 43, .96), rgba(15, 29, 27, .98));
+            color: #e4eee3;
+            box-shadow: inset 0 1px 0 rgba(230, 238, 218, .06), 0 18px 48px rgba(5, 15, 13, .22);
+        }
+        .${studyGardenStatus} {
+            display: flex;
+            min-height: 260px;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            padding: 28px;
+            border: 1px solid rgba(171, 197, 177, .18);
+            border-radius: 20px;
+            background: radial-gradient(ellipse at 50% 20%, rgba(128, 158, 139, .2), rgba(20, 36, 32, .62));
+            color: #d7e3d8;
+            text-align: center;
+        }
+        .${studyGardenStatus} > span { font-size: 40px; filter: drop-shadow(0 0 16px rgba(223, 229, 184, .38)); }
+        .${studyGardenStatus} > p { max-width: 560px; margin: 0; line-height: 1.55; }
+        .${studyGardenHeading} {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+        }
+        .${studyGardenHeading} > div:first-child { display: flex; flex-direction: column; gap: 4px; }
+        .${studyGardenEyebrow} {
+            color: #b6c8ad;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: .14em;
+            text-transform: uppercase;
+        }
+        .${studyGardenTitle} { color: #f0ead4; font-size: clamp(18px, 3vw, 25px); font-weight: 760; line-height: 1.2; }
+        .${studyGardenActions} { display: inline-flex; align-items: center; gap: 9px; }
+        .${studyGardenProgress} {
+            padding: 7px 12px;
+            border: 1px solid rgba(204, 218, 187, .2);
+            border-radius: 999px;
+            background: rgba(215, 227, 207, .08);
+            color: #dce5d2;
+            font-size: 13px;
+            font-weight: 750;
+            white-space: nowrap;
+        }
+        .${studyGardenMusic} {
+            display: inline-flex;
+            width: 38px;
+            height: 38px;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(204, 218, 187, .25);
+            border-radius: 50%;
+            background: rgba(215, 227, 207, .09);
+            color: #e4eee3;
+            font: inherit;
+            font-size: 18px;
+            cursor: pointer;
+        }
+        .${studyGardenStage} {
+            position: relative;
+            width: 100%;
+            min-height: 300px;
+            aspect-ratio: 1 / 1;
+            overflow: hidden;
+            border: 1px solid rgba(198, 215, 190, .25);
+            border-radius: 54px;
+            background: #1c302c;
+            box-shadow: inset 0 0 45px rgba(8, 18, 15, .55), 0 12px 30px rgba(2, 10, 8, .25);
+            isolation: isolate;
+        }
+        .${studyGardenStage}:fullscreen,
+        .${studyGardenStage}:-webkit-full-screen {
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            min-height: 100vh;
+            min-height: 100dvh;
+            aspect-ratio: auto;
+            border: 0;
+            border-radius: 0;
+            box-shadow: none;
+        }
+        .${studyGardenCanvas} { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+        .${studyGardenCanvasActions} {
+            position: absolute;
+            z-index: 5;
+            top: 14px;
+            right: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            pointer-events: none;
+        }
+        .${studyGardenRemaining} {
+            padding: 8px 12px;
+            border: 1px solid rgba(204, 218, 187, .26);
+            border-radius: 999px;
+            background: rgba(15, 29, 25, .78);
+            color: #eef0d7;
+            font-size: 13px;
+            font-weight: 780;
+            text-shadow: 0 1px 5px rgba(0, 0, 0, .6);
+            white-space: nowrap;
+            pointer-events: auto;
+        }
+        .${studyGardenFullscreen} {
+            display: inline-flex;
+            width: 40px;
+            height: 40px;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(204, 218, 187, .3);
+            border-radius: 50%;
+            background: rgba(15, 29, 25, .82);
+            color: #f0ead4;
+            font: inherit;
+            font-size: 21px;
+            cursor: pointer;
+            pointer-events: auto;
+        }
+        .${studyGardenFullscreen}:focus-visible { outline: 3px solid #f4e3a8; outline-offset: 3px; }
+        .${studyGardenPhraseCard} {
+            position: absolute;
+            z-index: 2;
+            display: flex;
+            min-width: 72px;
+            max-width: min(390px, 78%);
+            align-items: center;
+            justify-content: center;
+            padding: 5px;
+            transform: translate(-50%, -145%);
+            pointer-events: none;
+            animation: study-garden-float 2.6s ease-in-out infinite;
+        }
+        .${studyGardenPhrase} {
+            display: block;
+            padding: 10px 15px;
+            border: 1px solid rgba(238, 227, 190, .3);
+            border-radius: 14px;
+            background: rgba(16, 29, 25, .84);
+            color: #f5eedb;
+            font-size: clamp(15px, 2.6vw, 21px);
+            font-weight: 730;
+            line-height: 1.35;
+            text-align: center;
+            box-shadow: 0 8px 24px rgba(6, 14, 11, .38);
+        }
+        .${studyGardenQuestion} {
+            display: inline-flex;
+            width: 54px;
+            height: 54px;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid rgba(244, 234, 195, .85);
+            border-radius: 50%;
+            background: rgba(44, 61, 48, .92);
+            color: #fff3c9;
+            font: inherit;
+            font-size: 32px;
+            font-weight: 800;
+            cursor: pointer;
+            pointer-events: auto;
+            box-shadow: 0 0 24px rgba(241, 220, 148, .36), 0 7px 20px rgba(4, 12, 9, .4);
+        }
+        .${studyGardenQuestion}:hover { transform: scale(1.08); background: rgba(76, 91, 62, .96); }
+        .${studyGardenQuestion}:focus-visible { outline: 3px solid #f4e3a8; outline-offset: 3px; }
+        .${studyGardenAnnouncement} {
+            position: absolute;
+            z-index: 3;
+            top: 18px;
+            left: 50%;
+            max-width: min(520px, calc(100% - 32px));
+            padding: 12px 18px;
+            transform: translateX(-50%);
+            border: 1px solid rgba(238, 227, 190, .38);
+            border-radius: 999px;
+            background: rgba(18, 31, 26, .88);
+            color: #f5eedb;
+            font-size: clamp(13px, 2.4vw, 17px);
+            font-weight: 760;
+            line-height: 1.4;
+            text-align: center;
+            box-shadow: 0 8px 26px rgba(4, 12, 9, .38);
+            animation: study-garden-appear .45s ease-out both;
+        }
+        .${studyGardenComplete} {
+            position: absolute;
+            z-index: 4;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 26px;
+            background: radial-gradient(ellipse at center, rgba(24, 42, 34, .84), rgba(8, 18, 16, .78));
+            color: #f5eedb;
+            text-align: center;
+            backdrop-filter: blur(5px);
+        }
+        .${studyGardenComplete} > span { font-size: clamp(42px, 10vw, 68px); filter: drop-shadow(0 0 20px rgba(238, 211, 147, .42)); }
+        .${studyGardenComplete} > p { max-width: 470px; margin: 0; font-size: clamp(17px, 3vw, 25px); font-weight: 760; line-height: 1.45; }
+        .${studyGardenComplete} button { margin-top: 6px; }
+        @keyframes study-garden-appear { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        .${studyGardenHint} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px 14px;
+            color: rgba(221, 232, 217, .8);
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .${studyGardenHint} > span:first-child { margin-right: -6px; }
+        @keyframes study-garden-float { 0%, 100% { margin-top: 0; } 50% { margin-top: -6px; } }
+        @media (max-width: 560px) {
+            .${studyGardenShell} { gap: 11px; padding: 11px; border-radius: 18px; }
+            .${studyGardenStage} { min-height: 250px; border-radius: 15px; }
+            .${studyGardenStage}:fullscreen,
+            .${studyGardenStage}:-webkit-full-screen { min-height: 100vh; min-height: 100dvh; border-radius: 0; }
+            .${studyGardenCanvasActions} { top: 10px; right: 10px; }
+            .${studyGardenRemaining} { padding: 7px 9px; font-size: 12px; }
+            .${studyGardenHeading} { align-items: flex-start; }
+            .${studyGardenProgress} { padding: 6px 9px; font-size: 12px; }
+            .${studyGardenHint} { justify-content: flex-start; }
+        }
+        @media (prefers-reduced-motion: reduce) { .${studyGardenPhraseCard} { animation: none; } }
     """.trimIndent()
 }

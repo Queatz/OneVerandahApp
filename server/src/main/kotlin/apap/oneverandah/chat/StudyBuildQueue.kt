@@ -6,6 +6,7 @@ import apap.oneverandah.api.StudyBuildEvent
 import apap.oneverandah.api.StudyBuildJournalEntry
 import apap.oneverandah.api.StudyBuildJournalOutcome
 import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.isStudyGardenKind
 import apap.oneverandah.images.qwen.QwenException
 import apap.oneverandah.logging.SafeFailureDiagnostics
 import kotlinx.coroutines.CancellationException
@@ -286,7 +287,8 @@ class StudyBuildQueue(
     }
 
     private suspend fun handleFailure(task: StudyBuildTask, attempt: Int, elapsedMs: Long, error: Exception): Long? {
-        if (attempt < attemptLimit) {
+        val taskAttemptLimit = if (task.element.kind.isStudyGardenKind()) 1 else attemptLimit
+        if (attempt < taskAttemptLimit) {
             val delayMillis = retryBackoffMillis.getOrElse(attempt - 1) {
                 retryBackoffMillis.lastOrNull() ?: 0L
             }
@@ -296,7 +298,7 @@ class StudyBuildQueue(
                 task.element.kind,
                 task.sessionId,
                 attempt,
-                attemptLimit,
+                taskAttemptLimit,
                 elapsedMs,
                 delayMillis,
                 StudyBuildFailureReason.display(error),
@@ -338,7 +340,7 @@ class StudyBuildQueue(
             task.element.kind,
             task.sessionId,
             attempt,
-            attemptLimit,
+            taskAttemptLimit,
             elapsedMs,
             StudyBuildFailureReason.display(error),
             SafeFailureDiagnostics.describe(error),

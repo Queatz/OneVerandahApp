@@ -281,6 +281,27 @@ class ChatSystem(
             } else {
                 null
             }
+            val gardenMusicGenerator = if (storage != null && config.qwenChat.enabled) {
+                val musicClient = DashScopeMusicClient(
+                    config = config.qwenChat,
+                    client = providerClient,
+                    errorLog = QwenErrorLog(File(config.qwenErrorLogPath)),
+                )
+                val assetStorage = requireNotNull(storage)
+                StudyGardenMusicGenerator { prompt, lyrics ->
+                    val generated = musicClient.generateWithLyrics(prompt, lyrics)
+                    assetStorage.upload(
+                        "study/garden/music/${UUID.randomUUID()}.${generated.extension}",
+                        GeneratedImage(
+                            bytes = generated.bytes,
+                            contentType = generated.contentType,
+                            extension = generated.extension,
+                        ),
+                    )
+                }
+            } else {
+                null
+            }
             val studyService = StudyService(
                 aiClient = studyAiClient,
                 imageGenerator = playgroundImageGenerator,
@@ -288,6 +309,7 @@ class ChatSystem(
                 talkCharacterImageSize = config.qwen.talkMultimodalSize,
                 talkAudioGenerator = talkAudioGenerator,
                 musicGenerator = comprehendMusicGenerator,
+                gardenMusicGenerator = gardenMusicGenerator,
                 comprehendMaxAttempts = config.studyBuildMaxAttempts,
             )
             val studySessionStore = StudySessionStore(studySessionsRepository, scope = scope)

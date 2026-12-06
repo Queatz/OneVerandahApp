@@ -544,7 +544,7 @@ class StudyComprehendServerTest {
     }
 
     @Test
-    fun `DashScopeMusicClient sends fun-music-v1 instrumental MP3 request and downloads audio bytes`() = runBlocking {
+    fun `DashScopeMusicClient sends instrumental and lyrical fun-music-v1 requests`() = runBlocking {
         val tempEnv = Files.createTempFile("fun-music-env-", ".env").toFile()
         try {
             tempEnv.writeText(
@@ -603,11 +603,15 @@ class StudyComprehendServerTest {
             val musicClient = DashScopeMusicClient(loadedConfig.qwenChat, httpClient)
 
             val generated = musicClient.generateInstrumental("Misty Vietnamese garden at dawn, soft bamboo flute and zither")
+            val lyrics = "I walk through the mist and remember every word."
+            val sung = musicClient.generateWithLyrics("A gentle foggy garden song", lyrics)
             assertEquals("audio/mpeg", generated.contentType)
             assertEquals("mp3", generated.extension)
             assertTrue(expectedMp3Bytes.contentEquals(generated.bytes))
+            assertTrue(expectedMp3Bytes.contentEquals(sung.bytes))
 
-            val (postUrl, postBody) = capturedRequests.single()
+            assertEquals(2, capturedRequests.size)
+            val (postUrl, postBody) = capturedRequests[0]
             assertEquals(
                 "https://ws-beijing-123.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/music/generation",
                 postUrl,
@@ -621,6 +625,20 @@ class StudyComprehendServerTest {
             assertContains(inputObj["prompt"]?.jsonPrimitive?.content.orEmpty(), "bamboo flute")
             assertNull(inputObj["lyrics"])
             assertNull(inputObj["gender"])
+
+            val (lyricalPostUrl, lyricalPostBody) = capturedRequests[1]
+            assertEquals(postUrl, lyricalPostUrl)
+            val lyricalInput = assertNotNull(Json.parseToJsonElement(lyricalPostBody).jsonObject["input"]?.jsonObject)
+            assertEquals(false, lyricalInput["is_instrumental"]?.jsonPrimitive?.boolean)
+            assertEquals(lyrics, lyricalInput["lyrics"]?.jsonPrimitive?.content)
+            assertContains(lyricalInput["prompt"]?.jsonPrimitive?.content.orEmpty(), "garden song")
+
+            val cjkLyrics = normalizeStudyMusicLyrics("花".repeat(400))
+            val latinLyrics = normalizeStudyMusicLyrics("study ".repeat(400))
+            assertEquals(350, cjkLyrics.codePointCount(0, cjkLyrics.length))
+            assertEquals(2_000, latinLyrics.codePointCount(0, latinLyrics.length))
+            assertEquals(5, normalizeStudyMusicLyrics("hi").codePointCount(0, normalizeStudyMusicLyrics("hi").length))
+            assertFailsWith<IllegalArgumentException> { normalizeStudyMusicLyrics("  \n ") }
 
             httpClient.close()
         } finally {

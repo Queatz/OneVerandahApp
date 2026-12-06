@@ -282,6 +282,31 @@ data class StudyBubblesStrings(
     val retry: String,
 )
 
+data class StudyGardenStrings(
+    val tab: String,
+    val preparing: String,
+    val failed: String,
+    val retry: String,
+    val empty: String,
+    val discoverHint: String,
+    val recallHint: String,
+    val controlsHint: String,
+    val confirmRemembered: String,
+    val musicOn: String,
+    val musicOff: String,
+    val garden: (index: Int) -> String,
+    val progress: (done: Int, total: Int) -> String,
+    val remaining: (count: Int) -> String,
+    val fullscreen: String,
+    val exitFullscreen: String,
+    val stageComplete: String,
+    val gardenComplete: (index: Int) -> String,
+    val journeyComplete: String,
+    val continueJourney: String,
+    val wanderAgain: String,
+    val waitingNext: String,
+)
+
 /**
  * Bundle of every user-facing UI string (i.e. app "chrome": titles, buttons,
  * section headers). Catalog content (category/service names) is localized on
@@ -980,6 +1005,7 @@ data class UiStrings(
     val chatCues: StudyCuesStrings get() = studyCuesStrings(languageName)
     val chatFluency: StudyFluencyStrings get() = studyFluencyStrings(languageName)
     val chatBubbles: StudyBubblesStrings get() = studyBubblesStrings(languageName)
+    val chatGarden: StudyGardenStrings get() = studyGardenStrings(languageName)
     val chatWatchSpeed: String get() = if (languageName == "Tiếng Việt") "Tốc độ phát" else "Playback speed"
     val chatComprehendSkill: String get() = chatSkillListening
     val chatAllSkill: String get() = chatSkillEverything
@@ -989,6 +1015,7 @@ data class UiStrings(
     val chatAdventureSkill: String get() = chatSkillReadingRecall
     val chatVisualizeSkill: String get() = chatSkillRecall
     val chatBubblesSkill: String get() = chatSkillReadingRecall
+    val chatGardenSkill: String get() = chatSkillReadingRecall
     val chatWordsSkill: String get() = chatSkillReading
     val chatListenSkill: String get() = chatSkillListening
     val chatSpeakSkill: String get() = chatSkillSpeaking
@@ -1299,6 +1326,115 @@ private fun studyBubblesStrings(languageName: String): StudyBubblesStrings = whe
         gameOver = "Out of lives!",
         playAgain = "Play again",
         retry = "Try again",
+    )
+}
+
+private fun studyGardenStrings(languageName: String): StudyGardenStrings = when (languageName) {
+    "Tiếng Việt" -> StudyGardenStrings(
+        tab = "Khu vườn", preparing = "Đang vun trồng khu vườn ký ức…", failed = "Chưa thể tạo phần này của khu vườn.",
+        retry = "Thử lại", empty = "Chưa có cụm từ luyện tập để gieo trồng.",
+        discoverHint = "Tìm mọi ngôi đền đá. Ba biểu tượng sẽ hé lộ một câu.",
+        recallHint = "Quay lại từng ngôi đền, nhớ câu nói rồi xác nhận bằng dấu ?.",
+        controlsHint = "Nhấp để đi bộ · WASD / phím mũi tên để di chuyển",
+        confirmRemembered = "Tôi đã nhớ câu này", musicOn = "Tắt nhạc khu vườn", musicOff = "Bật nhạc khu vườn",
+        garden = { index -> "Khu vườn $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "Còn lại: $count" }, fullscreen = "Toàn màn hình", exitFullscreen = "Thoát toàn màn hình",
+        stageComplete = "Bạn đã tìm thấy mọi ngôi đền. Hãy quay lại để nhớ từng câu.",
+        gardenComplete = { index -> "Đã ghi nhớ khu vườn $index." }, journeyComplete = "Bạn đã hoàn thành hành trình khu vườn ký ức.",
+        continueJourney = "Đến khu vườn tiếp theo", wanderAgain = "Dạo chơi lại", waitingNext = "Khu vườn tiếp theo đang thành hình…",
+    )
+    "中文" -> StudyGardenStrings(
+        tab = "花园", preparing = "正在培育记忆花园…", failed = "花园的这一部分暂时无法生成。", retry = "重试",
+        empty = "还没有可以种进花园的练习短语。", discoverHint = "找到所有石亭。三个符号之后会出现一句短语。",
+        recallHint = "再次拜访每座石亭，回忆短语后点击问号确认。", controlsHint = "点击行走 · 使用 WASD 或方向键移动",
+        confirmRemembered = "我记住了这句话", musicOn = "关闭花园氛围音乐", musicOff = "开启花园氛围音乐",
+        garden = { index -> "花园 $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "剩余：$count" }, fullscreen = "全屏", exitFullscreen = "退出全屏",
+        stageComplete = "你已找到所有石亭。请再次探索并回忆每个短语。", gardenComplete = { index -> "已记住花园 $index。" },
+        journeyComplete = "记忆花园之旅完成。", continueJourney = "前往下一个花园", wanderAgain = "再逛一次", waitingNext = "下一个花园正在生长…",
+    )
+    "日本語" -> StudyGardenStrings(
+        tab = "ガーデン", preparing = "記憶の庭を育てています…", failed = "庭のこの部分をまだ作成できません。", retry = "再試行",
+        empty = "庭に植える練習フレーズがまだありません。", discoverHint = "石造りの東屋をすべて見つけましょう。3つの絵文字のあとに文が現れます。",
+        recallHint = "もう一度東屋を訪れ、文を思い出したら「?」を押して確認します。", controlsHint = "クリックで移動 · WASD / 矢印キーで歩く",
+        confirmRemembered = "このフレーズを覚えました", musicOn = "庭の音楽を消す", musicOff = "庭の音楽を流す",
+        garden = { index -> "庭 $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "残り：$count" }, fullscreen = "全画面表示", exitFullscreen = "全画面表示を終了",
+        stageComplete = "すべての東屋を見つけました。もう一度巡って文を思い出しましょう。", gardenComplete = { index -> "庭 $index を覚えました。" },
+        journeyComplete = "記憶の庭をすべて巡りました。", continueJourney = "次の庭へ", wanderAgain = "もう一度散策", waitingNext = "次の庭を準備しています…",
+    )
+    "한국어" -> StudyGardenStrings(
+        tab = "정원", preparing = "기억의 정원을 가꾸는 중…", failed = "정원의 이 부분을 아직 만들 수 없습니다.", retry = "다시 시도",
+        empty = "정원에 심을 연습 문장이 아직 없습니다.", discoverHint = "모든 돌 정자를 찾아보세요. 이모지 세 개 뒤에 문장이 나타납니다.",
+        recallHint = "정자를 다시 찾아 문장을 떠올린 뒤 물음표를 눌러 확인하세요.", controlsHint = "클릭하여 이동 · WASD / 방향키로 걷기",
+        confirmRemembered = "이 문장을 기억했어요", musicOn = "정원 배경 음악 끄기", musicOff = "정원 배경 음악 켜기",
+        garden = { index -> "정원 $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "남음: $count" }, fullscreen = "전체 화면", exitFullscreen = "전체 화면 종료",
+        stageComplete = "모든 돌 정자를 찾았어요. 다시 둘러보며 문장을 떠올려 보세요.", gardenComplete = { index -> "정원 ${index}을 기억했어요." },
+        journeyComplete = "기억의 정원 여정을 모두 마쳤어요.", continueJourney = "다음 정원으로", wanderAgain = "다시 산책하기", waitingNext = "다음 정원을 가꾸고 있어요…",
+    )
+    "Русский" -> StudyGardenStrings(
+        tab = "Сад", preparing = "Растёт сад памяти…", failed = "Эту часть сада пока не удалось создать.", retry = "Повторить",
+        empty = "Пока нет фраз, которые можно посадить в саду.", discoverHint = "Найдите все каменные беседки. После трёх эмодзи появится фраза.",
+        recallHint = "Вернитесь к каждой беседке, вспомните фразу и подтвердите знаком вопроса.", controlsHint = "Щёлкните для ходьбы · WASD / стрелки для движения",
+        confirmRemembered = "Я запомнил(а) эту фразу", musicOn = "Выключить музыку сада", musicOff = "Включить музыку сада",
+        garden = { index -> "Сад $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "Осталось: $count" }, fullscreen = "На весь экран", exitFullscreen = "Выйти из полноэкранного режима",
+        stageComplete = "Все беседки найдены. Вернитесь и вспомните каждую фразу.", gardenComplete = { index -> "Сад $index запомнен." },
+        journeyComplete = "Путешествие по саду памяти завершено.", continueJourney = "В следующий сад", wanderAgain = "Прогуляться снова", waitingNext = "Следующий сад уже растёт…",
+    )
+    "Español" -> StudyGardenStrings(
+        tab = "Jardín", preparing = "Cultivando tu jardín de memoria…", failed = "Aún no se pudo crear esta parte del jardín.", retry = "Reintentar",
+        empty = "Todavía no hay frases para plantar en el jardín.", discoverHint = "Encuentra todos los tholoi de piedra. Tras tres emojis aparecerá una frase.",
+        recallHint = "Vuelve a cada tholos, recuerda la frase y confírmala con el signo de interrogación.", controlsHint = "Haz clic para caminar · WASD / flechas para moverte",
+        confirmRemembered = "He recordado esta frase", musicOn = "Apagar la música del jardín", musicOff = "Encender la música del jardín",
+        garden = { index -> "Jardín $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "Quedan: $count" }, fullscreen = "Pantalla completa", exitFullscreen = "Salir de pantalla completa",
+        stageComplete = "Has encontrado todos los tholoi. Vuelve a recorrerlos y recuerda cada frase.", gardenComplete = { index -> "Has memorizado el jardín $index." },
+        journeyComplete = "Has completado el viaje por el jardín de la memoria.", continueJourney = "Ir al siguiente jardín", wanderAgain = "Pasear de nuevo", waitingNext = "El siguiente jardín está creciendo…",
+    )
+    "Français" -> StudyGardenStrings(
+        tab = "Jardin", preparing = "Votre jardin de mémoire pousse…", failed = "Cette partie du jardin n’a pas encore pu être créée.", retry = "Réessayer",
+        empty = "Aucune phrase à planter dans le jardin pour le moment.", discoverHint = "Trouvez tous les tholoi de pierre. Une phrase apparaîtra après trois emojis.",
+        recallHint = "Revenez à chaque tholos, souvenez-vous de la phrase et confirmez avec le point d’interrogation.", controlsHint = "Cliquez pour marcher · WASD / flèches pour bouger",
+        confirmRemembered = "Je me souviens de cette phrase", musicOn = "Couper la musique du jardin", musicOff = "Activer la musique du jardin",
+        garden = { index -> "Jardin $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "Restants : $count" }, fullscreen = "Plein écran", exitFullscreen = "Quitter le plein écran",
+        stageComplete = "Vous avez trouvé tous les tholoi. Revenez sur vos pas pour retrouver chaque phrase.", gardenComplete = { index -> "Le jardin $index est mémorisé." },
+        journeyComplete = "Votre voyage dans le jardin de mémoire est terminé.", continueJourney = "Jardin suivant", wanderAgain = "Se promener encore", waitingNext = "Le jardin suivant prend forme…",
+    )
+    "Deutsch" -> StudyGardenStrings(
+        tab = "Garten", preparing = "Dein Erinnerungsgarten wächst…", failed = "Dieser Teil des Gartens konnte noch nicht angelegt werden.", retry = "Erneut versuchen",
+        empty = "Es gibt noch keine Übungssätze, die du pflanzen kannst.", discoverHint = "Finde alle Steintholoi. Nach drei Emojis erscheint ein Satz.",
+        recallHint = "Besuche jedes Tholos erneut, erinnere dich an den Satz und bestätige mit dem Fragezeichen.", controlsHint = "Klicken zum Gehen · WASD / Pfeiltasten zum Bewegen",
+        confirmRemembered = "Diesen Satz habe ich mir gemerkt", musicOn = "Gartenmusik ausschalten", musicOff = "Gartenmusik einschalten",
+        garden = { index -> "Garten $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "Übrig: $count" }, fullscreen = "Vollbild", exitFullscreen = "Vollbild verlassen",
+        stageComplete = "Du hast alle Steintholoi gefunden. Kehre zurück und erinnere dich an jeden Satz.", gardenComplete = { index -> "Garten $index ist gemerkt." },
+        journeyComplete = "Deine Reise durch den Erinnerungsgarten ist abgeschlossen.", continueJourney = "Zum nächsten Garten", wanderAgain = "Noch einmal spazieren", waitingNext = "Der nächste Garten wächst gerade…",
+    )
+    "မြန်မာစာ" -> StudyGardenStrings(
+        tab = "ဥယျာဉ်", preparing = "မှတ်ဉာဏ်ဥယျာဉ်ကို စိုက်ပျိုးနေသည်…", failed = "ဥယျာဉ်၏ ဤအပိုင်းကို မဖန်တီးနိုင်သေးပါ။", retry = "ထပ်စမ်းမည်",
+        empty = "ဥယျာဉ်တွင် စိုက်ရန် လေ့ကျင့်စကားစု မရှိသေးပါ။", discoverHint = "ကျောက်တဲအားလုံးကို ရှာပါ။ အီမိုဂျီ ၃ ခုနောက်တွင် စကားစု ပေါ်လာမည်။",
+        recallHint = "ကျောက်တဲတစ်ခုစီသို့ ပြန်သွားပြီး စကားစုကို မှတ်မိပါက မေးခွန်းအမှတ်ကို နှိပ်၍ အတည်ပြုပါ။",
+        controlsHint = "နှိပ်၍ လမ်းလျှောက်ပါ · WASD / မြှားခလုတ်များဖြင့် ရွှေ့ပါ",
+        confirmRemembered = "ဤစကားစုကို မှတ်မိပါပြီ", musicOn = "ဥယျာဉ်တေးဂီတ ပိတ်ရန်", musicOff = "ဥယျာဉ်တေးဂီတ ဖွင့်ရန်",
+        garden = { index -> "ဥယျာဉ် $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "ကျန်ရှိသည်: $count" }, fullscreen = "မျက်နှာပြင်အပြည့်", exitFullscreen = "မျက်နှာပြင်အပြည့်မှ ထွက်ရန်",
+        stageComplete = "ကျောက်တဲအားလုံးကို တွေ့ပါပြီ။ ပြန်သွားပြီး စကားစုတိုင်းကို မှတ်မိအောင် ကြိုးစားပါ။",
+        gardenComplete = { index -> "ဥယျာဉ် $index ကို မှတ်မိပါပြီ။" }, journeyComplete = "မှတ်ဉာဏ်ဥယျာဉ် ခရီးစဉ် ပြီးဆုံးပါပြီ။",
+        continueJourney = "နောက်ဥယျာဉ်သို့", wanderAgain = "ထပ်လည်ပတ်မည်", waitingNext = "နောက်ဥယျာဉ်ကို ပြင်ဆင်နေသည်…",
+    )
+    else -> StudyGardenStrings(
+        tab = "Garden", preparing = "Growing your memory garden…", failed = "This part of the garden could not be grown yet.", retry = "Try again",
+        empty = "There are no practice phrases to plant here yet.", discoverHint = "Find every stone tholos. Its three symbols will reveal a phrase.",
+        recallHint = "Visit each tholos again, remember the phrase, then confirm with the question mark.",
+        controlsHint = "Click to walk · use WASD / arrow keys to move", confirmRemembered = "I remembered this phrase",
+        musicOn = "Turn ambient garden music off", musicOff = "Turn ambient garden music on",
+        garden = { index -> "Garden $index" }, progress = { done, total -> "$done / $total" },
+        remaining = { count -> "Remaining: $count" }, fullscreen = "Enter fullscreen", exitFullscreen = "Exit fullscreen",
+        stageComplete = "You found every tholos. Explore again and recall each phrase.", gardenComplete = { index -> "Garden $index remembered." },
+        journeyComplete = "Your memory garden journey is complete.", continueJourney = "Continue to next garden", wanderAgain = "Wander again", waitingNext = "The next garden is taking shape…",
     )
 }
 

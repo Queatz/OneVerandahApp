@@ -6,6 +6,9 @@ import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.api.StudyTalkAudioKind
+import apap.oneverandah.api.hasPhraseEmojis
+import apap.oneverandah.api.isStudyGardenKind
+import apap.oneverandah.api.studyPracticePhrases
 
 enum class StudyBuildTaskPool { TEXT, IMAGE }
 
@@ -33,7 +36,12 @@ data class StudyBuildTask(
         get() = priorityOverride ?: when (element.kind) {
             StudyBuildElementKind.DESCRIBE,
             StudyBuildElementKind.GROUPS,
+            StudyBuildElementKind.GARDEN_PLAN,
+            StudyBuildElementKind.GARDEN_MUSIC,
                 -> StudyBuildTaskPriority.URGENT
+            StudyBuildElementKind.GARDEN_EMOJIS,
+            StudyBuildElementKind.GARDEN_LAYOUT ->
+                if (element.gardenIndex == 0) StudyBuildTaskPriority.URGENT else StudyBuildTaskPriority.HIGH
             StudyBuildElementKind.WORD_IMAGE -> StudyBuildTaskPriority.LOW
             else -> StudyBuildTaskPriority.HIGH
         }
@@ -42,7 +50,8 @@ data class StudyBuildTask(
 internal fun StudyBuildTask.withRecoveryPriority(lowPriority: Boolean): StudyBuildTask = when {
     !lowPriority ||
         element.kind == StudyBuildElementKind.DESCRIBE ||
-        element.kind == StudyBuildElementKind.GROUPS -> this
+        element.kind == StudyBuildElementKind.GROUPS ||
+        element.kind.isStudyGardenKind() -> this
     else -> copy(priorityOverride = StudyBuildTaskPriority.LOW)
 }
 
@@ -50,19 +59,20 @@ class StudyBuildPlanner(
     private val maxAttempts: Int = 3,
     private val supportsTalkImages: Boolean = true,
     private val supportsTalkAudio: Boolean = true,
+    private val supportsGardenMusic: Boolean = false,
 ) {
     fun plan(record: SavedStudySessionRecord): List<StudyBuildTask> =
         pendingElements(record)
             .filter { element ->
                 element.key !in failedKeys(record) &&
-                        (record.build?.attempts?.get(element.key) ?: 0) < maxAttempts
+                        (record.build?.attempts?.get(element.key) ?: 0) < elementAttemptLimit(element)
             }
             .map { StudyBuildTask(record.id, it) }
 
     fun exhausted(record: SavedStudySessionRecord): List<StudyBuildElement> =
         pendingElements(record).filter { element ->
             element.key !in failedKeys(record) &&
-                    (record.build?.attempts?.get(element.key) ?: 0) >= maxAttempts
+                    (record.build?.attempts?.get(element.key) ?: 0) >= elementAttemptLimit(element)
         }
 
     private fun pendingElements(record: SavedStudySessionRecord): List<StudyBuildElement> {
@@ -76,6 +86,7 @@ class StudyBuildPlanner(
                 addAll(this@StudyBuildPlanner.pendingTalkBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingDescribeBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingGroupsBuilds(record))
+                addAll(this@StudyBuildPlanner.pendingGardenBuilds(record))
                 addAll(
                     if (record.session.examScene?.isTenRoundExam() != true) {
                         listOf(StudyBuildElement(StudyBuildElementKind.EXAM))
@@ -195,6 +206,7 @@ class StudyBuildPlanner(
         if (dissectionsSettled && charactersDesigned) elements += pendingTalkBuilds(record)
         elements += pendingDescribeBuilds(record)
         elements += pendingGroupsBuilds(record)
+        elements += pendingGardenBuilds(record)
 
         return elements
     }
@@ -204,6 +216,40 @@ class StudyBuildPlanner(
 
     fun incompleteGroupsElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
         pendingGroupsBuilds(record)
+
+    fun incompleteGardenElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
+        pendingGardenBuilds(record)
+
+    private fun pendingGardenBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> {
+        val session = record.session
+        if (!session.gardenAttempted || session.sentences.isEmpty() || studyPracticePhrases(session).isEmpty()) {
+            return emptyList()
+        }
+        val dissectionsSettled = session.sentences.indices.all { index ->
+            session.sentences[index].tokens.none { it.status == StudyTokenStatus.PENDING } ||
+                    isFailed(record, StudyBuildElement(StudyBuildElementKind.DISSECT, sentenceIndex = index))
+        }
+        if (!dissectionsSettled) return emptyList()
+
+        val world = session.gardenWorld
+        return buildList {
+            if (world?.gardens.isNullOrEmpty()) {
+                add(StudyBuildElement(StudyBuildElementKind.GARDEN_PLAN))
+            } else {
+                world?.gardens.orEmpty().forEach { garden ->
+                    if (!garden.hasPhraseEmojis()) {
+                        add(StudyBuildElement(StudyBuildElementKind.GARDEN_EMOJIS, gardenIndex = garden.index))
+                    }
+                    if (garden.layout == null) {
+                        add(StudyBuildElement(StudyBuildElementKind.GARDEN_LAYOUT, gardenIndex = garden.index))
+                    }
+                }
+            }
+            if (supportsGardenMusic && world?.musicUrl.isNullOrBlank()) {
+                add(StudyBuildElement(StudyBuildElementKind.GARDEN_MUSIC))
+            }
+        }
+    }
 
     private fun pendingDescribeBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> {
         val session = record.session
@@ -348,4 +394,7 @@ class StudyBuildPlanner(
 
     private fun failedKeys(record: SavedStudySessionRecord): Set<String> =
         record.build?.failed.orEmpty().mapTo(mutableSetOf()) { it.key }
+
+    private fun elementAttemptLimit(element: StudyBuildElement): Int =
+        if (element.kind.isStudyGardenKind()) 1 else maxAttempts
 }

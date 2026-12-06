@@ -13,6 +13,8 @@ import apap.oneverandah.api.StudyExamBeat
 import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExamScene
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyGarden
+import apap.oneverandah.api.StudyGardenLayout
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
@@ -23,6 +25,7 @@ import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyWordRecallLine
+import apap.oneverandah.api.isPlayable
 import apap.oneverandah.images.qwen.QwenException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +57,70 @@ class StudyBuildServiceTest {
         assertEquals(StudyBuildTaskPriority.URGENT, describe.withRecoveryPriority(lowPriority = true).priority)
         assertEquals(StudyBuildTaskPriority.URGENT, groups.withRecoveryPriority(lowPriority = true).priority)
         assertEquals(StudyBuildTaskPriority.LOW, chunks.withRecoveryPriority(lowPriority = true).priority)
+    }
+
+    @Test
+    fun `garden opens lazily and retries only the failed step without regenerating successful data`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = InMemoryStudySessionsRepository()
+        val devices = DeviceService(InMemoryDeviceRepository())
+        val token = devices.issueToken().deviceToken
+        val ai = FakeBuildStudyAi(mutableListOf(), gardenLayoutFailure = AtomicBoolean(true))
+        val (_, service) = harness(repository, devices, ai, FakeBuildImageGenerator(mutableListOf()), scope)
+        try {
+            val created = service.create(
+                token,
+                StudyBuildRequest(text = "Xin chào.", languageTag = "en", sourceMessageId = "garden-on-open"),
+            )
+            val complete = awaitTerminal(service, created.id)
+            assertEquals(StudyBuildStatus.COMPLETE, complete.build?.status)
+            assertEquals(null, complete.session.gardenWorld)
+            assertEquals(0, ai.gardenThemeCalls.get())
+
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.GARDEN_PLAN))),
+            )
+            withTimeout(10_000L) {
+                var saved = service.getSession(created.id) ?: error("Study session disappeared")
+                while (saved.build?.status != StudyBuildStatus.PARTIAL) {
+                    delay(5L)
+                    saved = service.getSession(created.id) ?: error("Study session disappeared")
+                }
+            }
+            assertEquals(1, ai.gardenThemeCalls.get())
+            assertEquals(1, ai.gardenEmojiCalls.get())
+            assertEquals(1, ai.gardenLayoutCalls.get())
+
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.GARDEN_PLAN))),
+            )
+            withTimeout(10_000L) {
+                var saved = service.getSession(created.id) ?: error("Study session disappeared")
+                while (saved.session.gardenWorld?.gardens?.singleOrNull()?.isPlayable() != true) {
+                    delay(5L)
+                    saved = service.getSession(created.id) ?: error("Study session disappeared")
+                }
+            }
+            assertEquals(1, ai.gardenThemeCalls.get())
+            assertEquals(1, ai.gardenEmojiCalls.get())
+            assertEquals(2, ai.gardenLayoutCalls.get())
+
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.GARDEN_PLAN))),
+            )
+            delay(50L)
+            assertEquals(1, ai.gardenThemeCalls.get())
+            assertEquals(1, ai.gardenEmojiCalls.get())
+            assertEquals(2, ai.gardenLayoutCalls.get())
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
@@ -949,6 +1016,7 @@ class StudyBuildServiceTest {
         private val describeFailure: AtomicBoolean? = null,
         private val groupsFailure: AtomicBoolean? = null,
         private val examFailure: AtomicBoolean? = null,
+        private val gardenLayoutFailure: AtomicBoolean? = null,
     ) : StudyAiClient {
         val skeletonCalls = AtomicInteger()
         val talkWorldCalls = AtomicInteger()
@@ -959,9 +1027,34 @@ class StudyBuildServiceTest {
         val talkWorldStarted = CompletableDeferred<Unit>()
         val describeCalls = AtomicInteger()
         val groupsCalls = AtomicInteger()
+        val gardenThemeCalls = AtomicInteger()
+        val gardenEmojiCalls = AtomicInteger()
+        val gardenLayoutCalls = AtomicInteger()
         @Volatile
         var lastGroupsExamples: List<StudyExampleSentence> = emptyList()
         val examCalls = AtomicInteger()
+
+        override suspend fun generateStudyGardenThemes(
+            phraseBatches: List<List<String>>,
+            textLanguageTag: String,
+        ): List<String> {
+            gardenThemeCalls.incrementAndGet()
+            return phraseBatches.indices.map { "Misty garden ${it + 1}" }
+        }
+
+        override suspend fun generateStudyGardenPhraseEmojis(
+            garden: StudyGarden,
+            textLanguageTag: String,
+        ): Map<String, List<String>> {
+            gardenEmojiCalls.incrementAndGet()
+            return garden.tholoi.associate { it.id to listOf("🌿", "🌸", "🦋") }
+        }
+
+        override suspend fun generateStudyGardenLayout(garden: StudyGarden): StudyGardenLayout {
+            gardenLayoutCalls.incrementAndGet()
+            if (gardenLayoutFailure?.compareAndSet(true, false) == true) error("Garden layout generation failed")
+            return StudyGardenLayout()
+        }
 
         override suspend fun generateStudyGroups(
             request: apap.oneverandah.api.StudyGroupsRequest,

@@ -275,6 +275,48 @@ class StudyBuildQueueTest {
     }
 
     @Test
+    fun `garden failure is recorded after one attempt without automatic backoff retry`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val store = StudySessionStore(InMemoryStudySessionsRepository(), scope = scope)
+        store.create(record())
+        val calls = AtomicInteger()
+        val task = StudyBuildTask(
+            "study-1",
+            StudyBuildElement(StudyBuildElementKind.GARDEN_LAYOUT, gardenIndex = 0),
+        )
+        val queue = StudyBuildQueue(
+            store = store,
+            executor = StudyBuildTaskExecutor {
+                calls.incrementAndGet()
+                error("garden layout unavailable")
+            },
+            scope = scope,
+            textWorkers = 1,
+            imageWorkers = 1,
+            maxAttempts = 3,
+            retryBackoffMillis = listOf(1L, 1L, 1L),
+        )
+
+        try {
+            queue.start()
+            queue.enqueue(listOf(task))
+            withTimeout(2_000L) {
+                while (store.findById("study-1")?.build?.failed.orEmpty().none { it.key == task.element.key }) {
+                    delay(5L)
+                }
+            }
+            delay(50L)
+
+            val build = requireNotNull(store.findById("study-1")?.build)
+            assertEquals(1, calls.get())
+            assertEquals(1, build.attempts[task.element.key])
+            assertEquals(StudyBuildJournalOutcome.FAILED, build.journal.last().outcome)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `timed out task is failed and does not kill its worker`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val store = StudySessionStore(InMemoryStudySessionsRepository(), scope = scope)

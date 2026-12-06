@@ -54,6 +54,7 @@ class StudyStoryTabTest {
                 StudySessionMode.EMPHASIS,
                 StudySessionMode.VISUALIZE,
                 StudySessionMode.BUBBLES,
+                StudySessionMode.GARDEN,
             ),
             groups[2].modes,
         )
