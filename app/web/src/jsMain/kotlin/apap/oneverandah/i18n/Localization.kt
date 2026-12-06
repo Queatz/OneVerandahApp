@@ -255,6 +255,22 @@ data class StudyComprehendStrings(
     val outdoorLabel: String,
 )
 
+data class StudyBubblesStrings(
+    val tab: String,
+    val preparing: String,
+    val empty: String,
+    val start: String,
+    val hint: String,
+    val progress: (done: Int, total: Int) -> String,
+    val livesLabel: (lives: Int, maxLives: Int) -> String,
+    val extraLifeCounter: (current: Int, target: Int) -> String,
+    val extraLifeEarned: String,
+    val complete: String,
+    val gameOver: String,
+    val playAgain: String,
+    val retry: String,
+)
+
 /**
  * Bundle of every user-facing UI string (i.e. app "chrome": titles, buttons,
  * section headers). Catalog content (category/service names) is localized on
@@ -951,6 +967,7 @@ data class UiStrings(
     val chatAct: StudyActStrings get() = studyActStrings(languageName)
     val chatCues: StudyCuesStrings get() = studyCuesStrings(languageName)
     val chatFluency: StudyFluencyStrings get() = studyFluencyStrings(languageName)
+    val chatBubbles: StudyBubblesStrings get() = studyBubblesStrings(languageName)
     val chatWatchSpeed: String get() = if (languageName == "Tiếng Việt") "Tốc độ phát" else "Playback speed"
     val chatComprehendSkill: String get() = chatSkillListening
     val chatAllSkill: String get() = chatSkillEverything
@@ -959,6 +976,7 @@ data class UiStrings(
     val chatStorySkill: String get() = chatSkillReading
     val chatAdventureSkill: String get() = chatSkillReadingRecall
     val chatVisualizeSkill: String get() = chatSkillRecall
+    val chatBubblesSkill: String get() = chatSkillReadingRecall
     val chatWordsSkill: String get() = chatSkillReading
     val chatListenSkill: String get() = chatSkillListening
     val chatSpeakSkill: String get() = chatSkillSpeaking
@@ -1116,6 +1134,159 @@ private fun studyCuesStrings(languageName: String): StudyCuesStrings = when (lan
         reveal = "Reveal", continueLabel = "Continue", restart = "Practice again", complete = "Complete!",
         missingWord = "missing word", playWord = { word -> "Play $word" },
         progress = { current, total -> "$current / $total" },
+    )
+}
+
+private fun studyBubblesStrings(languageName: String): StudyBubblesStrings = when (languageName) {
+    "Tiếng Việt" -> StudyBubblesStrings(
+        tab = "Bong bóng",
+        preparing = "Đang chuẩn bị câu luyện tập…",
+        empty = "Chưa có câu nào để chơi bong bóng.",
+        start = "Bắt đầu",
+        hint = "Chạm vào bong bóng có câu đúng khớp với câu trên bãi cỏ.",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "Mạng: $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "Chuỗi +❤️: $current/$target" },
+        extraLifeEarned = "+1 Mạng!",
+        complete = "Tuyệt vời! Bạn đã hoàn thành tất cả các câu!",
+        gameOver = "Hết mạng rồi!",
+        playAgain = "Chơi lại",
+        retry = "Thử lại",
+    )
+    "中文" -> StudyBubblesStrings(
+        tab = "泡泡",
+        preparing = "正在准备练习句子…",
+        empty = "暂时没有可练习的句子。",
+        start = "开始游戏",
+        hint = "点击夜空中与草地上句子相匹配的泡泡。",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "生命：$lives / $maxLives" },
+        extraLifeCounter = { current, target -> "额外生命：$current/$target" },
+        extraLifeEarned = "+1 生命！",
+        complete = "全部句子已完成！",
+        gameOver = "生命用完了！",
+        playAgain = "再玩一次",
+        retry = "重试",
+    )
+    "日本語" -> StudyBubblesStrings(
+        tab = "バブル",
+        preparing = "練習文を準備しています…",
+        empty = "練習できる文がまだありません。",
+        start = "スタート",
+        hint = "草の上の文に合う夜空のバブルをタップしましょう。",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "ライフ: $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "+❤️まで: $current/$target" },
+        extraLifeEarned = "+1 ライフ！",
+        complete = "すべての文をクリアしました！",
+        gameOver = "ライフがなくなりました！",
+        playAgain = "もう一度遊ぶ",
+        retry = "再試行",
+    )
+    "한국어" -> StudyBubblesStrings(
+        tab = "버블",
+        preparing = "연습 문장을 준비하는 중…",
+        empty = "아직 연습할 문장이 없습니다.",
+        start = "게임 시작",
+        hint = "풀밭의 문장과 일치하는 밤하늘의 버블을 탭하세요.",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "생명: $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "+❤️ 진행: $current/$target" },
+        extraLifeEarned = "+1 생명!",
+        complete = "모든 문장을 완료했습니다!",
+        gameOver = "생명을 모두 잃었습니다!",
+        playAgain = "다시 플레이",
+        retry = "다시 시도",
+    )
+    "Русский" -> StudyBubblesStrings(
+        tab = "Пузыри",
+        preparing = "Подготовка фраз…",
+        empty = "Пока нет фраз для игры.",
+        start = "Начать игру",
+        hint = "Нажмите на пузырь в ночном небе, соответствующий фразе на траве.",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "Жизни: $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "До +❤️: $current/$target" },
+        extraLifeEarned = "+1 жизнь!",
+        complete = "Все фразы освоены!",
+        gameOver = "Жизни закончились!",
+        playAgain = "Играть снова",
+        retry = "Повторить",
+    )
+    "Español" -> StudyBubblesStrings(
+        tab = "Burbujas",
+        preparing = "Preparando frases…",
+        empty = "Aún no hay frases para practicar.",
+        start = "Empezar",
+        hint = "Toca la burbuja del cielo nocturno que coincida con la frase del césped.",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "Vidas: $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "+❤️: $current/$target" },
+        extraLifeEarned = "¡+1 vida!",
+        complete = "¡Todas las frases completadas!",
+        gameOver = "¡Sin vidas!",
+        playAgain = "Jugar de nuevo",
+        retry = "Reintentar",
+    )
+    "Français" -> StudyBubblesStrings(
+        tab = "Bulles",
+        preparing = "Préparation des phrases…",
+        empty = "Aucune phrase n’est encore prête.",
+        start = "Commencer",
+        hint = "Touchez la bulle du ciel étoilé qui correspond à la phrase sur l’herbe.",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "Vies : $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "+❤️ : $current/$target" },
+        extraLifeEarned = "+1 vie !",
+        complete = "Toutes les phrases sont maîtrisées !",
+        gameOver = "Plus de vies !",
+        playAgain = "Rejouer",
+        retry = "Réessayer",
+    )
+    "Deutsch" -> StudyBubblesStrings(
+        tab = "Blasen",
+        preparing = "Sätze werden vorbereitet…",
+        empty = "Noch keine Sätze zum Üben verfügbar.",
+        start = "Spiel starten",
+        hint = "Tippe auf die Blase am Nachthimmel, die zum Satz auf der Wiese passt.",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "Leben: $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "+❤️: $current/$target" },
+        extraLifeEarned = "+1 Leben!",
+        complete = "Alle Sätze gemeistert!",
+        gameOver = "Keine Leben mehr!",
+        playAgain = "Nochmal spielen",
+        retry = "Erneut versuchen",
+    )
+    "မြန်မာစာ" -> StudyBubblesStrings(
+        tab = "ပူဖောင်းများ",
+        preparing = "ဝါကျများကို ပြင်ဆင်နေသည်…",
+        empty = "လေ့ကျင့်ရန် ဝါကျများ မရှိသေးပါ။",
+        start = "စတင်ကစားမည်",
+        hint = "မြက်ခင်းပေါ်ရှိ ဝါကျနှင့် ကိုက်ညီသော ညကောင်းကင်မှ ပူဖောင်းကို နှိပ်ပါ။",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "အသက်: $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "+❤️: $current/$target" },
+        extraLifeEarned = "+1 အသက်!",
+        complete = "ဝါကျအားလုံး ပြီးမြောက်ပါပြီ!",
+        gameOver = "အသက်ကုန်သွားပါပြီ!",
+        playAgain = "ထပ်ကစားမည်",
+        retry = "ထပ်စမ်းမည်",
+    )
+    else -> StudyBubblesStrings(
+        tab = "Bubbles",
+        preparing = "Preparing phrases…",
+        empty = "No phrases are ready to practice yet.",
+        start = "Start game",
+        hint = "Tap the matching sentence bubble in the night sky before it drifts away.",
+        progress = { done, total -> "$done / $total" },
+        livesLabel = { lives, maxLives -> "Lives: $lives / $maxLives" },
+        extraLifeCounter = { current, target -> "+❤️: $current/$target" },
+        extraLifeEarned = "+1 Life!",
+        complete = "All sentences mastered!",
+        gameOver = "Out of lives!",
+        playAgain = "Play again",
+        retry = "Try again",
     )
 }
 

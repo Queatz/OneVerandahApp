@@ -77,6 +77,8 @@ class LocalizationTest {
             assertTrue(strings.languageName.isNotBlank())
             assertTrue(strings.chatDescribe.tab.isNotBlank())
             assertTrue(strings.chatDescribe.retry.isNotBlank())
+            assertTrue(strings.chatBubbles.tab.isNotBlank())
+            assertTrue(strings.chatBubbles.hint.isNotBlank())
             assertTrue(flagFor(lang).isNotBlank())
         }
     }

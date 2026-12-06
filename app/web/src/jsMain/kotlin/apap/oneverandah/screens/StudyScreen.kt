@@ -2669,6 +2669,15 @@ private fun StudySessionContent(
                     strings = strings,
                 )
             }
+            StudySessionMode.BUBBLES -> {
+                StudyBubblesTab(
+                    session = session,
+                    anyLoading = anyLoading,
+                    autoStart = mode != StudySessionMode.ALL,
+                    strings = strings,
+                    onPracticeSentences = onPracticeSentences,
+                )
+            }
             StudySessionMode.STUDY -> {
                 Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatStudyTapHint) }
                 if (anyLoading) {
@@ -3108,7 +3117,7 @@ internal fun StudySentenceVisual(
 
 internal enum class StudySessionMode {
     ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, READ,
-    LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
+    LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
 }
 
 internal enum class StudySessionTabGroup { START, EXPOSURE, PRACTICE, CHALLENGE, FINISH, TOOLS }
@@ -3192,6 +3201,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.EXPRESS,
             StudySessionMode.EMPHASIS,
             StudySessionMode.VISUALIZE,
+            StudySessionMode.BUBBLES,
         ),
     ),
     StudySessionModeGroup(
@@ -4084,6 +4094,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.STORY -> "📖"
     StudySessionMode.ADVENTURE -> "🗺️"
     StudySessionMode.VISUALIZE -> "🎨"
+    StudySessionMode.BUBBLES -> "🫧"
     StudySessionMode.STUDY -> "📚"
     StudySessionMode.WORDS -> "🔤"
     StudySessionMode.LISTEN -> "🎧"
@@ -4112,6 +4123,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.STORY -> strings.chatStoryTab
         StudySessionMode.ADVENTURE -> strings.chatAdventure.tab
         StudySessionMode.VISUALIZE -> strings.chatVisualize.tab
+        StudySessionMode.BUBBLES -> strings.chatBubbles.tab
         StudySessionMode.STUDY -> strings.chatStudyTab
         StudySessionMode.WORDS -> strings.chatWordsTab
         StudySessionMode.LISTEN -> strings.chatListenTab
@@ -4141,6 +4153,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.STORY -> strings.chatStorySkill
     StudySessionMode.ADVENTURE -> strings.chatAdventureSkill
     StudySessionMode.VISUALIZE -> strings.chatVisualizeSkill
+    StudySessionMode.BUBBLES -> strings.chatBubblesSkill
     StudySessionMode.STUDY -> strings.chatStudySkill
     StudySessionMode.WORDS -> strings.chatWordsSkill
     StudySessionMode.LISTEN -> strings.chatListenSkill

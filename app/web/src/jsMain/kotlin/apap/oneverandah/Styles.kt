@@ -551,6 +551,41 @@ object Styles {
     const val studyVisualizeGalleryImage = "study-visualize-gallery-image"
     const val studyVisualizeGalleryPlaceholder = "study-visualize-gallery-placeholder"
     const val studyVisualizeGalleryWord = "study-visualize-gallery-word"
+    const val studyBubblesShell = "study-bubbles-shell"
+    const val studyBubblesFullscreen = "study-bubbles-fullscreen"
+    const val studyBubblesHeader = "study-bubbles-header"
+    const val studyBubblesTitle = "study-bubbles-title"
+    const val studyBubblesHud = "study-bubbles-hud"
+    const val studyBubblesBadge = "study-bubbles-badge"
+    const val studyBubblesLives = "study-bubbles-lives"
+    const val studyBubblesHeart = "study-bubbles-heart"
+    const val studyBubblesHeartLost = "study-bubbles-heart-lost"
+    const val studyBubblesIconButton = "study-bubbles-icon-button"
+    const val studyBubblesStage = "study-bubbles-stage"
+    const val studyBubblesStageHurt = "study-bubbles-stage-hurt"
+    const val studyBubblesSky = "study-bubbles-sky"
+    const val studyBubblesMoon = "study-bubbles-moon"
+    const val studyBubblesStar = "study-bubbles-star"
+    const val studyBubblesItem = "study-bubbles-item"
+    const val studyBubblesItemText = "study-bubbles-item-text"
+    const val studyBubblesItemPopping = "study-bubbles-item-popping"
+    const val studyBubblesItemWrong = "study-bubbles-item-wrong"
+    const val studyBubblesPopRing = "study-bubbles-pop-ring"
+    const val studyBubblesPopDroplet = "study-bubbles-pop-droplet"
+    const val studyBubblesGround = "study-bubbles-ground"
+    const val studyBubblesGrassHills = "study-bubbles-grass-hills"
+    const val studyBubblesGrassBlades = "study-bubbles-grass-blades"
+    const val studyBubblesPromptCard = "study-bubbles-prompt-card"
+    const val studyBubblesPromptText = "study-bubbles-prompt-text"
+    const val studyBubblesPromptDots = "study-bubbles-prompt-dots"
+    const val studyBubblesPromptDot = "study-bubbles-prompt-dot"
+    const val studyBubblesPromptDotDone = "study-bubbles-prompt-dot-done"
+    const val studyBubblesOverlay = "study-bubbles-overlay"
+    const val studyBubblesOverlayCard = "study-bubbles-overlay-card"
+    const val studyBubblesOverlayTitle = "study-bubbles-overlay-title"
+    const val studyBubblesOverlayHint = "study-bubbles-overlay-hint"
+    const val studyBubblesPrimary = "study-bubbles-primary"
+    const val studyBubblesLifeToast = "study-bubbles-life-toast"
     const val studyPlayBlock = "study-play-block"
     const val studyPlayDescription = "study-play-description"
     const val studyPlayLine = "study-play-line"
@@ -8591,6 +8626,447 @@ object Styles {
         .${fullscreenExit}:hover,
         .${fullscreenExit}:focus-visible {
             opacity: 0.9;
+        }
+
+        .${studyBubblesShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            min-height: 480px;
+            padding: 14px;
+            overflow: hidden;
+            border: 1px solid rgba(186, 230, 253, .16);
+            border-radius: 26px;
+            background: linear-gradient(180deg, #060b1d 0%, #0b1530 65%, #10261b 100%);
+            color: #f8fafc;
+            box-shadow: 0 18px 46px rgba(4, 9, 24, .38);
+        }
+        .${studyBubblesShell}.${studyBubblesFullscreen} {
+            position: fixed;
+            inset: 0;
+            z-index: 70;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            max-height: 100dvh;
+            min-height: 0;
+            box-sizing: border-box;
+            padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+            border: 0;
+            border-radius: 0;
+            overflow: hidden;
+        }
+        .${studyBubblesHeader} {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            min-height: 42px;
+        }
+        .${studyBubblesTitle} {
+            flex: 1 1 auto;
+            font-size: 17px;
+            font-weight: 800;
+            letter-spacing: .03em;
+        }
+        .${studyBubblesHud} {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .${studyBubblesBadge} {
+            padding: 5px 11px;
+            border: 1px solid rgba(186, 230, 253, .22);
+            border-radius: 999px;
+            background: rgba(15, 23, 42, .55);
+            color: rgba(241, 245, 249, .9);
+            font-size: 13px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+        .${studyBubblesLives} {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 11px;
+            border: 1px solid rgba(251, 113, 133, .28);
+            border-radius: 999px;
+            background: rgba(15, 23, 42, .55);
+            font-size: 15px;
+            line-height: 1;
+        }
+        .${studyBubblesHeart} {
+            display: inline-block;
+            color: #fb7185;
+            text-shadow: 0 0 10px rgba(251, 113, 133, .55);
+            transition: transform 180ms ease, opacity 180ms ease, filter 180ms ease;
+        }
+        .${studyBubblesHeartLost} {
+            opacity: .26;
+            filter: grayscale(1);
+            text-shadow: none;
+            transform: scale(.86);
+        }
+        .${studyBubblesIconButton} {
+            display: grid;
+            place-items: center;
+            min-width: 40px;
+            min-height: 40px;
+            padding: 0 10px;
+            border: 1px solid rgba(255, 255, 255, .2);
+            border-radius: 14px;
+            background: rgba(255, 255, 255, .1);
+            color: #fff;
+            font: inherit;
+            font-size: 20px;
+            cursor: pointer;
+            transition: transform 140ms ease, background 140ms ease;
+        }
+        .${studyBubblesIconButton}:hover { background: rgba(255, 255, 255, .18); }
+        .${studyBubblesIconButton}:active { transform: scale(.94); }
+        .${studyBubblesStage} {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            min-height: clamp(410px, 64vh, 720px);
+            border-radius: 22px;
+            overflow: hidden;
+            border: 1px solid rgba(186, 230, 253, .18);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+            user-select: none;
+        }
+        .${studyBubblesFullscreen} .${studyBubblesStage} {
+            flex: 1 1 auto;
+            min-height: 0;
+        }
+        .${studyBubblesStageHurt} {
+            animation: study-bubbles-hurt 420ms ease;
+        }
+        @keyframes study-bubbles-hurt {
+            0%, 100% { box-shadow: inset 0 0 0 rgba(244, 63, 94, 0); }
+            35% { box-shadow: inset 0 0 42px rgba(244, 63, 94, .45); }
+        }
+        .${studyBubblesSky} {
+            position: relative;
+            flex: 1 1 auto;
+            min-height: 290px;
+            overflow: hidden;
+            background:
+                radial-gradient(circle at 84% 16%, rgba(224, 242, 254, .18) 0%, rgba(125, 211, 252, .06) 22%, transparent 46%),
+                radial-gradient(ellipse at 25% 88%, rgba(56, 189, 248, .10) 0%, transparent 52%),
+                linear-gradient(180deg, #05091a 0%, #0b1535 38%, #132550 74%, #1d3c5e 100%);
+        }
+        .${studyBubblesFullscreen} .${studyBubblesSky} {
+            min-height: 0;
+        }
+        .${studyBubblesMoon} {
+            position: absolute;
+            top: 22px;
+            right: 7%;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            box-shadow: -9px 5px 0 0 rgba(254, 249, 195, .86);
+            filter: drop-shadow(0 0 14px rgba(254, 240, 138, .42));
+            pointer-events: none;
+            opacity: .9;
+        }
+        .${studyBubblesStar} {
+            position: absolute;
+            border-radius: 50%;
+            background: #f8fafc;
+            box-shadow: 0 0 6px rgba(224, 242, 254, .88);
+            pointer-events: none;
+            animation: study-bubbles-twinkle var(--twinkle-duration, 3.2s) ease-in-out var(--twinkle-delay, 0s) infinite;
+        }
+        @keyframes study-bubbles-twinkle {
+            0%, 100% { opacity: .24; transform: scale(.78); }
+            50% { opacity: 1; transform: scale(1.22); }
+        }
+        .${studyBubblesItem} {
+            position: absolute;
+            z-index: 2;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            max-width: min(260px, 34%);
+            min-width: 78px;
+            min-height: 44px;
+            padding: 9px 16px;
+            border: 1.5px solid rgba(224, 242, 254, .62);
+            border-radius: 999px;
+            background:
+                radial-gradient(circle at 26% 24%, rgba(255, 255, 255, .42) 0%, rgba(255, 255, 255, .12) 26%, transparent 50%),
+                radial-gradient(circle at 74% 78%, rgba(196, 181, 253, .28) 0%, rgba(56, 189, 248, .16) 55%, rgba(15, 23, 42, .34) 100%);
+            box-shadow:
+                inset 0 2px 6px rgba(255, 255, 255, .38),
+                inset 0 -3px 8px rgba(56, 189, 248, .24),
+                0 6px 18px rgba(2, 8, 28, .36);
+            backdrop-filter: blur(3px);
+            color: #ffffff;
+            font: inherit;
+            font-size: clamp(12px, 1.35vw, 15px);
+            font-weight: 650;
+            line-height: 1.26;
+            text-align: center;
+            text-shadow: 0 1px 6px rgba(3, 7, 22, .92), 0 0 2px rgba(3, 7, 22, .95);
+            cursor: pointer;
+            will-change: left, transform;
+            transition: border-color 140ms ease, box-shadow 140ms ease;
+        }
+        .${studyBubblesItem}::before {
+            content: "";
+            position: absolute;
+            top: 5px;
+            left: 16%;
+            width: 26%;
+            height: 5px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, .52);
+            pointer-events: none;
+        }
+        .${studyBubblesItem}:hover {
+            border-color: rgba(255, 255, 255, .92);
+            box-shadow:
+                inset 0 2px 8px rgba(255, 255, 255, .52),
+                inset 0 -3px 10px rgba(125, 211, 252, .34),
+                0 0 18px rgba(125, 211, 252, .34);
+        }
+        .${studyBubblesItem}:focus-visible {
+            outline: 2px solid #bae6fd;
+            outline-offset: 3px;
+        }
+        .${studyBubblesItemText} {
+            position: relative;
+            z-index: 1;
+            overflow-wrap: anywhere;
+        }
+        .${studyBubblesItemWrong} {
+            border-color: rgba(251, 113, 133, .95);
+            box-shadow:
+                inset 0 0 14px rgba(244, 63, 94, .45),
+                0 0 18px rgba(244, 63, 94, .42);
+            animation: study-bubbles-wrong-wobble 360ms ease;
+        }
+        @keyframes study-bubbles-wrong-wobble {
+            0%, 100% { filter: none; }
+            25% { filter: hue-rotate(-25deg) brightness(1.08); }
+            50% { filter: hue-rotate(-35deg) brightness(1.12); }
+        }
+        .${studyBubblesItemPopping} {
+            pointer-events: none;
+            border-color: rgba(186, 230, 253, .95);
+            animation: study-bubbles-pop-body 360ms cubic-bezier(.16, .84, .32, 1) forwards;
+        }
+        @keyframes study-bubbles-pop-body {
+            0% { opacity: 1; filter: brightness(1.25); }
+            35% { opacity: .88; filter: brightness(1.55); }
+            100% { opacity: 0; filter: brightness(1.8); }
+        }
+        .${studyBubblesPopRing} {
+            position: absolute;
+            inset: -6px;
+            border: 2px solid rgba(186, 230, 253, .92);
+            border-radius: 999px;
+            pointer-events: none;
+            animation: study-bubbles-pop-ring 360ms ease-out forwards;
+        }
+        @keyframes study-bubbles-pop-ring {
+            0% { transform: scale(.86); opacity: 1; }
+            100% { transform: scale(1.42); opacity: 0; }
+        }
+        .${studyBubblesPopDroplet} {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 8px;
+            height: 8px;
+            margin: -4px 0 0 -4px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #ffffff 0%, #7dd3fc 70%, transparent 100%);
+            box-shadow: 0 0 8px rgba(125, 211, 252, .9);
+            pointer-events: none;
+            animation: study-bubbles-pop-droplet 360ms ease-out forwards;
+        }
+        @keyframes study-bubbles-pop-droplet {
+            0% { transform: translate(0, 0) scale(1); opacity: 1; }
+            100% { transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(.2); opacity: 0; }
+        }
+        .${studyBubblesLifeToast} {
+            position: absolute;
+            top: 14px;
+            left: 50%;
+            z-index: 4;
+            padding: 6px 14px;
+            border: 1px solid rgba(134, 239, 172, .6);
+            border-radius: 999px;
+            background: rgba(20, 83, 45, .86);
+            color: #dcfce7;
+            font-size: 14px;
+            font-weight: 800;
+            pointer-events: none;
+            animation: study-bubbles-life-toast 1.1s ease forwards;
+        }
+        @keyframes study-bubbles-life-toast {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(.9); }
+            22% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+            80% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -12px) scale(.96); }
+        }
+        .${studyBubblesGround} {
+            position: relative;
+            z-index: 3;
+            flex: 0 0 auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 102px;
+            padding: 22px 18px 18px;
+            background: linear-gradient(180deg, #1f5a34 0%, #174728 46%, #0f311b 100%);
+            border-top: 2px solid rgba(134, 239, 172, .28);
+            box-shadow: 0 -10px 28px rgba(5, 20, 12, .52);
+        }
+        .${studyBubblesGrassHills} {
+            position: absolute;
+            top: -18px;
+            left: -4%;
+            right: -4%;
+            height: 24px;
+            pointer-events: none;
+            background:
+                radial-gradient(ellipse 32% 100% at 18% 100%, #24663b 96%, transparent 100%),
+                radial-gradient(ellipse 38% 100% at 54% 100%, #1f5a34 96%, transparent 100%),
+                radial-gradient(ellipse 34% 100% at 86% 100%, #276c3f 96%, transparent 100%);
+        }
+        .${studyBubblesGrassBlades} {
+            position: absolute;
+            top: -11px;
+            left: 0;
+            right: 0;
+            height: 14px;
+            pointer-events: none;
+            opacity: .92;
+            background-image: repeating-linear-gradient(
+                -72deg,
+                transparent 0px,
+                transparent 6px,
+                #34844f 6px,
+                #34844f 8px,
+                transparent 8px,
+                transparent 13px,
+                #2a6f42 13px,
+                #2a6f42 15px
+            );
+        }
+        .${studyBubblesPromptCard} {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 7px;
+            max-width: min(760px, 94%);
+            padding: 10px 20px;
+            border: 1px solid rgba(187, 247, 208, .26);
+            border-radius: 18px;
+            background: rgba(9, 28, 16, .62);
+            backdrop-filter: blur(6px);
+            text-align: center;
+        }
+        .${studyBubblesPromptText} {
+            margin: 0;
+            color: #f0fdf4;
+            font-size: clamp(16px, 2.2vw, 23px);
+            font-weight: 780;
+            line-height: 1.32;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, .65);
+        }
+        .${studyBubblesPromptDots} {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .${studyBubblesPromptDot} {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: rgba(187, 247, 208, .24);
+            border: 1px solid rgba(187, 247, 208, .44);
+            transition: background 180ms ease, transform 180ms ease;
+        }
+        .${studyBubblesPromptDotDone} {
+            background: #4ade80;
+            border-color: #86efac;
+            box-shadow: 0 0 8px rgba(74, 222, 128, .65);
+            transform: scale(1.12);
+        }
+        .${studyBubblesOverlay} {
+            position: absolute;
+            inset: 0;
+            z-index: 5;
+            display: grid;
+            place-items: center;
+            padding: 20px;
+            background: rgba(5, 10, 26, .58);
+            backdrop-filter: blur(5px);
+        }
+        .${studyBubblesOverlayCard} {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            max-width: 440px;
+            padding: 26px 24px;
+            border: 1px solid rgba(186, 230, 253, .26);
+            border-radius: 24px;
+            background: rgba(12, 22, 52, .84);
+            box-shadow: 0 18px 44px rgba(2, 6, 23, .55);
+            text-align: center;
+        }
+        .${studyBubblesOverlayTitle} {
+            margin: 0;
+            color: #f8fafc;
+            font-size: clamp(20px, 3vw, 28px);
+            font-weight: 850;
+            line-height: 1.25;
+        }
+        .${studyBubblesOverlayHint} {
+            margin: 0;
+            color: rgba(226, 232, 240, .86);
+            font-size: 15px;
+            line-height: 1.48;
+        }
+        .${studyBubblesPrimary} {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 46px;
+            padding: 10px 24px;
+            border: 1px solid rgba(224, 242, 254, .78);
+            border-radius: 999px;
+            background: linear-gradient(135deg, #bae6fd 0%, #7dd3fc 52%, #86efac 100%);
+            color: #082032;
+            font: inherit;
+            font-size: 15px;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 8px 24px rgba(2, 8, 28, .34);
+            transition: transform 150ms ease, filter 150ms ease;
+        }
+        .${studyBubblesPrimary}:hover { filter: brightness(1.06); transform: translateY(-1px); }
+        .${studyBubblesPrimary}:active { transform: scale(.96); }
+        @media (max-width: 560px) {
+            .${studyBubblesShell} { min-height: 420px; padding: 10px; border-radius: 20px; }
+            .${studyBubblesStage} { min-height: 58vh; border-radius: 17px; }
+            .${studyBubblesItem} { max-width: min(200px, 42%); min-height: 38px; padding: 7px 12px; font-size: 12px; }
+            .${studyBubblesGround} { min-height: 88px; padding: 16px 12px 14px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyBubblesStar} { animation: none; opacity: .72; }
         }
     """.trimIndent()
 }
