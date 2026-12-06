@@ -2866,6 +2866,7 @@ private fun StudySessionContent(
                     onPracticeSentences = onPracticeSentences,
                 )
             }
+            StudySessionMode.FLUENCY -> StudyFluencyTab(session = session, strings = strings)
             StudySessionMode.ACT -> {
                 StudyActTab(
                     session = session,
@@ -3101,7 +3102,7 @@ internal fun StudySentenceVisual(
 
 internal enum class StudySessionMode {
     ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, READ,
-    LISTEN, SPEAK, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
+    LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, PLAY, TALK, COMPREHEND, TEST,
 }
 
 internal enum class StudySessionTabGroup { START, EXPOSURE, PRACTICE, CHALLENGE, FINISH, TOOLS }
@@ -3177,6 +3178,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
         listOf(
             StudySessionMode.LISTEN,
             StudySessionMode.SPEAK,
+            StudySessionMode.FLUENCY,
             StudySessionMode.ACT,
             StudySessionMode.RECALL,
             StudySessionMode.CUES,
@@ -4020,6 +4022,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String = when (this) 
     StudySessionMode.WORDS -> strings.chatWordsTab
     StudySessionMode.LISTEN -> strings.chatListenTab
     StudySessionMode.SPEAK -> strings.chatSpeakTab
+    StudySessionMode.FLUENCY -> strings.chatFluency.tab
     StudySessionMode.ACT -> strings.chatAct.tab
     StudySessionMode.RECALL -> strings.chatAdventure.recall.tab
     StudySessionMode.CUES -> strings.chatCues.tab
@@ -4046,6 +4049,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.WORDS -> strings.chatWordsSkill
     StudySessionMode.LISTEN -> strings.chatListenSkill
     StudySessionMode.SPEAK -> strings.chatSpeakSkill
+    StudySessionMode.FLUENCY -> strings.chatSpeakSkill
     StudySessionMode.ACT -> strings.chatSpeakSkill
     StudySessionMode.RECALL -> strings.chatRecallSkill
     StudySessionMode.CUES -> strings.chatRecallSkill
@@ -7893,7 +7897,7 @@ private suspend fun <T> withSpeechRetry(
     }
 }
 
-private suspend fun loadStudySpeech(request: SpeechRequest): SpeechResponse =
+internal suspend fun loadStudySpeech(request: SpeechRequest): SpeechResponse =
     StudyAudioCache.load(request) { speechRequest ->
         withSpeechRetry { ChatApi.speech(speechRequest) }
     }
@@ -8282,6 +8286,12 @@ private var studyAudioPlaylistIndex: Int = 0
 
 internal fun isStudyAudioPlaying(url: String?): Boolean =
     url != null && studyAudioPlayingUrl == url
+
+internal fun activeStudyAudioPositionMs(url: String): Int? {
+    val element = activeStudyAudio?.takeIf { activeStudyAudioUrl == url } ?: return null
+    val positionMs = element.currentTime * 1000.0
+    return if (positionMs.isFinite()) positionMs.toInt().coerceAtLeast(0) else null
+}
 
 private fun isStudyAudioPlaylistPlaying(): Boolean =
     studyAudioPlaylistActive && studyAudioPlayingUrl != null

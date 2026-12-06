@@ -161,6 +161,19 @@ data class StudyActStrings(
     val speed: String,
 )
 
+data class StudyFluencyStrings(
+    val tab: String,
+    val empty: String,
+    val selectHint: String,
+    val keyboardHint: String,
+    val loading: String,
+    val nativeSpeakerSpeed: (duration: String) -> String,
+    val stage: (number: Int, speedPercent: Int, listening: Boolean) -> String,
+    val stop: String,
+    val startOver: String,
+    val audioUnavailable: String,
+)
+
 data class StudyTalkStrings(
     val tab: String,
     val title: String,
@@ -937,6 +950,7 @@ data class UiStrings(
     val chatComprehend: StudyComprehendStrings get() = studyComprehendStrings(languageName)
     val chatAct: StudyActStrings get() = studyActStrings(languageName)
     val chatCues: StudyCuesStrings get() = studyCuesStrings(languageName)
+    val chatFluency: StudyFluencyStrings get() = studyFluencyStrings(languageName)
     val chatWatchSpeed: String get() = if (languageName == "Tiếng Việt") "Tốc độ phát" else "Playback speed"
     val chatComprehendSkill: String get() = chatSkillListening
     val chatAllSkill: String get() = chatSkillEverything
@@ -1004,6 +1018,65 @@ private fun studyActStrings(languageName: String): StudyActStrings = when (langu
     else -> StudyActStrings(
         tab = "Act", hint = "Say the sentence out loud using the cues below.", next = "Next sentence",
         emotion = "Emotion", volume = "Volume", audience = "Audience", speed = "Speed",
+    )
+}
+
+private fun studyFluencyStrings(languageName: String): StudyFluencyStrings = when (languageName) {
+    "Tiếng Việt" -> StudyFluencyStrings(
+        tab = "Lưu loát", empty = "Chưa có câu nào để luyện nói.",
+        selectHint = "Chạm vào một câu để bắt đầu luyện nói.", keyboardHint = "Nhấn phím cách để sang từ tiếp theo; dùng phím mũi tên trái/phải để di chuyển.",
+        loading = "Đang chuẩn bị âm thanh…", nativeSpeakerSpeed = { duration -> "Tốc độ người bản xứ: $duration" },
+        stage = { number, speed, listening -> "Giai đoạn $number · ${if (listening) "nghe" else "nói"} ở tốc độ $speed%" },
+        stop = "Dừng", startOver = "Luyện lại", audioUnavailable = "Không thể tải âm thanh gốc.",
+    )
+    "Español" -> StudyFluencyStrings(
+        tab = "Fluidez", empty = "Aún no hay frases para practicar.",
+        selectHint = "Toca una frase para empezar a practicar en voz alta.", keyboardHint = "Pulsa espacio para avanzar; usa las flechas izquierda y derecha para moverte.",
+        loading = "Preparando audio…", nativeSpeakerSpeed = { duration -> "Velocidad del hablante nativo: $duration" },
+        stage = { number, speed, listening -> "Etapa $number · ${if (listening) "escucha" else "habla"} al $speed%" },
+        stop = "Parar", startOver = "Practicar de nuevo", audioUnavailable = "No se pudo cargar el audio original.",
+    )
+    "Français" -> StudyFluencyStrings(
+        tab = "Fluidité", empty = "Aucune phrase à pratiquer pour le moment.",
+        selectHint = "Touchez une phrase pour commencer à la dire à voix haute.", keyboardHint = "Espace passe au mot suivant ; les flèches gauche et droite déplacent le surlignage.",
+        loading = "Préparation de l’audio…", nativeSpeakerSpeed = { duration -> "Vitesse du locuteur natif : $duration" },
+        stage = { number, speed, listening -> "Étape $number · ${if (listening) "écoutez" else "parlez"} à $speed %" },
+        stop = "Arrêter", startOver = "Recommencer", audioUnavailable = "Impossible de charger l’audio original.",
+    )
+    "Deutsch" -> StudyFluencyStrings(
+        tab = "Sprechfluss", empty = "Noch keine Sätze zum Üben vorhanden.",
+        selectHint = "Tippe auf einen Satz, um laut zu sprechen.", keyboardHint = "Leertaste markiert das nächste Wort; mit links/rechts kannst du die Markierung verschieben.",
+        loading = "Audio wird vorbereitet…", nativeSpeakerSpeed = { duration -> "Sprechtempo von Muttersprachlern: $duration" },
+        stage = { number, speed, listening -> "Stufe $number · ${if (listening) "anhören" else "sprechen"} bei $speed %" },
+        stop = "Stoppen", startOver = "Erneut üben", audioUnavailable = "Das Originalaudio konnte nicht geladen werden.",
+    )
+    "中文" -> StudyFluencyStrings(
+        tab = "流利度", empty = "暂时没有可练习的句子。",
+        selectHint = "点按一句话，开始大声练习。", keyboardHint = "按空格键高亮下一个词；使用左右方向键移动高亮。",
+        loading = "正在准备音频…", nativeSpeakerSpeed = { duration -> "母语者语速：$duration" },
+        stage = { number, speed, listening -> "第 $number 阶段 · $speed% 速度${if (listening) "聆听" else "说话"}" },
+        stop = "停止", startOver = "重新练习", audioUnavailable = "无法加载原声音频。",
+    )
+    "日本語" -> StudyFluencyStrings(
+        tab = "流暢さ", empty = "練習できる文はまだありません。",
+        selectHint = "文をタップして声に出して練習しましょう。", keyboardHint = "スペースで次の単語へ、左右の矢印キーでハイライトを移動できます。",
+        loading = "音声を準備しています…", nativeSpeakerSpeed = { duration -> "ネイティブ話者の速度：$duration" },
+        stage = { number, speed, listening -> "ステージ $number · $speed%の速度で${if (listening) "聞く" else "話す"}" },
+        stop = "停止", startOver = "もう一度練習", audioUnavailable = "元の音声を読み込めませんでした。",
+    )
+    "한국어" -> StudyFluencyStrings(
+        tab = "유창성", empty = "아직 연습할 문장이 없습니다.",
+        selectHint = "문장을 눌러 소리 내어 연습하세요.", keyboardHint = "스페이스바로 다음 단어를 표시하고, 왼쪽/오른쪽 화살표로 하이라이트를 이동하세요.",
+        loading = "오디오 준비 중…", nativeSpeakerSpeed = { duration -> "원어민 속도: $duration" },
+        stage = { number, speed, listening -> "${number}단계 · $speed% 속도로 ${if (listening) "듣기" else "말하기"}" },
+        stop = "중지", startOver = "다시 연습", audioUnavailable = "원어 오디오를 불러오지 못했습니다.",
+    )
+    else -> StudyFluencyStrings(
+        tab = "Fluency", empty = "There are no sentences to practice yet.",
+        selectHint = "Tap a sentence to start speaking it aloud.", keyboardHint = "Press Space for the next word; use the left and right arrows to move the highlight.",
+        loading = "Preparing audio…", nativeSpeakerSpeed = { duration -> "Native speaker speed: $duration" },
+        stage = { number, speed, listening -> "Stage $number · ${if (listening) "listen" else "speak"} at $speed%" },
+        stop = "Stop", startOver = "Practice again", audioUnavailable = "The native audio could not be loaded.",
     )
 }
 

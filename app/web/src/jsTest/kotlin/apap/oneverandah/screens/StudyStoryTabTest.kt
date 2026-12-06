@@ -44,6 +44,7 @@ class StudyStoryTabTest {
             listOf(
                 StudySessionMode.LISTEN,
                 StudySessionMode.SPEAK,
+                StudySessionMode.FLUENCY,
                 StudySessionMode.ACT,
                 StudySessionMode.RECALL,
                 StudySessionMode.CUES,

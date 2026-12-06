@@ -426,6 +426,7 @@ object Styles {
     const val studySessionRemoveBtn = "study-session-remove-btn"
     const val studySessionBody = "study-session-body"
     const val studySessionHint = "study-session-hint"
+    const val studySessionHintBold = "study-session-hint-bold"
     const val studySessionError = "study-session-error"
     const val studyCreationProgress = "study-creation-progress"
     const val studyCreationProgressHeader = "study-creation-progress-header"
@@ -792,6 +793,20 @@ object Styles {
     const val studyWatchSpeed = "study-watch-speed"
     const val studyWatchFullscreen = "study-watch-fullscreen"
     const val studyWatchPlayerFullscreen = "study-watch-player-fullscreen"
+    const val studyFluency = "study-fluency"
+    const val studyFluencyFeed = "study-fluency-feed"
+    const val studyFluencyPaper = "study-fluency-paper"
+    const val studyFluencySelected = "study-fluency-selected"
+    const val studyFluencyActive = "study-fluency-active"
+    const val studyFluencyWords = "study-fluency-words"
+    const val studyFluencyWord = "study-fluency-word"
+    const val studyFluencyWordHighlight = "study-fluency-word-highlight"
+    const val studyFluencyCountdown = "study-fluency-countdown"
+    const val studyFluencyCountdownDot = "study-fluency-countdown-dot"
+    const val studyFluencyCountdownDotActive = "study-fluency-countdown-dot-active"
+    const val studyFluencyProgress = "study-fluency-progress"
+    const val studyFluencyControls = "study-fluency-controls"
+    const val studyFluencyKeyboardHint = "study-fluency-keyboard-hint"
     const val storiesSoon = "stories-soon"
     const val storiesGrid = "stories-grid"
     const val challengeStartCard = "challenge-start-card"
@@ -5778,6 +5793,10 @@ object Styles {
             color: var(--md-sys-color-on-surface-variant);
             line-height: 1.4;
         }
+        .${studySessionHintBold} {
+            font-size: 16px;
+            font-weight: 700;
+        }
         .${studySessionError} {
             display: flex;
             flex-direction: column;
@@ -6739,6 +6758,154 @@ object Styles {
                 radial-gradient(circle at top, color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent), transparent 58%),
                 color-mix(in srgb, var(--md-sys-color-primary) 4%, var(--md-sys-color-surface));
             box-shadow: 0 10px 28px color-mix(in srgb, var(--md-shadow) 35%, transparent);
+        }
+        .${studyFluency} {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+        .${studyFluencyFeed} {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            padding: 8px 4px 14px;
+            perspective: 900px;
+        }
+        .${studyFluencyPaper} {
+            width: 100%;
+            min-height: 84px;
+            padding: 20px 24px;
+            border: 1px solid color-mix(in srgb, #917a4a 30%, var(--md-sys-color-outline));
+            border-radius: 8px;
+            color: var(--md-sys-color-on-surface);
+            background:
+                repeating-linear-gradient(to bottom, transparent 0, transparent 35px, color-mix(in srgb, #927e52 10%, transparent) 36px),
+                linear-gradient(135deg, color-mix(in srgb, #fff8df 82%, var(--md-sys-color-surface)), color-mix(in srgb, #eadfbd 28%, var(--md-sys-color-surface)));
+            box-shadow: 0 5px 10px color-mix(in srgb, #403823 16%, transparent), 0 1px 2px color-mix(in srgb, #403823 12%, transparent);
+            font: inherit;
+            font-family: Georgia, "Times New Roman", serif;
+            font-size: clamp(14px, 2vw, 32px);
+            line-height: 1.55;
+            text-align: left;
+            cursor: pointer;
+            transform: rotate(-0.35deg);
+            transition: transform 160ms ease, box-shadow 160ms ease;
+        }
+        .${studyFluencyPaper}:nth-child(even) {
+            transform: rotate(0.45deg);
+        }
+        .${studyFluencyPaper}:hover,
+        .${studyFluencySelected} {
+            transform: translateY(-2px) rotate(0deg);
+            box-shadow: 0 9px 16px color-mix(in srgb, #403823 20%, transparent), 0 1px 3px color-mix(in srgb, #403823 14%, transparent);
+        }
+        .${studyFluencyActive} {
+            padding: 20px 24px;
+            border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 30%, var(--md-sys-color-outline));
+            border-radius: 8px 4px 7px 5px;
+            color: var(--md-sys-color-on-surface);
+            background:
+                repeating-linear-gradient(to bottom, transparent 0, transparent 39px, color-mix(in srgb, #927e52 9%, transparent) 40px),
+                linear-gradient(135deg, color-mix(in srgb, #fff8df 84%, var(--md-sys-color-surface)), color-mix(in srgb, #eadfbd 30%, var(--md-sys-color-surface)));
+            box-shadow: 0 12px 24px color-mix(in srgb, #403823 18%, transparent);
+            font-family: Georgia, "Times New Roman", serif;
+        }
+        .${studyFluencyActive} .${studySessionHint} {
+            font-family: 'Quicksand', sans-serif;
+        }
+        .${studyFluencyKeyboardHint} {
+            display: block;
+        }
+        .${studyFluencyKeyboardHint}::before {
+            content: "•";
+            display: inline-block;
+            margin-right: 0.55em;
+        }
+        .${studyFluencyWords} {
+            font-size: clamp(27px, 5vw, 42px);
+            line-height: 1.65;
+        }
+        .${studyFluencyWord} {
+            position: relative;
+            display: inline-block;
+            border-radius: 5px;
+            transition: background-color 100ms ease, color 100ms ease;
+            cursor: pointer;
+        }
+        .${studyFluencyWordHighlight} {
+            background: color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
+        }
+        .${studyFluencyWordHighlight}::after {
+            content: "";
+            position: absolute;
+            top: -9px;
+            left: 50%;
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: var(--md-sys-color-primary);
+            box-shadow: 0 1px 3px color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent);
+            animation: study-fluency-bounce 440ms ease-in-out infinite alternate;
+        }
+        .${studyFluencyCountdown} {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            padding: 10px;
+        }
+        .${studyFluencyCountdownDot} {
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: color-mix(in srgb, var(--md-sys-color-outline) 40%, transparent);
+        }
+        .${studyFluencyCountdownDotActive} {
+            background: var(--md-sys-color-primary);
+        }
+        .${studyFluencyProgress} {
+            width: 100%;
+            height: 8px;
+            overflow: hidden;
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--md-sys-color-outline) 25%, transparent);
+        }
+        .${studyFluencyProgress} > span {
+            display: block;
+            height: 100%;
+            border-radius: inherit;
+            background: var(--md-sys-color-primary);
+            transition: width 60ms linear;
+        }
+        .${studyFluencyControls} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 12px;
+        }
+        .${studyFluencyControls} .${chip} {
+            border-color: color-mix(in srgb, #403823 55%, var(--md-sys-color-outline));
+            background: color-mix(in srgb, var(--md-sys-color-surface) 82%, transparent);
+            font-family: 'Quicksand', sans-serif;
+        }
+        @keyframes study-fluency-bounce {
+            from { transform: translate(-50%, 0); }
+            to { transform: translate(-50%, -5px); }
+        }
+        @media (prefers-color-scheme: dark) {
+            .${studyFluencyPaper},
+            .${studyFluencyActive} {
+                border-color: color-mix(in srgb, #d6bd82 22%, var(--md-sys-color-outline));
+                background:
+                    repeating-linear-gradient(to bottom, transparent 0, transparent 39px, color-mix(in srgb, #e1cc9a 8%, transparent) 40px),
+                    linear-gradient(135deg, color-mix(in srgb, #5b523e 68%, var(--md-sys-color-surface)), color-mix(in srgb, #39352c 50%, var(--md-sys-color-surface)));
+                color: var(--md-sys-color-on-surface);
+            }
+            .${studyFluencyControls} .${chip} {
+                border-color: color-mix(in srgb, #d6bd82 45%, var(--md-sys-color-outline));
+            }
         }
         .${studyWatchStage} {
             position: relative;
