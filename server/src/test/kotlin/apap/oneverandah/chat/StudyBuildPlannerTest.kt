@@ -405,6 +405,50 @@ class StudyBuildPlannerTest {
         )
     }
 
+    @Test
+    fun `groups is planned only after it is requested and sentence dissections settle`() {
+        val source = session(
+            sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.PENDING)))),
+            groupsAttempted = true,
+        )
+        val building = record(
+            state = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            currentSession = source,
+            name = "Greeting",
+        )
+
+        assertTrue(planner.plan(building).none { it.element.kind == StudyBuildElementKind.GROUPS })
+        val groupsTask = planner.plan(
+            building.copy(
+                session = source.copy(
+                    sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.READY)))),
+                ),
+            ),
+        ).single { it.element.kind == StudyBuildElementKind.GROUPS }
+        assertEquals(StudyBuildTaskPriority.URGENT, groupsTask.priority)
+        assertTrue(
+            planner.plan(
+                building.copy(
+                    session = source.copy(
+                        groups = listOf(
+                            apap.oneverandah.api.StudyWordGroup(
+                                name = "Greetings",
+                                items = listOf(
+                                    apap.oneverandah.api.StudyWordGroupItem("xin chào", "hello", "👋", true),
+                                    apap.oneverandah.api.StudyWordGroupItem("tạm biệt", "goodbye", "🙋", false),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ).none { it.element.kind == StudyBuildElementKind.GROUPS },
+        )
+        assertTrue(
+            planner.plan(building.copy(session = source.copy(groupsAttempted = false)))
+                .none { it.element.kind == StudyBuildElementKind.GROUPS },
+        )
+    }
+
     private fun record(
         state: StudyBuildState,
         request: StudyBuildRequest? = null,
@@ -429,6 +473,7 @@ class StudyBuildPlannerTest {
         sentences: List<StudySentence> = emptyList(),
         inspectionAttempted: Boolean = true,
         describeAttempted: Boolean = false,
+        groupsAttempted: Boolean = false,
         characters: List<StudyStoryCharacter> = emptyList(),
         playScenarios: List<apap.oneverandah.api.StudyPlayScenario> = emptyList(),
         examScene: StudyExamScene? = null,
@@ -439,6 +484,7 @@ class StudyBuildPlannerTest {
         sentences = sentences,
         inspectionAttempted = inspectionAttempted,
         describeAttempted = describeAttempted,
+        groupsAttempted = groupsAttempted,
         characters = characters,
         playScenarios = playScenarios,
         examScene = examScene,

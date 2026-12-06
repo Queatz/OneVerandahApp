@@ -1,10 +1,18 @@
 package apap.oneverandah.screens
 
+import apap.oneverandah.Styles
+import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.w3c.dom.HTMLElement
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
@@ -78,6 +86,91 @@ class StudyBubblesLogicTest {
     }
 
     @Test
+    fun `keeps at least 8 bubbles planned ahead including the correct sentence`() {
+        val prompt = sampleSentences[2]
+        val leftoverDistractors = sampleSentences
+            .filterNot { it.id == prompt.id }
+            .take(3)
+            .map { PlannedBubbleEntry(sentence = it, armForMiss = false) }
+
+        val fromEmpty = ensureStudyBubblesPlannedAhead(
+            sentences = sampleSentences,
+            prompt = prompt,
+            queue = emptyList(),
+            random = Random(4),
+        )
+        assertTrue(fromEmpty.size >= STUDY_BUBBLES_PLAN_WINDOW)
+        assertTrue(fromEmpty.take(STUDY_BUBBLES_PLAN_WINDOW).any { it.sentence.id == prompt.id })
+
+        val repaired = ensureStudyBubblesPlannedAhead(
+            sentences = sampleSentences,
+            prompt = prompt,
+            queue = leftoverDistractors,
+            random = Random(9),
+        )
+        assertTrue(repaired.size >= STUDY_BUBBLES_PLAN_WINDOW)
+        assertTrue(repaired.take(STUDY_BUBBLES_PLAN_WINDOW).any { it.sentence.id == prompt.id })
+
+        val alreadyReady = ensureStudyBubblesPlannedAhead(
+            sentences = sampleSentences,
+            prompt = prompt,
+            queue = fromEmpty,
+            random = Random(11),
+        )
+        assertEquals(fromEmpty.map { it.sentence.id }, alreadyReady.map { it.sentence.id })
+
+        val started = startStudyBubblesGame(sampleSentences, random = Random(21))
+        val startPrompt = assertNotNull(started.currentPrompt)
+        assertTrue(started.bubbles.take(STUDY_BUBBLES_PLAN_WINDOW).any { it.sentenceId == startPrompt.id })
+        assertTrue(started.plannedQueue.size >= STUDY_BUBBLES_PLAN_WINDOW)
+        assertTrue(started.plannedQueue.take(STUDY_BUBBLES_PLAN_WINDOW).any { it.sentence.id == startPrompt.id })
+
+        val afterTap = tapStudyBubble(
+            started,
+            started.bubbles.first { it.sentenceId == startPrompt.id }.id,
+            random = Random(21),
+        ).state
+        val nextPrompt = assertNotNull(afterTap.currentPrompt)
+        assertTrue(afterTap.plannedQueue.size >= STUDY_BUBBLES_PLAN_WINDOW)
+        assertTrue(afterTap.plannedQueue.take(STUDY_BUBBLES_PLAN_WINDOW).any { it.sentence.id == nextPrompt.id })
+
+        var stepped = afterTap
+        repeat(40) {
+            stepped = stepStudyBubbles(stepped.copy(lives = 3), dtSeconds = 0.2, random = Random(21))
+            val livePrompt = assertNotNull(stepped.currentPrompt)
+            assertTrue(stepped.plannedQueue.size >= STUDY_BUBBLES_PLAN_WINDOW)
+            assertTrue(stepped.plannedQueue.take(STUDY_BUBBLES_PLAN_WINDOW).any { it.sentence.id == livePrompt.id })
+        }
+    }
+
+    @Test
+    fun `holding space triples bubble travel speed without advancing the speed ramp`() {
+        assertTrue(isStudyBubblesBoostKey(" "))
+        assertTrue(isStudyBubblesBoostKey("Spacebar"))
+        assertTrue(isStudyBubblesBoostKey("x", code = "Space"))
+        assertFalse(isStudyBubblesBoostKey("Enter"))
+        assertEquals(3.0, STUDY_BUBBLES_SPACE_SPEED_MULTIPLIER, 1e-9)
+        assertEquals(studyBubbleSpeed(12.0) * 3.0, studyBubbleTravelSpeed(12.0, 3.0), 1e-9)
+
+        val rng = Random(3)
+        val state = startStudyBubblesGame(sampleSentences, random = rng)
+        val trackedId = state.bubbles.first().id
+        val startX = state.bubbles.first { it.id == trackedId }.x
+        val dt = 0.4
+        val normal = stepStudyBubbles(state, dtSeconds = dt, random = rng, speedMultiplier = 1.0)
+        val boosted = stepStudyBubbles(
+            state,
+            dtSeconds = dt,
+            random = rng,
+            speedMultiplier = STUDY_BUBBLES_SPACE_SPEED_MULTIPLIER,
+        )
+        val normalDx = startX - normal.bubbles.first { it.id == trackedId }.x
+        val boostedDx = startX - boosted.bubbles.first { it.id == trackedId }.x
+        assertEquals(normalDx * 3.0, boostedDx, 1e-6)
+        assertEquals(normal.elapsedSeconds, boosted.elapsedSeconds, 1e-9)
+    }
+
+    @Test
     fun `bubbles float right to left and maintain approximately 12 visible bubbles on average`() {
         val rng = Random(77)
         var state = startStudyBubblesGame(sampleSentences, random = rng)
@@ -91,12 +184,12 @@ class StudyBubblesLogicTest {
         // Prevent game over during long steady-state observation by keeping lives topped up on misses,
         // while verifying newly spawned bubbles enter on the right and old ones exit on the left.
         val visibleSamples = mutableListOf<Int>()
-        val dt = 0.1
+        val dt = 0.25
         var previousIds = state.bubbles.map { it.id }.toSet()
         var sawRightSpawn = false
         var sawLeftExit = false
 
-        repeat(900) {
+        repeat(1_000) {
             val beforePositions = state.bubbles.associate { it.id to it.x }
             state = stepStudyBubbles(state.copy(lives = 3), dtSeconds = dt, random = rng)
             val currentIds = state.bubbles.map { it.id }.toSet()
@@ -123,50 +216,60 @@ class StudyBubblesLogicTest {
     }
 
     @Test
-    fun `bubble floating speed increases gradually over time`() {
-        val speeds = listOf(0.0, 15.0, 45.0, 90.0, 180.0, 300.0).map(::studyBubbleSpeed)
+    fun `bubble floating speed starts slow and increases gradually over time`() {
+        assertEquals(0.013, studyBubbleSpeed(0.0), 1e-6)
+        val speeds = listOf(0.0, 30.0, 90.0, 180.0, 300.0, 480.0).map(::studyBubbleSpeed)
         for (i in 1 until speeds.size) {
             assertTrue(speeds[i] > speeds[i - 1], "Speed at index $i (${speeds[i]}) should exceed ${speeds[i - 1]}")
         }
     }
 
     @Test
-    fun `wrong bubble tap loses a life without popping and zero lives ends game`() {
+    fun `wrong bubble tap loses a life triggers sky hurt flash without popping and zero lives ends game`() {
         val rng = Random(12)
-        var state = startStudyBubblesGame(sampleSentences, random = rng)
+        val state = startStudyBubblesGame(sampleSentences, random = rng)
         val prompt = assertNotNull(state.currentPrompt)
         val wrongBubble = state.bubbles.first { it.targetText != prompt.targetText }
 
         val firstWrong = tapStudyBubble(state, wrongBubble.id, random = rng)
         assertEquals(StudyBubbleTapResult.WRONG, firstWrong.result)
         assertEquals(2, firstWrong.state.lives)
+        assertEquals(STUDY_BUBBLES_HURT_FLASH_SECONDS, firstWrong.state.hurtFlashSeconds, 1e-6)
+        assertEquals(1, firstWrong.state.hurtCount)
         val afterFirstWrongBubble = firstWrong.state.bubbles.first { it.id == wrongBubble.id }
         assertFalse(afterFirstWrongBubble.popping)
         assertTrue(afterFirstWrongBubble.wrongFlashSeconds > 0.0)
 
         val secondWrong = tapStudyBubble(firstWrong.state, wrongBubble.id, random = rng)
         assertEquals(1, secondWrong.state.lives)
+        assertEquals(2, secondWrong.state.hurtCount)
+        assertEquals(STUDY_BUBBLES_HURT_FLASH_SECONDS, secondWrong.state.hurtFlashSeconds, 1e-6)
         assertEquals(StudyBubblesPhase.PLAYING, secondWrong.state.phase)
 
         val thirdWrong = tapStudyBubble(secondWrong.state, wrongBubble.id, random = rng)
         assertEquals(StudyBubbleTapResult.WRONG_GAME_OVER, thirdWrong.result)
         assertEquals(0, thirdWrong.state.lives)
+        assertEquals(3, thirdWrong.state.hurtCount)
+        assertEquals(STUDY_BUBBLES_HURT_FLASH_SECONDS, thirdWrong.state.hurtFlashSeconds, 1e-6)
         assertEquals(StudyBubblesPhase.GAME_OVER, thirdWrong.state.phase)
     }
 
     @Test
-    fun `correct bubble drifting off left edge loses a life`() {
+    fun `correct bubble drifting off left edge loses a life and triggers sky hurt flash`() {
         val rng = Random(19)
         var state = startStudyBubblesGame(sampleSentences.take(4), random = rng)
         assertEquals(3, state.lives)
+        assertEquals(0, state.hurtCount)
 
         var safetySteps = 0
-        while (state.lives == 3 && safetySteps < 500) {
-            state = stepStudyBubbles(state, dtSeconds = 0.1, random = rng)
+        while (state.lives == 3 && safetySteps < 600) {
+            state = stepStudyBubbles(state, dtSeconds = 0.2, random = rng)
             safetySteps += 1
         }
         assertEquals(2, state.lives)
         assertEquals(1, state.missCount)
+        assertEquals(1, state.hurtCount)
+        assertEquals(STUDY_BUBBLES_HURT_FLASH_SECONDS, state.hurtFlashSeconds, 1e-6)
         assertEquals(StudyBubblesPhase.PLAYING, state.phase)
     }
 
@@ -252,6 +355,187 @@ class StudyBubblesLogicTest {
         }
     }
 
+    @Test
+    fun `bubbles do not squish on the right edge and render with 2x text and padding`() {
+        Styles.install()
+        val host = (document.createElement("div") as HTMLElement).apply {
+            setAttribute("style", "width:960px;height:560px;position:relative;")
+        }
+        val sky = (document.createElement("div") as HTMLElement).apply {
+            className = Styles.studyBubblesSky
+            setAttribute("style", "width:960px;height:440px;")
+        }
+        val hurtFlash = (document.createElement("div") as HTMLElement).apply {
+            className = Styles.studyBubblesSkyHurtFlash
+        }
+        sky.appendChild(hurtFlash)
+
+        val xPositions = listOf(1.0, 0.96, 0.85, 0.5, 0.1, 0.0)
+        val renderedBubbles = xPositions.mapIndexed { index, x ->
+            val item = StudyBubbleItem(
+                id = index + 1,
+                sentenceId = "s-1",
+                targetText = "Chào buổi sáng tất cả mọi người hôm nay.",
+                x = x,
+                lane = 2,
+                yPercent = 48.0,
+            )
+            (document.createElement("button") as HTMLElement).apply {
+                className = Styles.studyBubblesItem
+                setAttribute("style", studyBubbleStyleValue(item, elapsedSeconds = 0.0))
+                val span = (document.createElement("span") as HTMLElement).apply {
+                    className = Styles.studyBubblesItemText
+                    textContent = item.targetText
+                }
+                appendChild(span)
+                sky.appendChild(this)
+            }
+        }
+        host.appendChild(sky)
+        document.body!!.appendChild(host)
+
+        try {
+            val referenceWidth = renderedBubbles[3].offsetWidth
+            val referenceHeight = renderedBubbles[3].offsetHeight
+            assertTrue(referenceWidth > 180, "Expected spacious bubble width, got $referenceWidth")
+            renderedBubbles.forEachIndexed { index, element ->
+                assertEquals(
+                    referenceWidth,
+                    element.offsetWidth,
+                    "Bubble at x=${xPositions[index]} should not be squished horizontally",
+                )
+                assertEquals(
+                    referenceHeight,
+                    element.offsetHeight,
+                    "Bubble at x=${xPositions[index]} should keep identical height without extra line wrapping",
+                )
+            }
+
+            val skyRect = sky.getBoundingClientRect()
+            val rightSpawnRect = renderedBubbles.first().getBoundingClientRect()
+            val leftExitRect = renderedBubbles.last().getBoundingClientRect()
+            assertTrue(abs(rightSpawnRect.left - skyRect.right) <= 1.5)
+            assertTrue(abs(leftExitRect.right - skyRect.left) <= 1.5)
+
+            val computed = window.getComputedStyle(renderedBubbles.first())
+            val fontSizePx = computed.fontSize.removeSuffix("px").toDouble()
+            val padTopPx = computed.paddingTop.removeSuffix("px").toDouble()
+            val padLeftPx = computed.paddingLeft.removeSuffix("px").toDouble()
+            assertTrue(fontSizePx >= 22.0, "Expected ~2x bubble font size (>=22px), got $fontSizePx")
+            assertTrue(padTopPx >= 14.0, "Expected larger vertical padding, got $padTopPx")
+            assertTrue(padLeftPx >= 24.0, "Expected larger horizontal padding, got $padLeftPx")
+
+            val flashRect = hurtFlash.getBoundingClientRect()
+            assertEquals(skyRect.width, flashRect.width, 1.0)
+            assertEquals(skyRect.height, flashRect.height, 1.0)
+        } finally {
+            host.remove()
+        }
+    }
+
+    @Test
+    fun `speaks bubble text out loud only when tapped bubble is correct`() {
+        assertTrue(StudyBubbleTapResult.CORRECT.shouldSpeakBubbleText())
+        assertTrue(StudyBubbleTapResult.CORRECT_EXTRA_LIFE.shouldSpeakBubbleText())
+        assertTrue(StudyBubbleTapResult.CORRECT_COMPLETE.shouldSpeakBubbleText())
+        assertFalse(StudyBubbleTapResult.WRONG.shouldSpeakBubbleText())
+        assertFalse(StudyBubbleTapResult.WRONG_GAME_OVER.shouldSpeakBubbleText())
+        assertFalse(StudyBubbleTapResult.IGNORED.shouldSpeakBubbleText())
+
+        assertEquals(
+            listOf("Xin chào.", "Chào buổi sáng.", "Hẹn gặp lại."),
+            studyBubblePreloadTexts(
+                sentences = listOf(
+                    StudyBubbleSentence("1", "Good morning.", "  Chào buổi sáng.  "),
+                    StudyBubbleSentence("2", "Hello.", "Xin chào."),
+                    StudyBubbleSentence("3", "Dup.", "Chào buổi sáng."),
+                    StudyBubbleSentence("4", "See you.", "Hẹn gặp lại."),
+                ),
+                currentPrompt = StudyBubbleSentence("2", "Hello.", "Xin chào."),
+            ),
+        )
+
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val cached = mutableMapOf(
+            SpeechRequest("Xin chào.", "vi") to "data:audio/mpeg;base64,cached-hello",
+        )
+        val pendingFetches = mutableMapOf<String, CompletableDeferred<String>>()
+        val fetchedRequests = mutableListOf<SpeechRequest>()
+        val playedUrls = mutableListOf<String>()
+        var primedCount = 0
+        var stoppedCount = 0
+
+        val controller = StudyBubblesSpeechController(
+            scope = scope,
+            textLanguageTag = "vi",
+            lookupCachedUrl = { cached[it] },
+            fetchSpeechUrl = { request ->
+                fetchedRequests += request
+                pendingFetches.getOrPut(request.text) { CompletableDeferred() }.await()
+            },
+            primePlayback = { primedCount += 1 },
+            playSpeech = { playedUrls += it },
+            stopSpeech = { stoppedCount += 1 },
+        )
+
+        // Wrong or ignored taps never speak or fetch audio.
+        controller.onTapOutcome("Sai rồi.", StudyBubbleTapResult.WRONG)
+        controller.onTapOutcome("Sai rồi.", StudyBubbleTapResult.WRONG_GAME_OVER)
+        controller.onTapOutcome("Xin chào.", StudyBubbleTapResult.IGNORED)
+        assertTrue(playedUrls.isEmpty())
+        assertTrue(fetchedRequests.isEmpty())
+        assertEquals(0, primedCount)
+
+        // Cached correct tap plays immediately without needing priming or network fetch.
+        controller.onTapOutcome("  Xin chào.  ", StudyBubbleTapResult.CORRECT)
+        assertEquals(listOf("data:audio/mpeg;base64,cached-hello"), playedUrls)
+        assertTrue(fetchedRequests.isEmpty())
+        assertEquals(0, primedCount)
+
+        // Uncached correct tap primes audio and plays once fetched; stale slower tap is superseded.
+        controller.onTapOutcome("Chào buổi sáng.", StudyBubbleTapResult.CORRECT_EXTRA_LIFE)
+        assertEquals(1, primedCount)
+        assertEquals(listOf(SpeechRequest("Chào buổi sáng.", "vi")), fetchedRequests)
+        assertEquals(1, playedUrls.size)
+
+        controller.onTapOutcome("Hẹn gặp lại.", StudyBubbleTapResult.CORRECT_COMPLETE)
+        assertEquals(2, primedCount)
+        assertEquals(2, fetchedRequests.size)
+
+        // Slower earlier phrase finishes first -> ignored because a newer correct bubble was tapped.
+        pendingFetches.getValue("Chào buổi sáng.").complete("data:audio/mpeg;base64,morning")
+        assertEquals(listOf("data:audio/mpeg;base64,cached-hello"), playedUrls)
+
+        // Latest correct phrase finishes -> spoken out loud!
+        pendingFetches.getValue("Hẹn gặp lại.").complete("data:audio/mpeg;base64,see-you")
+        assertEquals(
+            listOf(
+                "data:audio/mpeg;base64,cached-hello",
+                "data:audio/mpeg;base64,see-you",
+            ),
+            playedUrls,
+        )
+
+        // Subsequent tap of an already-fetched phrase plays synchronously from memory cache.
+        controller.onTapOutcome("Chào buổi sáng.", StudyBubbleTapResult.CORRECT)
+        assertEquals(
+            listOf(
+                "data:audio/mpeg;base64,cached-hello",
+                "data:audio/mpeg;base64,see-you",
+                "data:audio/mpeg;base64,morning",
+            ),
+            playedUrls,
+        )
+        assertEquals(2, fetchedRequests.size)
+
+        // Reset stops active speech and suppresses any in-flight tap playback.
+        controller.onTapOutcome("Tạm biệt.", StudyBubbleTapResult.CORRECT)
+        controller.reset()
+        pendingFetches.getValue("Tạm biệt.").complete("data:audio/mpeg;base64,bye")
+        assertEquals(1, stoppedCount)
+        assertEquals(3, playedUrls.size)
+    }
+
     private fun ensureCorrectBubbleOnScreen(
         initial: StudyBubblesGameState,
         random: Random,
@@ -260,9 +544,9 @@ class StudyBubblesLogicTest {
         var guard = 0
         while (
             current.bubbles.none { !it.popping && it.targetText == current.currentPrompt?.targetText } &&
-            guard < 300
+            guard < 500
         ) {
-            current = stepStudyBubbles(current, dtSeconds = 0.1, random = random)
+            current = stepStudyBubbles(current, dtSeconds = 0.25, random = random)
             guard += 1
         }
         return current

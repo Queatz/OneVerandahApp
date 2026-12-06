@@ -123,6 +123,16 @@ class StudySessionMergeTest {
                     ),
                 ),
                 describeAttempted = true,
+                groups = listOf(
+                    apap.oneverandah.api.StudyWordGroup(
+                        name = "Greetings",
+                        items = listOf(
+                            apap.oneverandah.api.StudyWordGroupItem("xin chào", "hello", "👋", inSession = true),
+                            apap.oneverandah.api.StudyWordGroupItem("tạm biệt", "goodbye", "🙋", inSession = false),
+                        ),
+                    ),
+                ),
+                groupsAttempted = true,
             ),
             build = build,
         )
@@ -201,6 +211,9 @@ class StudySessionMergeTest {
         assertEquals(stored.session.describe, merged.session.describe)
         assertEquals(true, merged.session.describeAttempted)
         assertEquals(false, merged.session.describeFailed)
+        assertEquals(stored.session.groups, merged.session.groups)
+        assertEquals(true, merged.session.groupsAttempted)
+        assertEquals(false, merged.session.groupsFailed)
         assertEquals(build, merged.build)
         assertEquals(stored.createdAt, merged.createdAt)
     }

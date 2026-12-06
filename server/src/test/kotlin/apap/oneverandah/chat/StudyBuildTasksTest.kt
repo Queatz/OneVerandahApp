@@ -7,6 +7,9 @@ import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyExampleSentence
+import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyWordGroup
+import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionRequest
 import apap.oneverandah.api.StudyInspectionSentence
@@ -86,6 +89,77 @@ class StudyBuildTasksTest {
         assertEquals(4, saved.describe?.size)
         assertEquals(true, saved.describeAttempted)
         assertEquals(false, saved.describeFailed)
+    }
+
+    @Test
+    fun `groups task passes study text and dissected word examples then persists once`() = runBlocking {
+        val repository = InMemoryStudySessionsRepository()
+        val store = StudySessionStore(repository)
+        val requests = mutableListOf<StudyGroupsRequest>()
+        val ai = object : StudyAiClient by FakeStudyAiClient() {
+            override suspend fun generateStudyGroups(request: StudyGroupsRequest): List<StudyWordGroup> {
+                requests += request
+                return listOf(
+                    StudyWordGroup(
+                        name = "Times of Day",
+                        category = "Ordered Sequences & Scales",
+                        isOrdered = true,
+                        items = listOf(
+                            StudyWordGroupItem("morning", "matin", "🌅", inSession = true),
+                            StudyWordGroupItem("evening", "soir", "🌆", inSession = false),
+                        ),
+                    ),
+                )
+            }
+        }
+        val deviceService = DeviceService(
+            repository = InMemoryDeviceRepository(),
+            tokenGenerator = { "groups-build-token-abcdefghijklmnopqr" },
+        )
+        val sessions = StudySessionsService(repository, deviceService)
+        val tasks = StudyBuildTasks(store, StudyService(ai), sessions)
+        val session = StudySessionResponse(
+            text = "Good morning.",
+            textLanguageTag = "en",
+            sentences = listOf(
+                StudySentence(
+                    text = "Good morning.",
+                    tokens = listOf(
+                        StudyToken(
+                            text = "morning",
+                            status = StudyTokenStatus.READY,
+                            exampleSentences = listOf(StudyExampleSentence("Every morning I walk.", "Chaque matin je marche.")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        store.create(
+            SavedStudySessionRecord(
+                id = "groups-once",
+                deviceTokenHash = "device-hash",
+                languageTag = "fr",
+                text = session.text,
+                textLanguageTag = session.textLanguageTag,
+                session = session,
+                createdAt = 1,
+                updatedAt = 1,
+                build = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            ),
+        )
+        val task = StudyBuildTask("groups-once", StudyBuildElement(StudyBuildElementKind.GROUPS))
+
+        tasks.execute(task)
+        tasks.execute(task)
+
+        assertEquals(1, requests.size)
+        assertEquals("Good morning.", requests.single().text)
+        assertEquals(listOf("Every morning I walk."), requests.single().examples.map { it.text })
+        val saved = assertNotNull(store.findById("groups-once")).session
+        assertEquals(1, saved.groups?.size)
+        assertEquals("Times of Day", saved.groups?.single()?.name)
+        assertEquals(true, saved.groupsAttempted)
+        assertEquals(false, saved.groupsFailed)
     }
 
     @Test

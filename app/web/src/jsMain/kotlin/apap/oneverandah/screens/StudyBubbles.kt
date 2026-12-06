@@ -12,15 +12,25 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import apap.oneverandah.Styles
 import apap.oneverandah.api.ChatApi
+import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyExpressGenerateRequest
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.i18n.Localization
 import apap.oneverandah.i18n.UiStrings
+import apap.oneverandah.state.StudyAudioCache
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.jetbrains.compose.web.attributes.ref
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
@@ -29,6 +39,7 @@ import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -44,14 +55,15 @@ internal const val STUDY_BUBBLES_PLAN_WINDOW = 8
 internal const val STUDY_BUBBLES_TARGET_VISIBLE = 12
 internal const val STUDY_BUBBLES_LANE_COUNT = 5
 
-internal const val STUDY_BUBBLES_BASE_SPEED = 0.052
-internal const val STUDY_BUBBLES_MAX_SPEED_BONUS = 0.13
-internal const val STUDY_BUBBLES_SPEED_RAMP_TAU_SECONDS = 120.0
+internal const val STUDY_BUBBLES_BASE_SPEED = 0.013
+internal const val STUDY_BUBBLES_MAX_SPEED_BONUS = 0.039
+internal const val STUDY_BUBBLES_SPEED_RAMP_TAU_SECONDS = 150.0
+internal const val STUDY_BUBBLES_SPACE_SPEED_MULTIPLIER = 3.0
 internal const val STUDY_BUBBLES_POP_DURATION_SECONDS = 0.36
 internal const val STUDY_BUBBLES_WRONG_FLASH_SECONDS = 0.36
+internal const val STUDY_BUBBLES_HURT_FLASH_SECONDS = 0.75
 private const val STUDY_BUBBLES_SPAWN_SPACING_MIN = 0.068
 private const val STUDY_BUBBLES_SPAWN_SPACING_MAX = 0.090
-private const val STUDY_BUBBLES_HURT_FLASH_SECONDS = 0.42
 private const val STUDY_BUBBLES_EXTRA_LIFE_TOAST_SECONDS = 1.1
 
 internal data class StudyBubbleSentence(
@@ -96,6 +108,135 @@ internal data class StudyBubbleTapOutcome(
     val result: StudyBubbleTapResult,
 )
 
+internal fun StudyBubbleTapResult.shouldSpeakBubbleText(): Boolean = when (this) {
+    StudyBubbleTapResult.CORRECT,
+    StudyBubbleTapResult.CORRECT_EXTRA_LIFE,
+    StudyBubbleTapResult.CORRECT_COMPLETE -> true
+    StudyBubbleTapResult.IGNORED,
+    StudyBubbleTapResult.WRONG,
+    StudyBubbleTapResult.WRONG_GAME_OVER -> false
+}
+
+internal fun studyBubblePreloadTexts(
+    sentences: List<StudyBubbleSentence>,
+    currentPrompt: StudyBubbleSentence? = null,
+): List<String> = buildList {
+    val seen = mutableSetOf<String>()
+    fun addIfValid(rawText: String?) {
+        val trimmed = rawText?.trim().orEmpty()
+        if (trimmed.isNotEmpty() && seen.add(trimmed)) {
+            add(trimmed)
+        }
+    }
+    addIfValid(currentPrompt?.targetText)
+    sentences.forEach { addIfValid(it.targetText) }
+}
+
+internal class StudyBubblesSpeechController(
+    private val scope: CoroutineScope,
+    private val textLanguageTag: String,
+    private val lookupCachedUrl: (SpeechRequest) -> String? = { request ->
+        StudyAudioCache.get(request)?.let(StudyAudioCache::dataUrl)
+    },
+    private val fetchSpeechUrl: suspend (SpeechRequest) -> String = ::loadStudySpeechDataUrl,
+    private val primePlayback: () -> Unit = ::primeStudyAudioPlayback,
+    private val playSpeech: (String) -> Unit = { url -> playAudio(url, restart = true) },
+    private val stopSpeech: () -> Unit = ::stopActiveStudyAudio,
+) {
+    private val speechUrls = mutableMapOf<String, String>()
+    private val inFlightRequests = mutableMapOf<String, Deferred<String?>>()
+    private var requestVersion = 0
+
+    fun cachedUrl(rawText: String): String? {
+        val spokenText = rawText.trim()
+        if (spokenText.isEmpty()) return null
+        speechUrls[spokenText]?.let { return it }
+        val cached = lookupCachedUrl(SpeechRequest(spokenText, textLanguageTag)) ?: return null
+        speechUrls[spokenText] = cached
+        return cached
+    }
+
+    suspend fun loadUrl(rawText: String): String? {
+        val spokenText = rawText.trim()
+        if (spokenText.isEmpty()) return null
+        cachedUrl(spokenText)?.let { return it }
+        val existing = inFlightRequests[spokenText]
+        val deferred = if (existing != null && !existing.isCancelled) {
+            existing
+        } else {
+            scope.async {
+                try {
+                    fetchSpeechUrl(SpeechRequest(spokenText, textLanguageTag))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null
+                }
+            }.also { inFlightRequests[spokenText] = it }
+        }
+        return try {
+            deferred.await()?.also { speechUrls[spokenText] = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (deferred.isCompleted && inFlightRequests[spokenText] === deferred) {
+                inFlightRequests.remove(spokenText)
+            }
+        }
+    }
+
+    suspend fun preload(
+        sentences: List<StudyBubbleSentence>,
+        currentPrompt: StudyBubbleSentence? = null,
+    ) {
+        val texts = studyBubblePreloadTexts(sentences, currentPrompt)
+        if (texts.isEmpty()) return
+        val semaphore = Semaphore(3)
+        coroutineScope {
+            texts.map { text ->
+                async {
+                    if (cachedUrl(text) == null) {
+                        semaphore.withPermit {
+                            loadUrl(text)
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    fun prepareGesture() {
+        primePlayback()
+    }
+
+    fun reset() {
+        requestVersion += 1
+        stopSpeech()
+    }
+
+    fun onTapOutcome(tappedText: String, result: StudyBubbleTapResult) {
+        if (!result.shouldSpeakBubbleText()) return
+        val spokenText = tappedText.trim()
+        if (spokenText.isEmpty()) return
+        requestVersion += 1
+        val version = requestVersion
+        val immediate = cachedUrl(spokenText)
+        if (immediate != null) {
+            playSpeech(immediate)
+            return
+        }
+        primePlayback()
+        scope.launch {
+            val url = loadUrl(spokenText) ?: return@launch
+            if (requestVersion == version) {
+                playSpeech(url)
+            }
+        }
+    }
+}
+
 internal data class StudyBubblesGameState(
     val phase: StudyBubblesPhase = StudyBubblesPhase.READY,
     val sentences: List<StudyBubbleSentence> = emptyList(),
@@ -110,6 +251,7 @@ internal data class StudyBubblesGameState(
     val nextBubbleId: Int = 1,
     val lastSpawnLane: Int = -1,
     val hurtFlashSeconds: Double = 0.0,
+    val hurtCount: Int = 0,
     val extraLifeFlashSeconds: Double = 0.0,
     val missCount: Int = 0,
 )
@@ -127,8 +269,8 @@ private data class PopDropletVector(val dxPx: Int, val dyPx: Int)
 private val POP_DROPLET_VECTORS: List<PopDropletVector> = (0 until 6).map { index ->
     val angle = index * (2.0 * PI / 6.0) + 0.35
     PopDropletVector(
-        dxPx = (cos(angle) * 34.0).roundToInt(),
-        dyPx = (sin(angle) * 26.0).roundToInt(),
+        dxPx = (cos(angle) * 54.0).roundToInt(),
+        dyPx = (sin(angle) * 42.0).roundToInt(),
     )
 }
 
@@ -193,11 +335,81 @@ internal fun buildStudyBubblePlanWindow(
     return (distractors + PlannedBubbleEntry(sentence = correctSentence, armForMiss = true)).shuffled(random)
 }
 
+internal fun isStudyBubblesBoostKey(key: String?, code: String? = null): Boolean {
+    if (code == "Space") return true
+    val normalized = key ?: return false
+    return normalized == " " || normalized.equals("Spacebar", ignoreCase = true)
+}
+
+private fun isStudyBubblesTypingTarget(): Boolean {
+    val el = document.activeElement as? HTMLElement ?: return false
+    val tag = el.tagName.lowercase()
+    if (tag == "input" || tag == "textarea" || tag == "select") return true
+    return el.isContentEditable
+}
+
+private fun plannedDistractors(
+    sentences: List<StudyBubbleSentence>,
+    prompt: StudyBubbleSentence,
+    count: Int,
+    random: Random,
+): List<PlannedBubbleEntry> {
+    if (count <= 0) return emptyList()
+    val promptKey = normalizeStudyBubbleText(prompt.targetText)
+    val pool = sentences.filterNot { normalizeStudyBubbleText(it.targetText) == promptKey }
+        .ifEmpty { sentences }
+    val picked = mutableListOf<PlannedBubbleEntry>()
+    while (picked.size < count) {
+        pool.shuffled(random).forEach { candidate ->
+            if (picked.size < count) {
+                picked += PlannedBubbleEntry(sentence = candidate, armForMiss = false)
+            }
+        }
+    }
+    return picked
+}
+
+/**
+ * Keeps at least [STUDY_BUBBLES_PLAN_WINDOW] bubbles planned ahead, with the
+ * current correct sentence guaranteed among those next 8.
+ */
+internal fun ensureStudyBubblesPlannedAhead(
+    sentences: List<StudyBubbleSentence>,
+    prompt: StudyBubbleSentence,
+    queue: List<PlannedBubbleEntry>,
+    random: Random = Random.Default,
+): List<PlannedBubbleEntry> {
+    if (sentences.isEmpty()) return emptyList()
+    val promptKey = normalizeStudyBubbleText(prompt.targetText)
+    fun isCorrect(entry: PlannedBubbleEntry): Boolean =
+        normalizeStudyBubbleText(entry.sentence.targetText) == promptKey
+
+    var nextQueue = queue
+    if (!nextQueue.take(STUDY_BUBBLES_PLAN_WINDOW).any(::isCorrect)) {
+        val window = buildStudyBubblePlanWindow(sentences, prompt, random)
+        nextQueue = window + nextQueue.filterNot { it.armForMiss && isCorrect(it) }
+    }
+    if (nextQueue.size < STUDY_BUBBLES_PLAN_WINDOW) {
+        nextQueue += plannedDistractors(
+            sentences = sentences,
+            prompt = prompt,
+            count = STUDY_BUBBLES_PLAN_WINDOW - nextQueue.size,
+            random = random,
+        )
+    }
+    return nextQueue
+}
+
 internal fun studyBubbleSpeed(elapsedSeconds: Double): Double {
     val t = elapsedSeconds.coerceAtLeast(0.0)
     return STUDY_BUBBLES_BASE_SPEED +
         STUDY_BUBBLES_MAX_SPEED_BONUS * (1.0 - exp(-t / STUDY_BUBBLES_SPEED_RAMP_TAU_SECONDS))
 }
+
+internal fun studyBubbleTravelSpeed(
+    elapsedSeconds: Double,
+    speedMultiplier: Double = 1.0,
+): Double = studyBubbleSpeed(elapsedSeconds) * speedMultiplier.coerceAtLeast(0.0)
 
 internal fun isStudyBubbleVisible(bubble: StudyBubbleItem): Boolean =
     !bubble.popping && bubble.x > 0.0 && bubble.x <= 1.0
@@ -221,7 +433,7 @@ private fun chooseNextBubbleLane(
         active.filter { it.lane == lane }.maxOfOrNull { it.x } ?: -1.0
     }
     val roomyLanes = (0 until STUDY_BUBBLES_LANE_COUNT).filter { lane ->
-        lane != lastLane && (spawnX - (laneRightmost[lane] ?: -1.0)) >= 0.34
+        lane != lastLane && (spawnX - (laneRightmost[lane] ?: -1.0)) >= 0.38
     }
     if (roomyLanes.isNotEmpty()) {
         return roomyLanes[random.nextInt(roomyLanes.size)]
@@ -243,7 +455,7 @@ private fun createBubbleItem(
     random: Random,
 ): StudyBubbleItem {
     val lane = chooseNextBubbleLane(existingBubbles, x, lastLane, random)
-    val jitterY = random.nextDouble(-2.0, 2.0)
+    val jitterY = random.nextDouble(-1.2, 1.2)
     return StudyBubbleItem(
         id = id,
         sentenceId = entry.sentence.id,
@@ -251,7 +463,7 @@ private fun createBubbleItem(
         x = x,
         lane = lane,
         yPercent = (laneCenterYPercent(lane) + jitterY).coerceIn(10.0, 86.0),
-        speedFactor = random.nextDouble(0.95, 1.05),
+        speedFactor = random.nextDouble(0.97, 1.03),
         bobPhase = random.nextDouble(0.0, 2.0 * PI),
         forgiveExit = !entry.armForMiss,
     )
@@ -277,30 +489,27 @@ internal fun startStudyBubblesGame(
     val firstPrompt = chooseNextBubblePrompt(sentences, emptyMap(), null, random)
         ?: return StudyBubblesGameState(phase = StudyBubblesPhase.READY)
 
-    val distractorPool = sentences.filterNot { it.id == firstPrompt.id }.ifEmpty { sentences }
-    val initialPrefixCount = STUDY_BUBBLES_TARGET_VISIBLE - STUDY_BUBBLES_PLAN_WINDOW
-    val prefixEntries = mutableListOf<PlannedBubbleEntry>()
-    while (prefixEntries.size < initialPrefixCount) {
-        distractorPool.shuffled(random).forEach { candidate ->
-            if (prefixEntries.size < initialPrefixCount) {
-                prefixEntries += PlannedBubbleEntry(sentence = candidate, armForMiss = false)
-            }
-        }
-    }
     val firstWindow = buildStudyBubblePlanWindow(sentences, firstPrompt, random)
-    val initialEntries = prefixEntries + firstWindow
+    val suffixCount = (STUDY_BUBBLES_TARGET_VISIBLE - STUDY_BUBBLES_PLAN_WINDOW).coerceAtLeast(0)
+    val suffixEntries = plannedDistractors(sentences, firstPrompt, suffixCount, random)
+    val initialEntries = firstWindow + suffixEntries
 
     val initialBubbles = mutableListOf<StudyBubbleItem>()
     var nextId = 1
     var lastLane = -1
     initialEntries.forEachIndexed { index, entry ->
-        val x = 0.14 + index * 0.076
+        val x = 0.08 + index * 0.08
         val bubble = createBubbleItem(nextId++, entry, x, initialBubbles, lastLane, random)
         initialBubbles += bubble
         lastLane = bubble.lane
     }
 
-    val nextQueue = buildStudyBubblePlanWindow(sentences, firstPrompt, random)
+    val nextQueue = ensureStudyBubblesPlannedAhead(
+        sentences = sentences,
+        prompt = firstPrompt,
+        queue = emptyList(),
+        random = random,
+    )
     return StudyBubblesGameState(
         phase = StudyBubblesPhase.PLAYING,
         sentences = sentences,
@@ -347,6 +556,7 @@ internal fun tapStudyBubble(
             lives = nextLives,
             bubbles = updatedBubbles,
             hurtFlashSeconds = STUDY_BUBBLES_HURT_FLASH_SECONDS,
+            hurtCount = state.hurtCount + 1,
         )
         val result = if (nextLives == 0) {
             StudyBubbleTapResult.WRONG_GAME_OVER
@@ -402,7 +612,12 @@ internal fun tapStudyBubble(
 
     val nextPrompt = chooseNextBubblePrompt(state.sentences, newTapCounts, prompt.id, random)
     val nextQueue = if (nextPrompt != null) {
-        buildStudyBubblePlanWindow(state.sentences, nextPrompt, random)
+        ensureStudyBubblesPlannedAhead(
+            sentences = state.sentences,
+            prompt = nextPrompt,
+            queue = emptyList(),
+            random = random,
+        )
     } else {
         emptyList()
     }
@@ -419,6 +634,7 @@ internal fun tapStudyBubble(
             correctTaps = newCorrectTaps,
             bubbles = updatedBubbles,
             plannedQueue = nextQueue,
+            distanceUntilNextSpawn = 0.0,
             extraLifeFlashSeconds = if (gainedHeart) STUDY_BUBBLES_EXTRA_LIFE_TOAST_SECONDS else state.extraLifeFlashSeconds,
         ),
         result = outcomeResult,
@@ -429,6 +645,7 @@ internal fun stepStudyBubbles(
     state: StudyBubblesGameState,
     dtSeconds: Double,
     random: Random = Random.Default,
+    speedMultiplier: Double = 1.0,
 ): StudyBubblesGameState {
     if (state.phase != StudyBubblesPhase.PLAYING) return state
     val dt = dtSeconds.coerceAtLeast(0.0)
@@ -437,7 +654,7 @@ internal fun stepStudyBubbles(
     val prompt = state.currentPrompt ?: return state
     val promptKey = normalizeStudyBubbleText(prompt.targetText)
     val newElapsed = state.elapsedSeconds + dt
-    val speed = studyBubbleSpeed(newElapsed)
+    val speed = studyBubbleTravelSpeed(newElapsed, speedMultiplier)
 
     var lives = state.lives
     var missedRightBubble = false
@@ -468,6 +685,7 @@ internal fun stepStudyBubbles(
     } else {
         (state.hurtFlashSeconds - dt).coerceAtLeast(0.0)
     }
+    val nextHurtCount = state.hurtCount + if (missedRightBubble) 1 else 0
     val nextExtraLifeFlash = (state.extraLifeFlashSeconds - dt).coerceAtLeast(0.0)
     val nextMissCount = state.missCount + if (missedRightBubble) 1 else 0
 
@@ -478,6 +696,7 @@ internal fun stepStudyBubbles(
             elapsedSeconds = newElapsed,
             bubbles = survivingBubbles,
             hurtFlashSeconds = nextHurtFlash,
+            hurtCount = nextHurtCount,
             extraLifeFlashSeconds = nextExtraLifeFlash,
             missCount = nextMissCount,
         )
@@ -492,7 +711,7 @@ internal fun stepStudyBubbles(
             it.armForMiss && normalizeStudyBubbleText(it.sentence.targetText) == promptKey
         }
         if (!armedOnScreen && !armedInQueue) {
-            queue = buildStudyBubblePlanWindow(state.sentences, prompt, random)
+            queue = ensureStudyBubblesPlannedAhead(state.sentences, prompt, emptyList(), random)
         }
     }
 
@@ -501,9 +720,7 @@ internal fun stepStudyBubbles(
     var lastLane = state.lastSpawnLane
 
     while (spawnDist <= 0.0 && state.sentences.isNotEmpty()) {
-        if (queue.isEmpty()) {
-            queue = buildStudyBubblePlanWindow(state.sentences, prompt, random)
-        }
+        queue = ensureStudyBubblesPlannedAhead(state.sentences, prompt, queue, random)
         val entry = queue.firstOrNull() ?: break
         queue = queue.drop(1)
         val overshoot = (-spawnDist).coerceIn(0.0, 0.03)
@@ -512,6 +729,10 @@ internal fun stepStudyBubbles(
         survivingBubbles += spawned
         lastLane = spawned.lane
         spawnDist += nextSpawnSpacing(random)
+    }
+
+    if (state.sentences.isNotEmpty()) {
+        queue = ensureStudyBubblesPlannedAhead(state.sentences, prompt, queue, random)
     }
 
     return state.copy(
@@ -523,9 +744,35 @@ internal fun stepStudyBubbles(
         nextBubbleId = nextId,
         lastSpawnLane = lastLane,
         hurtFlashSeconds = nextHurtFlash,
+        hurtCount = nextHurtCount,
         extraLifeFlashSeconds = nextExtraLifeFlash,
         missCount = nextMissCount,
     )
+}
+
+internal fun studyBubbleStyleValue(
+    bubble: StudyBubbleItem,
+    elapsedSeconds: Double,
+): String {
+    val bobOffsetPx = sin(elapsedSeconds * 1.9 + bubble.bobPhase) * 5.0
+    val wrongShakePx = if (bubble.wrongFlashSeconds > 0.0) {
+        val progress = 1.0 - (bubble.wrongFlashSeconds / STUDY_BUBBLES_WRONG_FLASH_SECONDS)
+        sin(progress * PI * 4.0) * 8.0
+    } else {
+        0.0
+    }
+    val scale = if (bubble.popping) {
+        val popProgress = (bubble.popElapsedSeconds / STUDY_BUBBLES_POP_DURATION_SECONDS)
+            .coerceIn(0.0, 1.0)
+        1.0 + 0.34 * popProgress
+    } else {
+        1.0
+    }
+    val xCqw = bubble.x * 100.0
+    val translateXPercent = (bubble.x - 1.0) * 100.0
+    return "top:${bubble.yPercent}%;" +
+        "transform:translate3d(calc(${xCqw}cqw + ${translateXPercent}% + ${wrongShakePx}px)," +
+        "calc(-50% + ${bobOffsetPx}px),0) scale($scale)"
 }
 
 internal fun buildStudyBubbleStars(
@@ -557,6 +804,12 @@ internal fun StudyBubblesTab(
     val vocabulary = remember(session) { collectExpressVocabulary(session) }
     val sentences = remember(session) { collectStudyBubbleSentences(session) }
     val stars = remember { buildStudyBubbleStars() }
+    val speechController = remember(session.text, session.textLanguageTag) {
+        StudyBubblesSpeechController(
+            scope = scope,
+            textLanguageTag = session.textLanguageTag,
+        )
+    }
 
     var generating by remember(session.text) { mutableStateOf(false) }
     var generateError by remember(session.text) { mutableStateOf<String?>(null) }
@@ -567,8 +820,11 @@ internal fun StudyBubblesTab(
 
     var shellElement by remember { mutableStateOf<HTMLElement?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
+    var speedBoost by remember { mutableStateOf(false) }
     val latestFullscreen by rememberUpdatedState(isFullscreen)
     val latestShell by rememberUpdatedState(shellElement)
+    val latestSpeedBoost by rememberUpdatedState(speedBoost)
+    val latestPhase by rememberUpdatedState(state.phase)
 
     val meaningsStillLoading = anyLoading || session.sentences.any { sentence ->
         sentence.tokens.any { it.status == StudyTokenStatus.PENDING }
@@ -623,6 +879,18 @@ internal fun StudyBubblesTab(
         }
     }
 
+    LaunchedEffect(session.text, session.textLanguageTag, sentences, meaningsStillLoading) {
+        if (!meaningsStillLoading && sentences.isNotEmpty()) {
+            speechController.preload(sentences, state.currentPrompt)
+        }
+    }
+
+    DisposableEffect(speechController) {
+        onDispose {
+            speechController.reset()
+        }
+    }
+
     LaunchedEffect(state.missCount) {
         if (state.missCount > 0) {
             if (state.phase == StudyBubblesPhase.GAME_OVER) {
@@ -648,7 +916,12 @@ internal fun StudyBubblesTab(
             if (prev != null) {
                 val dt = ((nowMs - prev) / 1_000.0).coerceIn(0.0, 0.1)
                 if (dt > 0.0) {
-                    state = stepStudyBubbles(state, dt)
+                    val multiplier = if (latestSpeedBoost) {
+                        STUDY_BUBBLES_SPACE_SPEED_MULTIPLIER
+                    } else {
+                        1.0
+                    }
+                    state = stepStudyBubbles(state, dt, speedMultiplier = multiplier)
                 }
             }
             if (active && state.phase == StudyBubblesPhase.PLAYING) {
@@ -664,12 +937,32 @@ internal fun StudyBubblesTab(
     }
 
     DisposableEffect(Unit) {
-        val onKey: (Event) -> Unit = { event ->
-            val key = event.asDynamic().key as? String
+        val onKeyDown: (Event) -> Unit = { event ->
+            val keyboard = event.unsafeCast<KeyboardEvent>()
+            val key = keyboard.key
             if ((key == "Escape" || key == "Esc") && latestFullscreen) {
                 isFullscreen = false
                 exitWatchFullscreen()
             }
+            if (
+                isStudyBubblesBoostKey(key, keyboard.code) &&
+                latestPhase == StudyBubblesPhase.PLAYING &&
+                !isStudyBubblesTypingTarget()
+            ) {
+                keyboard.preventDefault()
+                if (!keyboard.repeat) {
+                    speedBoost = true
+                }
+            }
+        }
+        val onKeyUp: (Event) -> Unit = { event ->
+            val keyboard = event.unsafeCast<KeyboardEvent>()
+            if (isStudyBubblesBoostKey(keyboard.key, keyboard.code)) {
+                speedBoost = false
+            }
+        }
+        val onBlur: (Event) -> Unit = {
+            speedBoost = false
         }
         val onFullscreen: (Event) -> Unit = {
             val current = currentFullscreenElement()
@@ -679,14 +972,19 @@ internal fun StudyBubblesTab(
                 latestFullscreen && current == null -> isFullscreen = false
             }
         }
-        window.addEventListener("keydown", onKey)
+        window.addEventListener("keydown", onKeyDown)
+        window.addEventListener("keyup", onKeyUp)
+        window.addEventListener("blur", onBlur)
         document.addEventListener("fullscreenchange", onFullscreen)
         document.addEventListener("webkitfullscreenchange", onFullscreen)
         onDispose {
-            window.removeEventListener("keydown", onKey)
+            window.removeEventListener("keydown", onKeyDown)
+            window.removeEventListener("keyup", onKeyUp)
+            window.removeEventListener("blur", onBlur)
             document.removeEventListener("fullscreenchange", onFullscreen)
             document.removeEventListener("webkitfullscreenchange", onFullscreen)
             if (latestShell != null && currentFullscreenElement() === latestShell) exitWatchFullscreen()
+            speedBoost = false
         }
     }
 
@@ -722,6 +1020,7 @@ internal fun StudyBubblesTab(
                     }
                     Span(attrs = {
                         classes(Styles.studyBubblesLives)
+                        if (state.hurtFlashSeconds > 0.0) classes(Styles.studyBubblesLivesHurt)
                         attr("aria-label", copy.livesLabel(state.lives, STUDY_BUBBLES_MAX_LIVES))
                     }) {
                         repeat(STUDY_BUBBLES_MAX_LIVES) { heartIndex ->
@@ -754,9 +1053,23 @@ internal fun StudyBubblesTab(
 
         Div(attrs = {
             classes(Styles.studyBubblesStage)
-            if (state.hurtFlashSeconds > 0.0) classes(Styles.studyBubblesStageHurt)
+            if (state.hurtFlashSeconds > 0.0) {
+                if (state.hurtCount % 2 == 0) {
+                    classes(Styles.studyBubblesStageHurtAlt)
+                } else {
+                    classes(Styles.studyBubblesStageHurt)
+                }
+            }
         }) {
             Div(attrs = { classes(Styles.studyBubblesSky) }) {
+                if (state.hurtFlashSeconds > 0.0) {
+                    key(state.hurtCount) {
+                        Div(attrs = {
+                            classes(Styles.studyBubblesSkyHurtFlash)
+                            attr("aria-hidden", "true")
+                        })
+                    }
+                }
                 Div(attrs = {
                     classes(Styles.studyBubblesMoon)
                     attr("aria-hidden", "true")
@@ -785,25 +1098,7 @@ internal fun StudyBubblesTab(
 
                 state.bubbles.forEach { bubble ->
                     key(bubble.id) {
-                        val bobOffsetPx = sin(state.elapsedSeconds * 1.9 + bubble.bobPhase) * 5.0
-                        val wrongShakePx = if (bubble.wrongFlashSeconds > 0.0) {
-                            val progress = 1.0 - (bubble.wrongFlashSeconds / STUDY_BUBBLES_WRONG_FLASH_SECONDS)
-                            sin(progress * PI * 4.0) * 6.0
-                        } else {
-                            0.0
-                        }
-                        val scale = if (bubble.popping) {
-                            val popProgress = (bubble.popElapsedSeconds / STUDY_BUBBLES_POP_DURATION_SECONDS)
-                                .coerceIn(0.0, 1.0)
-                            1.0 + 0.34 * popProgress
-                        } else {
-                            1.0
-                        }
-                        val xPercent = bubble.x * 100.0
-                        val translateXPercent = (bubble.x - 1.0) * 100.0
-                        val styleValue = "left:${xPercent}%;top:${bubble.yPercent}%;" +
-                            "transform:translate3d(calc(${translateXPercent}% + ${wrongShakePx}px)," +
-                            "calc(-50% + ${bobOffsetPx}px),0) scale($scale)"
+                        val styleValue = studyBubbleStyleValue(bubble, state.elapsedSeconds)
 
                         Button(attrs = {
                             classes(Styles.studyBubblesItem)
@@ -819,6 +1114,7 @@ internal fun StudyBubblesTab(
                                 BubblesSfx.unlock()
                                 val outcome = tapStudyBubble(state, bubble.id)
                                 state = outcome.state
+                                speechController.onTapOutcome(bubble.targetText, outcome.result)
                                 when (outcome.result) {
                                     StudyBubbleTapResult.CORRECT -> BubblesSfx.pop()
                                     StudyBubbleTapResult.CORRECT_EXTRA_LIFE -> {
@@ -900,6 +1196,7 @@ internal fun StudyBubblesTab(
                                     attr("type", "button")
                                     onClick {
                                         BubblesSfx.unlock()
+                                        speechController.prepareGesture()
                                         state = startStudyBubblesGame(sentences)
                                     }
                                 }) { Text(copy.start) }
@@ -918,6 +1215,8 @@ internal fun StudyBubblesTab(
                                     attr("type", "button")
                                     onClick {
                                         BubblesSfx.unlock()
+                                        speechController.reset()
+                                        speechController.prepareGesture()
                                         gameNonce += 1
                                         state = startStudyBubblesGame(sentences)
                                     }
@@ -937,6 +1236,8 @@ internal fun StudyBubblesTab(
                                     attr("type", "button")
                                     onClick {
                                         BubblesSfx.unlock()
+                                        speechController.reset()
+                                        speechController.prepareGesture()
                                         gameNonce += 1
                                         state = startStudyBubblesGame(sentences)
                                     }
@@ -1035,11 +1336,13 @@ private object BubblesSfx {
     }
 
     fun wrong() {
-        sweep(startFreq = 195.0, endFreq = 135.0, durationMs = 150, volume = 0.06, waveType = "triangle")
+        sweep(startFreq = 195.0, endFreq = 110.0, durationMs = 240, volume = 0.11, waveType = "sawtooth")
+        sweep(startFreq = 125.0, endFreq = 72.0, durationMs = 260, volume = 0.10, startDelayMs = 30)
     }
 
     fun miss() {
-        sweep(startFreq = 260.0, endFreq = 145.0, durationMs = 210, volume = 0.065)
+        sweep(startFreq = 250.0, endFreq = 115.0, durationMs = 280, volume = 0.11, waveType = "triangle")
+        sweep(startFreq = 135.0, endFreq = 78.0, durationMs = 290, volume = 0.10, startDelayMs = 45)
     }
 
     fun extraLife() {

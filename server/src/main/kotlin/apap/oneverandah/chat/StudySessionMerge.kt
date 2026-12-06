@@ -26,11 +26,17 @@ object StudySessionMerge {
                 examScene = stored.session.examScene ?: incoming.session.examScene,
                 talkWorld = null,
                 comprehendWorld = null,
+                groups = null,
+                groupsAttempted = false,
+                groupsFailed = false,
             )
         } else {
             incoming.session.copy(
                 talkWorld = null,
                 comprehendWorld = null,
+                groups = null,
+                groupsAttempted = false,
+                groupsFailed = false,
             )
         }
         return incoming.copy(
@@ -108,6 +114,11 @@ object StudySessionMerge {
                     stored.describe != null || incoming.describe != null,
             describeFailed = (stored.describe == null && incoming.describe == null) &&
                     (stored.describeFailed || incoming.describeFailed),
+            groups = stored.groups ?: incoming.groups,
+            groupsAttempted = stored.groupsAttempted || incoming.groupsAttempted ||
+                    stored.groups != null || incoming.groups != null,
+            groupsFailed = (stored.groups == null && incoming.groups == null) &&
+                    (stored.groupsFailed || incoming.groupsFailed),
         )
     }
 

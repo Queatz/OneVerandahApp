@@ -59,6 +59,9 @@ import apap.oneverandah.api.StudyInspectionRequest
 import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.STUDY_DESCRIBE_PASSAGE_COUNT
+import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyWordGroup
+import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyQaResponse
 import apap.oneverandah.api.StudySessionRequest
@@ -375,6 +378,8 @@ interface StudyAiClient {
         StudyInspection(translation = "", sentences = emptyList())
     suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> =
         throw UnsupportedOperationException("Study Describe generation is not implemented by this AI client")
+    suspend fun generateStudyGroups(request: StudyGroupsRequest): List<StudyWordGroup> =
+        throw UnsupportedOperationException("Study Groups generation is not implemented by this AI client")
 
     /**
      * Turns a learner prompt into the study text they meant (e.g. generate
@@ -537,6 +542,50 @@ class StudyService(
             require(sentences.isNotEmpty()) { "Study Describe passage ${index + 1} must include sentence mappings" }
             passage.copy(title = title, text = text, translation = translation, sentences = sentences)
         }
+    }
+
+    suspend fun generateStudyGroups(rawRequest: StudyGroupsRequest): List<StudyWordGroup> {
+        val request = requireNotNull(rawRequest.normalizedOrNull()) {
+            "Study Groups requires non-blank study text"
+        }
+        val generated = aiClient.generateStudyGroups(request)
+        if (generated.isEmpty()) return emptyList()
+        val normalized = generated.mapNotNull { group ->
+            val name = group.name.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val category = group.category.trim()
+            val usageNote = group.usageNote?.trim()
+                ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            val itemsByWord = linkedMapOf<String, StudyWordGroupItem>()
+            group.items.forEach { item ->
+                val text = item.text.trim().takeIf(String::isNotEmpty) ?: return@forEach
+                val gloss = item.gloss.trim().takeIf(String::isNotEmpty) ?: return@forEach
+                val emoji = item.emoji.trim().ifEmpty { "🔹" }
+                val existing = itemsByWord[text]
+                itemsByWord[text] = if (existing == null) {
+                    StudyWordGroupItem(
+                        text = text,
+                        gloss = gloss,
+                        emoji = emoji,
+                        inSession = item.inSession,
+                    )
+                } else {
+                    existing.copy(inSession = existing.inSession || item.inSession)
+                }
+            }
+            val items = itemsByWord.values.take(8)
+            if (items.size < 2) return@mapNotNull null
+            StudyWordGroup(
+                name = name,
+                category = category,
+                isOrdered = group.isOrdered,
+                items = items,
+                usageNote = usageNote,
+            )
+        }
+        require(normalized.isNotEmpty()) {
+            "Study Groups must contain valid groupings when non-empty"
+        }
+        return normalized
     }
 
     suspend fun prepareText(rawRequest: StudyBuildRequest): String {

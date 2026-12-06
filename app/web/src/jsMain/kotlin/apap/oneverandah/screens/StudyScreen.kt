@@ -41,6 +41,8 @@ import apap.oneverandah.api.SpeechTimingAligner
 import apap.oneverandah.api.SpeechWordTiming
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyDescribePassage
+import apap.oneverandah.api.StudyWordGroup
+import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudyInspectionToken
@@ -693,6 +695,7 @@ fun StudyScreen(
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
                 StudyBuildElementKind.INSPECTION,
                 StudyBuildElementKind.DESCRIBE,
+                StudyBuildElementKind.GROUPS,
                 -> Unit
             }
         }
@@ -732,6 +735,7 @@ fun StudyScreen(
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
                 StudyBuildElementKind.INSPECTION,
                 StudyBuildElementKind.DESCRIBE,
+                StudyBuildElementKind.GROUPS,
                 -> Unit
             }
         }
@@ -938,6 +942,7 @@ fun StudyScreen(
         onComplete: () -> Unit = {},
     ) {
         val retryingDescribe = elements.any { it.kind == StudyBuildElementKind.DESCRIBE }
+        val retryingGroups = elements.any { it.kind == StudyBuildElementKind.GROUPS }
         val persistedSessionId = resolveStudyBuildSessionId(
             mappedSessionId = studyPersistedBySourceId[messageId],
             activeSessionId = activeStudySessionItem?.id,
@@ -951,6 +956,13 @@ fun StudyScreen(
                     replaceStudySession(messageId, it.copy(describeAttempted = true, describeFailed = true))
                 }
             }
+            if (retryingGroups) {
+                val current = studyCache[messageId]
+                    ?: studySession?.takeIf { studyTarget?.id == messageId }
+                current?.let {
+                    replaceStudySession(messageId, it.copy(groupsAttempted = true, groupsFailed = true))
+                }
+            }
             onComplete()
             return
         }
@@ -958,6 +970,11 @@ fun StudyScreen(
             val current = studyCache[messageId]
                 ?: studySession?.takeIf { studyTarget?.id == messageId }
             current?.let { replaceStudySession(messageId, it.copy(describeAttempted = true, describeFailed = false)) }
+        }
+        if (retryingGroups) {
+            val current = studyCache[messageId]
+                ?: studySession?.takeIf { studyTarget?.id == messageId }
+            current?.let { replaceStudySession(messageId, it.copy(groupsAttempted = true, groupsFailed = false)) }
         }
         scope.launch {
             try {
@@ -974,6 +991,11 @@ fun StudyScreen(
                     val current = studyCache[messageId]
                         ?: studySession?.takeIf { studyTarget?.id == messageId }
                     current?.let { replaceStudySession(messageId, it.copy(describeFailed = true)) }
+                }
+                if (retryingGroups) {
+                    val current = studyCache[messageId]
+                        ?: studySession?.takeIf { studyTarget?.id == messageId }
+                    current?.let { replaceStudySession(messageId, it.copy(groupsFailed = true)) }
                 }
             } finally {
                 onComplete()
@@ -1482,6 +1504,29 @@ fun StudyScreen(
                         )
                     }
                 },
+                onOpenGroups = {
+                    val target = studyTarget ?: return@StudySessionPane
+                    val current = studyCache[target.id]
+                        ?: studySession?.takeIf { studyTarget?.id == target.id }
+                    if (current?.groups == null && (current?.groupsAttempted != true || current.groupsFailed)) {
+                        retryStudyBuildElements(
+                            target.id,
+                            listOf(StudyBuildElement(StudyBuildElementKind.GROUPS)),
+                        )
+                    }
+                },
+                onRetryGroups = { onComplete ->
+                    val target = studyTarget
+                    if (target == null) {
+                        onComplete()
+                    } else {
+                        retryStudyBuildElements(
+                            target.id,
+                            listOf(StudyBuildElement(StudyBuildElementKind.GROUPS)),
+                            onComplete,
+                        )
+                    }
+                },
                 onPlayScenarioUpdate = { scenarioId, transform ->
                     val targetId = studyTarget?.id ?: return@StudySessionPane
                     updatePlayScenario(targetId, scenarioId, transform)
@@ -1567,6 +1612,7 @@ internal fun mergeStudySessionSnapshot(
     }
     val inspection = current.inspection ?: incoming.inspection
     val describe = current.describe ?: incoming.describe
+    val groups = current.groups ?: incoming.groups
     return incoming.copy(
         qa = mergeStudyQaTurns(current.qa, incoming.qa),
         inspection = inspection,
@@ -1575,6 +1621,9 @@ internal fun mergeStudySessionSnapshot(
         describe = describe,
         describeAttempted = current.describeAttempted || incoming.describeAttempted || describe != null,
         describeFailed = describe == null && incoming.describeFailed,
+        groups = groups,
+        groupsAttempted = current.groupsAttempted || incoming.groupsAttempted || groups != null,
+        groupsFailed = groups == null && incoming.groupsFailed,
     )
 }
 
@@ -1588,6 +1637,9 @@ internal fun resolveStudyBuildSessionId(
 
 internal fun shouldShowDescribeLoading(session: StudySessionResponse, retrying: Boolean): Boolean =
     session.describe == null && (retrying || !session.describeFailed)
+
+internal fun shouldShowGroupsLoading(session: StudySessionResponse, retrying: Boolean): Boolean =
+    session.groups == null && (retrying || !session.groupsFailed)
 
 
 @Composable
@@ -2111,6 +2163,8 @@ private fun StudySessionPane(
     onOpenTalk: () -> Unit,
     onOpenDescribe: () -> Unit,
     onRetryDescribe: ((() -> Unit) -> Unit),
+    onOpenGroups: () -> Unit,
+    onRetryGroups: ((() -> Unit) -> Unit),
     onPlayScenarioUpdate: (String, (StudyPlayScenario) -> StudyPlayScenario) -> Unit,
     onPlayMessageImage: (scenarioId: String, imageId: String, imageUrl: String?) -> Unit,
     onPracticeSentences: (List<StudyExampleSentence>) -> Unit,
@@ -2174,6 +2228,8 @@ private fun StudySessionPane(
                         onOpenTalk = onOpenTalk,
                         onOpenDescribe = onOpenDescribe,
                         onRetryDescribe = onRetryDescribe,
+                        onOpenGroups = onOpenGroups,
+                        onRetryGroups = onRetryGroups,
                         onRetryExam = onRetryExam,
                         strings = strings,
                         onRetrySentence = onRetrySentence,
@@ -2305,6 +2361,8 @@ private fun StudySessionContent(
     onOpenTalk: () -> Unit,
     onOpenDescribe: () -> Unit,
     onRetryDescribe: ((() -> Unit) -> Unit),
+    onOpenGroups: () -> Unit,
+    onRetryGroups: ((() -> Unit) -> Unit),
     strings: UiStrings,
     onRetrySentence: (Int) -> Unit,
     onRetryImage: (Int) -> Unit,
@@ -2539,6 +2597,7 @@ private fun StudySessionContent(
                                 mode = tabMode
                                 if (tabMode == StudySessionMode.TALK) onOpenTalk()
                                 if (tabMode == StudySessionMode.DESCRIBE) onOpenDescribe()
+                                if (tabMode == StudySessionMode.GROUPS) onOpenGroups()
                                 if (tabMode != StudySessionMode.ALL &&
                                     tabMode != StudySessionMode.STUDY &&
                                     tabMode != StudySessionMode.VISUALIZE &&
@@ -2607,7 +2666,10 @@ private fun StudySessionContent(
     }
 
     val modesToRender = if (mode == StudySessionMode.ALL) {
-        tabGroups.flatMap { it.modes }.filter { it != StudySessionMode.ALL }
+        tabGroups.flatMap { it.modes }.filter { tabMode ->
+            tabMode != StudySessionMode.ALL &&
+                (tabMode != StudySessionMode.GROUPS || session.groups != null || session.groupsAttempted)
+        }
     } else {
         listOf(mode)
     }
@@ -2864,6 +2926,13 @@ private fun StudySessionContent(
                     },
                 )
             }
+            StudySessionMode.GROUPS -> StudyGroupsTab(
+                session = session,
+                tokenAudio = tokenAudio,
+                strings = strings,
+                opened = mode == StudySessionMode.GROUPS,
+                onRetry = onRetryGroups,
+            )
             StudySessionMode.LISTEN -> {
                 StudyListenTab(
                     session = session,
@@ -3116,7 +3185,7 @@ internal fun StudySentenceVisual(
 }
 
 internal enum class StudySessionMode {
-    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, READ,
+    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, READ,
     LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
 }
 
@@ -3185,6 +3254,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.STORY,
             StudySessionMode.ADVENTURE,
             StudySessionMode.WORDS,
+            StudySessionMode.GROUPS,
             StudySessionMode.READ,
         ),
     ),
@@ -3631,6 +3701,208 @@ private fun StudyTranslationTab(
                 }
             }
             else -> Unit
+        }
+    }
+}
+
+@Composable
+internal fun StudyGroupsTab(
+    session: StudySessionResponse,
+    tokenAudio: MutableMap<String, String>,
+    strings: UiStrings,
+    opened: Boolean,
+    onRetry: ((() -> Unit) -> Unit),
+    onSpeakUrl: (String) -> Unit = { url -> playAudio(url, restart = true) },
+) {
+    val scope = rememberCoroutineScope()
+    var retrying by remember(session.text) { mutableStateOf(false) }
+    var activeWordKey by remember(session.text) { mutableStateOf<String?>(null) }
+    val groups = session.groups
+    if (groups == null && !session.groupsAttempted && !opened) return
+
+    fun speakGroupWord(wordKey: String, wordText: String) {
+        val trimmed = wordText.trim()
+        if (trimmed.isEmpty()) return
+        activeWordKey = wordKey
+        val cacheKey = "group:$trimmed"
+        val cachedUrl = tokenAudio[cacheKey]
+        if (cachedUrl != null) {
+            onSpeakUrl(cachedUrl)
+            return
+        }
+        scope.launch {
+            val loadedUrl = runCatching {
+                loadStudySpeechDataUrl(SpeechRequest(trimmed, session.textLanguageTag))
+            }.getOrNull() ?: return@launch
+            tokenAudio[cacheKey] = loadedUrl
+            if (activeWordKey == wordKey) {
+                onSpeakUrl(loadedUrl)
+            }
+        }
+    }
+
+    Div(attrs = { classes(Styles.studyGroupsWrap) }) {
+        Span(attrs = { classes(Styles.studySessionHint) }) {
+            Text(strings.chatGroups.tapHint)
+        }
+        when {
+            groups != null && groups.isEmpty() -> {
+                Div(attrs = { classes(Styles.studyGroupsEmpty) }) {
+                    Text(strings.chatGroups.empty)
+                }
+            }
+            groups != null -> {
+                Div(attrs = {
+                    classes(Styles.studyGroupsList)
+                    attr("role", "list")
+                    attr("aria-label", strings.chatGroups.tab)
+                }) {
+                    groups.forEachIndexed { groupIndex, group ->
+                        Div(attrs = {
+                            classes(Styles.studyGroupsCard)
+                            attr("role", "listitem")
+                        }) {
+                            Div(attrs = { classes(Styles.studyGroupsHeader) }) {
+                                P(attrs = { classes(Styles.studyGroupsTitle) }) {
+                                    Text(group.name)
+                                }
+                                if (group.category.isNotBlank() || group.isOrdered) {
+                                    Div(attrs = { classes(Styles.studyGroupsMetaRow) }) {
+                                        if (group.isOrdered) {
+                                            Span(attrs = { classes(Styles.studyGroupsBadge) }) {
+                                                Text("→ ${strings.chatGroups.sequenceBadge}")
+                                            }
+                                        }
+                                        if (group.category.isNotBlank()) {
+                                            Span(attrs = { classes(Styles.studyGroupsBadge) }) {
+                                                Text(group.category)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (group.isOrdered) {
+                                Div(attrs = { classes(Styles.studyGroupsSequence) }) {
+                                    group.items.forEachIndexed { itemIndex, item ->
+                                        val wordKey = "$groupIndex:$itemIndex:${item.text}"
+                                        StudyGroupWordTile(
+                                            item = item,
+                                            ordered = true,
+                                            active = activeWordKey == wordKey,
+                                            inSessionLabel = strings.chatGroups.inSessionBadge,
+                                            onClick = { speakGroupWord(wordKey, item.text) },
+                                        )
+                                        if (itemIndex < group.items.lastIndex) {
+                                            Span(attrs = {
+                                                classes(Styles.studyGroupsArrow)
+                                                attr("aria-hidden", "true")
+                                            }) {
+                                                Text("→")
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Div(attrs = { classes(Styles.studyGroupsItems) }) {
+                                    group.items.forEachIndexed { itemIndex, item ->
+                                        val wordKey = "$groupIndex:$itemIndex:${item.text}"
+                                        StudyGroupWordTile(
+                                            item = item,
+                                            ordered = false,
+                                            active = activeWordKey == wordKey,
+                                            inSessionLabel = strings.chatGroups.inSessionBadge,
+                                            onClick = { speakGroupWord(wordKey, item.text) },
+                                        )
+                                    }
+                                }
+                            }
+                            val note = group.usageNote?.trim()?.takeIf(String::isNotEmpty)
+                            if (note != null) {
+                                P(attrs = { classes(Styles.studyGroupsNote) }) {
+                                    MaterialSymbol("lightbulb")
+                                    Span { Text(note) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            shouldShowGroupsLoading(session, retrying) -> {
+                Div(attrs = { classes(Styles.chatStatus) }) {
+                    MaterialSymbol("progress_activity")
+                    Text(strings.chatGroups.loading)
+                }
+            }
+            else -> {
+                Div(attrs = { classes(Styles.studySessionError) }) {
+                    P { Text(strings.chatGroups.error) }
+                    Button(attrs = {
+                        classes(Styles.savedItemAction)
+                        attr("type", "button")
+                        if (retrying) attr("disabled", "")
+                        onClick {
+                            if (!retrying) {
+                                retrying = true
+                                onRetry { retrying = false }
+                            }
+                        }
+                    }) {
+                        MaterialSymbol("refresh")
+                        Text(strings.chatGroups.retry)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyGroupWordTile(
+    item: StudyWordGroupItem,
+    ordered: Boolean,
+    active: Boolean,
+    inSessionLabel: String,
+    onClick: () -> Unit,
+) {
+    val emojiText = item.emoji.trim().ifEmpty { "🔹" }
+    Button(attrs = {
+        classes(Styles.studyGroupsItem)
+        if (ordered) classes(Styles.studyGroupsItemOrdered)
+        if (item.inSession) classes(Styles.studyGroupsItemMatch)
+        if (active) classes(Styles.studyGroupsItemActive)
+        attr("type", "button")
+        attr(
+            "aria-label",
+            if (item.inSession) "${item.text} — ${item.gloss} ($inSessionLabel)" else "${item.text} — ${item.gloss}",
+        )
+        onClick { onClick() }
+    }) {
+        Div(attrs = { classes(Styles.studyGroupsItemTop) }) {
+            Span(attrs = {
+                classes(Styles.studyGroupsEmoji)
+                attr("aria-hidden", "true")
+            }) {
+                Text(emojiText)
+            }
+            Div(attrs = { classes(Styles.studyGroupsItemTrailing) }) {
+                if (item.inSession) {
+                    Span(attrs = { classes(Styles.studyGroupsInSessionBadge) }) {
+                        Text("★ $inSessionLabel")
+                    }
+                }
+                Span(attrs = {
+                    classes(Styles.studyGroupsSpeakIcon)
+                    attr("aria-hidden", "true")
+                }) {
+                    MaterialSymbol("volume_up")
+                }
+            }
+        }
+        Span(attrs = { classes(Styles.studyGroupsWord) }) {
+            Text(item.text)
+        }
+        Span(attrs = { classes(Styles.studyGroupsGloss) }) {
+            Text(item.gloss)
         }
     }
 }
@@ -4097,6 +4369,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.BUBBLES -> "🫧"
     StudySessionMode.STUDY -> "📚"
     StudySessionMode.WORDS -> "🔤"
+    StudySessionMode.GROUPS -> "🧩"
     StudySessionMode.LISTEN -> "🎧"
     StudySessionMode.SPEAK -> "🗣️"
     StudySessionMode.FLUENCY -> "⚡"
@@ -4126,6 +4399,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.BUBBLES -> strings.chatBubbles.tab
         StudySessionMode.STUDY -> strings.chatStudyTab
         StudySessionMode.WORDS -> strings.chatWordsTab
+        StudySessionMode.GROUPS -> strings.chatGroups.tab
         StudySessionMode.LISTEN -> strings.chatListenTab
         StudySessionMode.SPEAK -> strings.chatSpeakTab
         StudySessionMode.FLUENCY -> strings.chatFluency.tab
@@ -4156,6 +4430,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.BUBBLES -> strings.chatBubblesSkill
     StudySessionMode.STUDY -> strings.chatStudySkill
     StudySessionMode.WORDS -> strings.chatWordsSkill
+    StudySessionMode.GROUPS -> strings.chatWordsSkill
     StudySessionMode.LISTEN -> strings.chatListenSkill
     StudySessionMode.SPEAK -> strings.chatSpeakSkill
     StudySessionMode.FLUENCY -> strings.chatSpeakSkill

@@ -86,6 +86,18 @@ class ChatApiModelsTest {
         assertEquals("fr", describe?.languageTag)
         assertEquals(listOf(StudyExampleSentence("Example.", "Exemple.")), describe?.examples)
         assertNull(StudyDescribeRequest(" ", "en", "fr").normalizedOrNull())
+
+        val groups = StudyGroupsRequest(
+            text = " မနက်ဖြန် သွားမယ်။ ",
+            textLanguageTag = "my-MM",
+            languageTag = "English",
+            examples = listOf(StudyExampleSentence(" ဒီနေ့ အလုပ်ရှိတယ်။ ", " Today I have work. "), StudyExampleSentence(" ", "ignored")),
+        ).normalizedOrNull()
+        assertEquals("မနက်ဖြန် သွားမယ်။", groups?.text)
+        assertEquals("my", groups?.textLanguageTag)
+        assertEquals("en", groups?.languageTag)
+        assertEquals(listOf(StudyExampleSentence("ဒီနေ့ အလုပ်ရှိတယ်။", "Today I have work.")), groups?.examples)
+        assertNull(StudyGroupsRequest(" ", "my", "en").normalizedOrNull())
     }
 
     @Test
@@ -120,6 +132,19 @@ class ChatApiModelsTest {
                 ),
             ),
             describeAttempted = true,
+            groups = listOf(
+                StudyWordGroup(
+                    name = "Relative Days",
+                    category = "Ordered Sequences & Scales",
+                    isOrdered = true,
+                    items = listOf(
+                        StudyWordGroupItem("yesterday", "hier", "⏪📅", inSession = false),
+                        StudyWordGroupItem("today", "aujourd'hui", "☀️📍", inSession = true),
+                    ),
+                    usageNote = "Ordered from past to future.",
+                ),
+            ),
+            groupsAttempted = true,
         )
 
         val decoded = json.decodeFromString<StudySessionResponse>(json.encodeToString(original))
@@ -127,6 +152,8 @@ class ChatApiModelsTest {
         assertEquals(original.inspection, decoded.inspection)
         assertEquals(original.describe, decoded.describe)
         assertTrue(decoded.describeAttempted)
+        assertEquals(original.groups, decoded.groups)
+        assertTrue(decoded.groupsAttempted)
         val oldSession = json.decodeFromString<StudySessionResponse>(
             """{"text":"Hello.","textLanguageTag":"en","sentences":[{"text":"Hello.","tokens":[]}]}""",
         )
@@ -134,6 +161,8 @@ class ChatApiModelsTest {
         assertNull(oldSession.inspection)
         assertNull(oldSession.describe)
         assertEquals(false, oldSession.describeAttempted)
+        assertNull(oldSession.groups)
+        assertEquals(false, oldSession.groupsAttempted)
     }
 
     @Test

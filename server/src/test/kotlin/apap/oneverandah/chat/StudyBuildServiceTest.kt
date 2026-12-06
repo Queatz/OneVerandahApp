@@ -48,9 +48,11 @@ class StudyBuildServiceTest {
     @Test
     fun `recovery low priority does not downgrade Describe`() {
         val describe = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.DESCRIBE))
+        val groups = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.GROUPS))
         val chunks = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.CHUNKS))
 
         assertEquals(StudyBuildTaskPriority.URGENT, describe.withRecoveryPriority(lowPriority = true).priority)
+        assertEquals(StudyBuildTaskPriority.URGENT, groups.withRecoveryPriority(lowPriority = true).priority)
         assertEquals(StudyBuildTaskPriority.LOW, chunks.withRecoveryPriority(lowPriority = true).priority)
     }
 
@@ -154,6 +156,88 @@ class StudyBuildServiceTest {
             assertEquals(2, ai.describeCalls.get())
             assertEquals(4, described.session.describe?.size)
             assertFalse(described.session.describeFailed)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `Groups waits for dissections when opened early persists once and retries on failure`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = InMemoryStudySessionsRepository()
+        val devices = DeviceService(InMemoryDeviceRepository())
+        val token = devices.issueToken().deviceToken
+        val communityToken = devices.issueToken().deviceToken
+        val events = CopyOnWriteArrayList<String>()
+        val dissectGate = CompletableDeferred<Unit>()
+        val groupsFailure = AtomicBoolean(true)
+        val ai = FakeBuildStudyAi(events, dissectGate = dissectGate, groupsFailure = groupsFailure)
+        val images = FakeBuildImageGenerator(events)
+        val (_, service) = harness(repository, devices, ai, images, scope, maxAttempts = 1)
+        try {
+            val created = service.create(
+                token,
+                StudyBuildRequest(text = "Xin chào.", languageTag = "en", sourceMessageId = "groups-on-open"),
+            )
+            ai.skeletonFinished.await()
+            withTimeout(10_000L) {
+                while (service.getSession(created.id)?.session?.sentences.isNullOrEmpty()) {
+                    delay(5L)
+                }
+            }
+            assertEquals(0, ai.groupsCalls.get())
+
+            // Visitor opens Groups tab before sentence dissection has finished.
+            service.retry(
+                communityToken,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.GROUPS))),
+            )
+            delay(40L)
+            assertEquals(0, ai.groupsCalls.get())
+
+            // Once sentence dissection completes, Groups runs automatically with dissected examples (and fails first time).
+            dissectGate.complete(Unit)
+            val failed = withTimeout(10_000L) {
+                var saved = service.getSession(created.id) ?: error("Study session disappeared")
+                while (!saved.session.groupsFailed ||
+                    saved.build?.failed.orEmpty().none { it.kind == StudyBuildElementKind.GROUPS }
+                ) {
+                    delay(5L)
+                    saved = service.getSession(created.id) ?: error("Study session disappeared")
+                }
+                saved
+            }
+            assertEquals(1, ai.groupsCalls.get())
+            assertTrue(failed.session.groupsAttempted)
+            assertEquals(listOf("Xin chào."), ai.lastGroupsExamples.map { it.text })
+
+            // Retry succeeds, persists, and subsequent visits do not regenerate.
+            groupsFailure.set(false)
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.GROUPS))),
+            )
+            val grouped = withTimeout(10_000L) {
+                var saved = service.getSession(created.id) ?: error("Study session disappeared")
+                while (saved.session.groups == null) {
+                    delay(5L)
+                    saved = service.getSession(created.id) ?: error("Study session disappeared")
+                }
+                saved
+            }
+            assertEquals(2, ai.groupsCalls.get())
+            assertEquals(1, grouped.session.groups?.size)
+            assertFalse(grouped.session.groupsFailed)
+
+            service.retry(
+                token,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(StudyBuildElement(StudyBuildElementKind.GROUPS))),
+            )
+            delay(50L)
+            assertEquals(2, ai.groupsCalls.get())
         } finally {
             scope.cancel()
         }
@@ -861,7 +945,9 @@ class StudyBuildServiceTest {
         private val duplicateTalkConversations: Boolean = false,
         private val talkDescriptionWithPeople: Boolean = false,
         private val talkWorldGate: CompletableDeferred<Unit>? = null,
+        private val dissectGate: CompletableDeferred<Unit>? = null,
         private val describeFailure: AtomicBoolean? = null,
+        private val groupsFailure: AtomicBoolean? = null,
         private val examFailure: AtomicBoolean? = null,
     ) : StudyAiClient {
         val skeletonCalls = AtomicInteger()
@@ -872,7 +958,29 @@ class StudyBuildServiceTest {
         val skeletonFinished = CompletableDeferred<Unit>()
         val talkWorldStarted = CompletableDeferred<Unit>()
         val describeCalls = AtomicInteger()
+        val groupsCalls = AtomicInteger()
+        @Volatile
+        var lastGroupsExamples: List<StudyExampleSentence> = emptyList()
         val examCalls = AtomicInteger()
+
+        override suspend fun generateStudyGroups(
+            request: apap.oneverandah.api.StudyGroupsRequest,
+        ): List<apap.oneverandah.api.StudyWordGroup> {
+            groupsCalls.incrementAndGet()
+            lastGroupsExamples = request.examples
+            if (groupsFailure?.get() == true) error("Groups generation failed")
+            return listOf(
+                apap.oneverandah.api.StudyWordGroup(
+                    name = "Greetings",
+                    category = "Grammatical & Functional Paradigms",
+                    isOrdered = false,
+                    items = listOf(
+                        apap.oneverandah.api.StudyWordGroupItem("xin chào", "hello", "👋", inSession = true),
+                        apap.oneverandah.api.StudyWordGroupItem("tạm biệt", "goodbye", "🙋", inSession = false),
+                    ),
+                ),
+            )
+        }
 
         override suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> {
             describeCalls.incrementAndGet()
@@ -924,6 +1032,7 @@ class StudyBuildServiceTest {
         }
 
         override suspend fun dissectSentence(request: StudyDissectGenerationRequest): StudySentence {
+            dissectGate?.await()
             events += "dissect"
             return StudySentence(
                 text = request.sentenceText,

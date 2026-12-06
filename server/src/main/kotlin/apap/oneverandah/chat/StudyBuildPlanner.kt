@@ -31,14 +31,18 @@ data class StudyBuildTask(
         }
     val priority: StudyBuildTaskPriority
         get() = priorityOverride ?: when (element.kind) {
-            StudyBuildElementKind.DESCRIBE -> StudyBuildTaskPriority.URGENT
+            StudyBuildElementKind.DESCRIBE,
+            StudyBuildElementKind.GROUPS,
+                -> StudyBuildTaskPriority.URGENT
             StudyBuildElementKind.WORD_IMAGE -> StudyBuildTaskPriority.LOW
             else -> StudyBuildTaskPriority.HIGH
         }
 }
 
 internal fun StudyBuildTask.withRecoveryPriority(lowPriority: Boolean): StudyBuildTask = when {
-    !lowPriority || element.kind == StudyBuildElementKind.DESCRIBE -> this
+    !lowPriority ||
+        element.kind == StudyBuildElementKind.DESCRIBE ||
+        element.kind == StudyBuildElementKind.GROUPS -> this
     else -> copy(priorityOverride = StudyBuildTaskPriority.LOW)
 }
 
@@ -71,6 +75,7 @@ class StudyBuildPlanner(
                 addAll(this@StudyBuildPlanner.pendingWordRecallScenarios(record))
                 addAll(this@StudyBuildPlanner.pendingTalkBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingDescribeBuilds(record))
+                addAll(this@StudyBuildPlanner.pendingGroupsBuilds(record))
                 addAll(
                     if (record.session.examScene?.isTenRoundExam() != true) {
                         listOf(StudyBuildElement(StudyBuildElementKind.EXAM))
@@ -189,12 +194,16 @@ class StudyBuildPlanner(
         }
         if (dissectionsSettled && charactersDesigned) elements += pendingTalkBuilds(record)
         elements += pendingDescribeBuilds(record)
+        elements += pendingGroupsBuilds(record)
 
         return elements
     }
 
     fun incompleteDescribeElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
         pendingDescribeBuilds(record)
+
+    fun incompleteGroupsElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
+        pendingGroupsBuilds(record)
 
     private fun pendingDescribeBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> {
         val session = record.session
@@ -205,6 +214,20 @@ class StudyBuildPlanner(
         }
         return if (dissectionsSettled) {
             listOf(StudyBuildElement(StudyBuildElementKind.DESCRIBE))
+        } else {
+            emptyList()
+        }
+    }
+
+    private fun pendingGroupsBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> {
+        val session = record.session
+        if (!session.groupsAttempted || session.groups != null || session.sentences.isEmpty()) return emptyList()
+        val dissectionsSettled = session.sentences.indices.all { index ->
+            session.sentences[index].tokens.none { it.status == StudyTokenStatus.PENDING } ||
+                    isFailed(record, StudyBuildElement(StudyBuildElementKind.DISSECT, sentenceIndex = index))
+        }
+        return if (dissectionsSettled) {
+            listOf(StudyBuildElement(StudyBuildElementKind.GROUPS))
         } else {
             emptyList()
         }

@@ -6,6 +6,7 @@ import apap.oneverandah.api.StudyBuildMode
 import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyDissectSentenceRequest
 import apap.oneverandah.api.StudyDescribeRequest
+import apap.oneverandah.api.StudyGroupsRequest
 import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudyExamSceneRequest
 import apap.oneverandah.api.StudyInspectionRequest
@@ -60,6 +61,7 @@ class StudyBuildTasks(
             StudyBuildElementKind.TALK_AUDIO -> renderTalkAudio(record, task)
             StudyBuildElementKind.INSPECTION -> inspectTranslation(record)
             StudyBuildElementKind.DESCRIBE -> generateDescribe(record)
+            StudyBuildElementKind.GROUPS -> generateGroups(record)
         }
         verifyTalkTaskResult(task)
     }
@@ -236,6 +238,53 @@ class StudyBuildTasks(
                     describe = describe,
                     describeAttempted = true,
                     describeFailed = false,
+                ),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
+    }
+
+    private suspend fun generateGroups(record: SavedStudySessionRecord) {
+        val current = store.findById(record.id) ?: return
+        if (current.session.groups != null) return
+        val started = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.groups != null) return@update null
+            latest.copy(
+                session = latest.session.copy(groupsAttempted = true, groupsFailed = false),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(started.toApi()))
+        val examples = (
+            started.session.sentences.flatMap { sentence ->
+                sentence.tokens.flatMap { it.exampleSentences }
+            } + started.session.practiceSentences
+            ).distinctBy { it.text.trim() }.filter { it.text.isNotBlank() }
+        val groups = try {
+            studyService.generateStudyGroups(
+                StudyGroupsRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                    examples = examples,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val failed = store.update(record.id, immediate = true) { latest ->
+                if (latest.session.groups != null) return@update latest
+                latest.copy(session = latest.session.copy(groupsAttempted = true, groupsFailed = true))
+            }
+            failed?.let { store.publish(record.id, StudyBuildEvent.Snapshot(it.toApi())) }
+            throw failure
+        }
+        val updated = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.groups != null) return@update latest
+            latest.copy(
+                session = latest.session.copy(
+                    groups = groups,
+                    groupsAttempted = true,
+                    groupsFailed = false,
                 ),
             )
         } ?: return
@@ -764,5 +813,6 @@ class StudyBuildTasks(
 
         StudyBuildElementKind.INSPECTION -> record.session.inspection != null || record.session.inspectionAttempted
         StudyBuildElementKind.DESCRIBE -> record.session.describe != null
+        StudyBuildElementKind.GROUPS -> record.session.groups != null
     }
 }

@@ -346,6 +346,44 @@ data class StudyDescribePassage(
 
 const val STUDY_DESCRIBE_PASSAGE_COUNT = 4
 
+@Serializable
+data class StudyGroupsRequest(
+    val text: String,
+    val textLanguageTag: String,
+    val languageTag: String,
+    val examples: List<StudyExampleSentence> = emptyList(),
+) {
+    fun normalizedOrNull(): StudyGroupsRequest? {
+        val normalizedText = text.trim().takeIf(String::isNotEmpty) ?: return null
+        return copy(
+            text = normalizedText,
+            textLanguageTag = Language.normalizeContentTag(textLanguageTag),
+            languageTag = Language.normalizeLearnerLanguageTag(languageTag),
+            examples = examples.mapNotNull { example ->
+                val exampleText = example.text.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                example.copy(text = exampleText, translation = example.translation.trim())
+            },
+        )
+    }
+}
+
+@Serializable
+data class StudyWordGroupItem(
+    val text: String,
+    val gloss: String,
+    val emoji: String = "",
+    val inSession: Boolean = false,
+)
+
+@Serializable
+data class StudyWordGroup(
+    val name: String,
+    val category: String = "",
+    val isOrdered: Boolean = false,
+    val items: List<StudyWordGroupItem> = emptyList(),
+    val usageNote: String? = null,
+)
+
 /**
  * Study text produced from a learner prompt (parse mode).
  *
@@ -417,6 +455,11 @@ data class StudySessionResponse(
     /** True once Describe was opened and generation was requested. */
     val describeAttempted: Boolean = false,
     val describeFailed: Boolean = false,
+    /** Linguistic word groupings and sequences, created lazily when Groups is opened. */
+    val groups: List<StudyWordGroup>? = null,
+    /** True once Groups was opened and generation was requested. */
+    val groupsAttempted: Boolean = false,
+    val groupsFailed: Boolean = false,
 )
 
 @Serializable
@@ -1414,6 +1457,7 @@ enum class StudyBuildElementKind {
     TALK_AUDIO,
     INSPECTION,
     DESCRIBE,
+    GROUPS,
 }
 
 @Serializable

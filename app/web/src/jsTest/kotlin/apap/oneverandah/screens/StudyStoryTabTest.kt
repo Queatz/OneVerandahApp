@@ -36,6 +36,7 @@ class StudyStoryTabTest {
                 StudySessionMode.STORY,
                 StudySessionMode.ADVENTURE,
                 StudySessionMode.WORDS,
+                StudySessionMode.GROUPS,
                 StudySessionMode.READ,
             ),
             groups[1].modes,
@@ -94,6 +95,24 @@ class StudyStoryTabTest {
         assertEquals(false, shouldShowDescribeLoading(failed, retrying = false))
         assertTrue(shouldShowDescribeLoading(failed, retrying = true))
         assertTrue(shouldShowDescribeLoading(failed.copy(describeFailed = false), retrying = false))
+    }
+
+    @Test
+    fun `Groups retry snapshot clears previous failure and shows loading while pending`() {
+        val current = StudySessionResponse(
+            text = "ဒီနေ့ အလုပ်ရှိတယ်။",
+            textLanguageTag = "my",
+            sentences = emptyList(),
+            groupsAttempted = true,
+            groupsFailed = true,
+        )
+        val merged = mergeStudySessionSnapshot(current, current.copy(groupsFailed = false))
+
+        assertTrue(merged.groupsAttempted)
+        assertEquals(false, merged.groupsFailed)
+        assertEquals(false, shouldShowGroupsLoading(current, retrying = false))
+        assertTrue(shouldShowGroupsLoading(current, retrying = true))
+        assertTrue(shouldShowGroupsLoading(merged, retrying = false))
     }
 
     @Test

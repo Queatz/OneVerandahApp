@@ -4,6 +4,9 @@ import apap.oneverandah.api.StudyTranslateRequest
 import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyDescribeRequest
+import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyWordGroup
+import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyExampleToken
 import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyChunk
@@ -699,6 +702,104 @@ class QwenStudyClientTest {
 
         assertEquals(3, alignAttempts[0])
         assertEquals(listOf("One", "Two", "Three", "Four"), passages.map { it.title })
+        client.close()
+    }
+
+    @Test
+    fun `Groups parser supports universal and language-specific keys emojis fences and empty sets`() {
+        val raw = """
+            ```json
+            {
+              "groupings": [
+                {
+                  "group_name": "Relative Days",
+                  "category": "Ordered Sequences & Scales",
+                  "is_ordered": true,
+                  "items": [
+                    { "burmese": "မနေ့က", "gloss": "yesterday", "emoji": "⏪📅", "in_source_text": false },
+                    { "text": "ဒီနေ့", "gloss": "today", "emoji": "☀️📍", "in_session": true },
+                    { "text": "မနက်ဖြန်", "gloss": "tomorrow", "in_session": true }
+                  ],
+                  "usage_note": "Spoken Burmese uses ဒီနေ့ for today."
+                },
+                {
+                  "group_name": "Direction Pair",
+                  "category": "Opposites, Converse Pairs & Spatial Systems",
+                  "is_ordered": false,
+                  "items": [
+                    { "text": "ဘယ်", "gloss": "left", "emoji": "⬅️", "in_session": true },
+                    { "text": "ညာ", "gloss": "right", "emoji": "➡️", "in_session": false }
+                  ],
+                  "usage_note": "null"
+                }
+              ]
+            }
+            ```
+        """.trimIndent()
+
+        val parsed = QwenStudyGroupsParser.parse(raw)
+        assertEquals(2, parsed.size)
+        assertEquals("Relative Days", parsed[0].name)
+        assertEquals(true, parsed[0].isOrdered)
+        assertEquals("Spoken Burmese uses ဒီနေ့ for today.", parsed[0].usageNote)
+        assertEquals(
+            listOf(
+                StudyWordGroupItem("မနေ့က", "yesterday", "⏪📅", inSession = false),
+                StudyWordGroupItem("ဒီနေ့", "today", "☀️📍", inSession = true),
+                StudyWordGroupItem("မနက်ဖြန်", "tomorrow", "🔹", inSession = true),
+            ),
+            parsed[0].items,
+        )
+        assertNull(parsed[1].usageNote)
+        assertEquals(false, parsed[1].isOrdered)
+
+        assertEquals(emptyList(), QwenStudyGroupsParser.parse("""{"groupings":[]}"""))
+        assertFailsWith<IllegalArgumentException> {
+            QwenStudyGroupsParser.parse("""{"unexpected":true}""")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            QwenStudyGroupsParser.parse("not valid json")
+        }
+    }
+
+    @Test
+    fun `generateStudyGroups sends study text and word examples with language-agnostic prompt`() = runBlocking {
+        val requestBodies = mutableListOf<String>()
+        val models = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            requestBodies += body
+            models += Json.parseToJsonElement(body).jsonObject["model"]?.jsonPrimitive?.content.orEmpty()
+            respond(
+                content = qwenChatResponse(
+                    """{"groupings":[{"group_name":"Relative Days","category":"Ordered Sequences & Scales","is_ordered":true,"items":[{"text":"きのう","gloss":"yesterday","emoji":"⏪","in_session":false},{"text":"きょう","gloss":"today","emoji":"☀️","in_session":true},{"text":"あした","gloss":"tomorrow","emoji":"🌅","in_session":true}],"usage_note":null}]}""",
+                ),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val config = qwenConfig().copy(chatHeavyModel = "qwen-heavy-groups")
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(config, client)
+
+        val groups = ai.generateStudyGroups(
+            StudyGroupsRequest(
+                text = "きょうは忙しい。",
+                textLanguageTag = "ja",
+                languageTag = "vi",
+                examples = listOf(StudyExampleSentence("あした会いましょう。", "Hẹn gặp ngày mai.")),
+            ),
+        )
+
+        assertEquals(listOf("qwen-heavy-groups"), models)
+        val sentBody = requestBodies.single()
+        assertContains(sentBody, "Japanese linguistics expert")
+        assertContains(sentBody, "Vietnamese")
+        assertContains(sentBody, "きょうは忙しい。")
+        assertContains(sentBody, "あした会いましょう。")
+        assertEquals(1, groups.size)
+        assertEquals("Relative Days", groups.single().name)
+        assertEquals(listOf(false, true, true), groups.single().items.map { it.inSession })
         client.close()
     }
 

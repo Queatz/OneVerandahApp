@@ -558,12 +558,15 @@ object Styles {
     const val studyBubblesHud = "study-bubbles-hud"
     const val studyBubblesBadge = "study-bubbles-badge"
     const val studyBubblesLives = "study-bubbles-lives"
+    const val studyBubblesLivesHurt = "study-bubbles-lives-hurt"
     const val studyBubblesHeart = "study-bubbles-heart"
     const val studyBubblesHeartLost = "study-bubbles-heart-lost"
     const val studyBubblesIconButton = "study-bubbles-icon-button"
     const val studyBubblesStage = "study-bubbles-stage"
     const val studyBubblesStageHurt = "study-bubbles-stage-hurt"
+    const val studyBubblesStageHurtAlt = "study-bubbles-stage-hurt-alt"
     const val studyBubblesSky = "study-bubbles-sky"
+    const val studyBubblesSkyHurtFlash = "study-bubbles-sky-hurt-flash"
     const val studyBubblesMoon = "study-bubbles-moon"
     const val studyBubblesStar = "study-bubbles-star"
     const val studyBubblesItem = "study-bubbles-item"
@@ -962,6 +965,29 @@ object Styles {
     const val storyStudyBlock = "story-study-block"
     const val hiddenAdminWrap = "hidden-admin-wrap"
     const val hiddenAdminButton = "hidden-admin-button"
+    const val studyGroupsWrap = "study-groups-wrap"
+    const val studyGroupsList = "study-groups-list"
+    const val studyGroupsCard = "study-groups-card"
+    const val studyGroupsHeader = "study-groups-header"
+    const val studyGroupsTitle = "study-groups-title"
+    const val studyGroupsMetaRow = "study-groups-meta-row"
+    const val studyGroupsBadge = "study-groups-badge"
+    const val studyGroupsItems = "study-groups-items"
+    const val studyGroupsSequence = "study-groups-sequence"
+    const val studyGroupsArrow = "study-groups-arrow"
+    const val studyGroupsItem = "study-groups-item"
+    const val studyGroupsItemOrdered = "study-groups-item-ordered"
+    const val studyGroupsItemMatch = "study-groups-item-match"
+    const val studyGroupsItemActive = "study-groups-item-active"
+    const val studyGroupsItemTop = "study-groups-item-top"
+    const val studyGroupsEmoji = "study-groups-emoji"
+    const val studyGroupsItemTrailing = "study-groups-item-trailing"
+    const val studyGroupsInSessionBadge = "study-groups-in-session-badge"
+    const val studyGroupsSpeakIcon = "study-groups-speak-icon"
+    const val studyGroupsWord = "study-groups-word"
+    const val studyGroupsGloss = "study-groups-gloss"
+    const val studyGroupsNote = "study-groups-note"
+    const val studyGroupsEmpty = "study-groups-empty"
 
     /**
      * Injects [css] into the document head exactly once. Safe to call from
@@ -1004,6 +1030,18 @@ object Styles {
             --study-inspection-tone-5: #d9f0f3;
             --study-inspection-tone-6: #f1e8c9;
             --study-inspection-tone-7: #e8e8ec;
+            --study-groups-card-bg: #F6F1FA;
+            --study-groups-card-border: rgba(121, 116, 126, 0.2);
+            --study-groups-item-bg: #FFFFFF;
+            --study-groups-item-border: rgba(121, 116, 126, 0.24);
+            --study-groups-item-hover-bg: #FAF6FF;
+            --study-groups-match-bg: #EDE4FF;
+            --study-groups-match-border: #6750A4;
+            --study-groups-match-badge-bg: #6750A4;
+            --study-groups-match-badge-fg: #FFFFFF;
+            --study-groups-note-bg: rgba(103, 80, 164, 0.06);
+            --study-groups-meta-bg: rgba(103, 80, 164, 0.1);
+            --study-groups-meta-fg: #563f93;
         }
 
         @media (prefers-color-scheme: dark) {
@@ -1035,6 +1073,18 @@ object Styles {
                 --study-inspection-tone-5: #254c50;
                 --study-inspection-tone-6: #524822;
                 --study-inspection-tone-7: #3a3942;
+                --study-groups-card-bg: #1E1C24;
+                --study-groups-card-border: rgba(147, 143, 153, 0.22);
+                --study-groups-item-bg: #292631;
+                --study-groups-item-border: rgba(147, 143, 153, 0.28);
+                --study-groups-item-hover-bg: #322E3C;
+                --study-groups-match-bg: #38295C;
+                --study-groups-match-border: #D0BCFF;
+                --study-groups-match-badge-bg: #D0BCFF;
+                --study-groups-match-badge-fg: #2B1558;
+                --study-groups-note-bg: rgba(208, 188, 255, 0.08);
+                --study-groups-meta-bg: rgba(208, 188, 255, 0.14);
+                --study-groups-meta-fg: #EADDFF;
             }
         }
 
@@ -8632,7 +8682,7 @@ object Styles {
             display: flex;
             flex-direction: column;
             gap: 12px;
-            min-height: 480px;
+            min-height: 600px;
             padding: 14px;
             overflow: hidden;
             border: 1px solid rgba(186, 230, 253, .16);
@@ -8695,6 +8745,13 @@ object Styles {
             background: rgba(15, 23, 42, .55);
             font-size: 15px;
             line-height: 1;
+            transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+        }
+        .${studyBubblesLivesHurt} {
+            border-color: rgba(248, 113, 113, .95);
+            background: rgba(127, 29, 29, .78);
+            box-shadow: 0 0 18px rgba(239, 68, 68, .65);
+            transform: scale(1.08);
         }
         .${studyBubblesHeart} {
             display: inline-block;
@@ -8730,7 +8787,7 @@ object Styles {
             display: flex;
             flex-direction: column;
             flex: 1 1 auto;
-            min-height: clamp(410px, 64vh, 720px);
+            min-height: clamp(540px, 72vh, 820px);
             border-radius: 22px;
             overflow: hidden;
             border: 1px solid rgba(186, 230, 253, .18);
@@ -8742,21 +8799,70 @@ object Styles {
             min-height: 0;
         }
         .${studyBubblesStageHurt} {
-            animation: study-bubbles-hurt 420ms ease;
+            border-color: rgba(248, 113, 113, .88);
+            box-shadow: 0 0 28px rgba(220, 38, 38, .55);
+            animation: study-bubbles-hurt 520ms cubic-bezier(.36, .07, .19, .97);
+        }
+        .${studyBubblesStageHurtAlt} {
+            border-color: rgba(248, 113, 113, .88);
+            box-shadow: 0 0 28px rgba(220, 38, 38, .55);
+            animation: study-bubbles-hurt-alt 520ms cubic-bezier(.36, .07, .19, .97);
+        }
+        .${studyBubblesStageHurt}::after,
+        .${studyBubblesStageHurtAlt}::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 4;
+            pointer-events: none;
+            box-shadow: inset 0 0 64px rgba(239, 68, 68, .72);
+            border: 2px solid rgba(252, 165, 165, .62);
+            border-radius: inherit;
         }
         @keyframes study-bubbles-hurt {
-            0%, 100% { box-shadow: inset 0 0 0 rgba(244, 63, 94, 0); }
-            35% { box-shadow: inset 0 0 42px rgba(244, 63, 94, .45); }
+            0%, 100% { transform: translate3d(0, 0, 0); }
+            14% { transform: translate3d(-8px, 0, 0); }
+            28% { transform: translate3d(7px, 0, 0); }
+            44% { transform: translate3d(-5px, 0, 0); }
+            60% { transform: translate3d(4px, 0, 0); }
+            78% { transform: translate3d(-2px, 0, 0); }
+        }
+        @keyframes study-bubbles-hurt-alt {
+            0%, 100% { transform: translate3d(0, 0, 0); }
+            14% { transform: translate3d(8px, 0, 0); }
+            28% { transform: translate3d(-7px, 0, 0); }
+            44% { transform: translate3d(5px, 0, 0); }
+            60% { transform: translate3d(-4px, 0, 0); }
+            78% { transform: translate3d(2px, 0, 0); }
         }
         .${studyBubblesSky} {
             position: relative;
+            container-type: inline-size;
             flex: 1 1 auto;
-            min-height: 290px;
+            min-height: 430px;
             overflow: hidden;
             background:
                 radial-gradient(circle at 84% 16%, rgba(224, 242, 254, .18) 0%, rgba(125, 211, 252, .06) 22%, transparent 46%),
                 radial-gradient(ellipse at 25% 88%, rgba(56, 189, 248, .10) 0%, transparent 52%),
                 linear-gradient(180deg, #05091a 0%, #0b1535 38%, #132550 74%, #1d3c5e 100%);
+        }
+        .${studyBubblesSkyHurtFlash} {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at 50% 44%, rgba(220, 38, 38, .66) 0%, rgba(153, 27, 27, .86) 50%, rgba(69, 10, 10, .96) 100%),
+                linear-gradient(180deg, #4c0519 0%, #7f1d1d 52%, #450a0a 100%);
+            box-shadow: inset 0 0 110px rgba(248, 113, 113, .78);
+            animation: study-bubbles-sky-hurt-flash 750ms cubic-bezier(.16, .84, .32, 1) forwards;
+        }
+        @keyframes study-bubbles-sky-hurt-flash {
+            0% { opacity: 0; }
+            12% { opacity: .96; }
+            32% { opacity: .82; }
+            52% { opacity: .90; }
+            100% { opacity: 0; }
         }
         .${studyBubblesFullscreen} .${studyBubblesSky} {
             min-height: 0;
@@ -8787,14 +8893,17 @@ object Styles {
         }
         .${studyBubblesItem} {
             position: absolute;
+            left: 0;
             z-index: 2;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            max-width: min(260px, 34%);
-            min-width: 78px;
-            min-height: 44px;
-            padding: 9px 16px;
+            box-sizing: border-box;
+            width: max-content;
+            max-width: min(480px, 48%);
+            min-width: 132px;
+            min-height: 74px;
+            padding: 18px 32px;
             border: 1.5px solid rgba(224, 242, 254, .62);
             border-radius: 999px;
             background:
@@ -8807,22 +8916,22 @@ object Styles {
             backdrop-filter: blur(3px);
             color: #ffffff;
             font: inherit;
-            font-size: clamp(12px, 1.35vw, 15px);
-            font-weight: 650;
-            line-height: 1.26;
+            font-size: clamp(24px, 2.7vw, 30px);
+            font-weight: 700;
+            line-height: 1.28;
             text-align: center;
             text-shadow: 0 1px 6px rgba(3, 7, 22, .92), 0 0 2px rgba(3, 7, 22, .95);
             cursor: pointer;
-            will-change: left, transform;
+            will-change: transform;
             transition: border-color 140ms ease, box-shadow 140ms ease;
         }
         .${studyBubblesItem}::before {
             content: "";
             position: absolute;
-            top: 5px;
+            top: 7px;
             left: 16%;
-            width: 26%;
-            height: 5px;
+            width: 28%;
+            height: 6px;
             border-radius: 999px;
             background: rgba(255, 255, 255, .52);
             pointer-events: none;
@@ -8841,7 +8950,7 @@ object Styles {
         .${studyBubblesItemText} {
             position: relative;
             z-index: 1;
-            overflow-wrap: anywhere;
+            overflow-wrap: break-word;
         }
         .${studyBubblesItemWrong} {
             border-color: rgba(251, 113, 133, .95);
@@ -8881,9 +8990,9 @@ object Styles {
             position: absolute;
             left: 50%;
             top: 50%;
-            width: 8px;
-            height: 8px;
-            margin: -4px 0 0 -4px;
+            width: 10px;
+            height: 10px;
+            margin: -5px 0 0 -5px;
             border-radius: 50%;
             background: radial-gradient(circle, #ffffff 0%, #7dd3fc 70%, transparent 100%);
             box-shadow: 0 0 8px rgba(125, 211, 252, .9);
@@ -9060,13 +9169,214 @@ object Styles {
         .${studyBubblesPrimary}:hover { filter: brightness(1.06); transform: translateY(-1px); }
         .${studyBubblesPrimary}:active { transform: scale(.96); }
         @media (max-width: 560px) {
-            .${studyBubblesShell} { min-height: 420px; padding: 10px; border-radius: 20px; }
-            .${studyBubblesStage} { min-height: 58vh; border-radius: 17px; }
-            .${studyBubblesItem} { max-width: min(200px, 42%); min-height: 38px; padding: 7px 12px; font-size: 12px; }
+            .${studyBubblesShell} { min-height: 520px; padding: 10px; border-radius: 20px; }
+            .${studyBubblesStage} { min-height: 66vh; border-radius: 17px; }
+            .${studyBubblesSky} { min-height: 360px; }
+            .${studyBubblesItem} { max-width: min(360px, 74%); min-width: 108px; min-height: 60px; padding: 14px 24px; font-size: 22px; }
             .${studyBubblesGround} { min-height: 88px; padding: 16px 12px 14px; }
         }
         @media (prefers-reduced-motion: reduce) {
             .${studyBubblesStar} { animation: none; opacity: .72; }
+            .${studyBubblesStageHurt},
+            .${studyBubblesStageHurtAlt} { animation: none; }
+        }
+        .${studyGroupsWrap} {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            padding: 4px 0 20px;
+        }
+        .${studyGroupsList} {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .${studyGroupsCard} {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            padding: 22px 24px;
+            border-radius: 22px;
+            background: var(--study-groups-card-bg);
+            border: 1px solid var(--study-groups-card-border);
+        }
+        .${studyGroupsHeader} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px 12px;
+        }
+        .${studyGroupsTitle} {
+            margin: 0;
+            font-size: 19px;
+            font-weight: 700;
+            line-height: 1.3;
+            color: var(--md-sys-color-on-surface);
+        }
+        .${studyGroupsMetaRow} {
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+        .${studyGroupsBadge} {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 11px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.25;
+            background: var(--study-groups-meta-bg);
+            color: var(--study-groups-meta-fg);
+        }
+        .${studyGroupsItems} {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+            gap: 14px;
+        }
+        .${studyGroupsSequence} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: 12px 10px;
+        }
+        .${studyGroupsArrow} {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            align-self: center;
+            color: var(--md-sys-color-on-surface-variant);
+            opacity: 0.65;
+            font-size: 18px;
+            padding: 0 2px;
+            user-select: none;
+        }
+        .${studyGroupsItem} {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 15px 17px;
+            border-radius: 16px;
+            background: var(--study-groups-item-bg);
+            border: 1.5px solid var(--study-groups-item-border);
+            color: var(--md-sys-color-on-surface);
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+        }
+        .${studyGroupsItemOrdered} {
+            flex: 1 1 160px;
+            min-width: 148px;
+        }
+        .${studyGroupsItem}:hover {
+            background: var(--study-groups-item-hover-bg);
+            border-color: var(--md-sys-color-primary);
+            transform: translateY(-1px);
+        }
+        .${studyGroupsItem}:active {
+            transform: scale(0.985);
+        }
+        .${studyGroupsItem}:focus-visible {
+            outline: 2px solid var(--md-sys-color-primary);
+            outline-offset: 2px;
+        }
+        .${studyGroupsItemMatch} {
+            background: var(--study-groups-match-bg);
+            border: 2px solid var(--study-groups-match-border);
+            box-shadow: 0 4px 14px var(--md-shadow);
+        }
+        .${studyGroupsItemMatch}:hover {
+            background: var(--study-groups-match-bg);
+        }
+        .${studyGroupsItemActive} {
+            border-color: var(--md-sys-color-primary);
+            box-shadow: 0 0 0 3px var(--study-groups-meta-bg);
+        }
+        .${studyGroupsItemTop} {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            width: 100%;
+        }
+        .${studyGroupsEmoji} {
+            font-size: 24px;
+            line-height: 1.2;
+        }
+        .${studyGroupsItemTrailing} {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin-left: auto;
+        }
+        .${studyGroupsInSessionBadge} {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1.2;
+            background: var(--study-groups-match-badge-bg);
+            color: var(--study-groups-match-badge-fg);
+        }
+        .${studyGroupsSpeakIcon} {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--md-sys-color-on-surface-variant);
+            opacity: 0.72;
+            font-size: 18px;
+        }
+        .${studyGroupsWord} {
+            font-size: 20px;
+            font-weight: 700;
+            line-height: 1.35;
+            color: var(--md-sys-color-on-surface);
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+        .${studyGroupsGloss} {
+            font-size: 14px;
+            font-weight: 500;
+            line-height: 1.4;
+            color: var(--md-sys-color-on-surface-variant);
+            overflow-wrap: anywhere;
+        }
+        .${studyGroupsNote} {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            margin: 0;
+            padding: 12px 15px;
+            border-radius: 14px;
+            background: var(--study-groups-note-bg);
+            color: var(--md-sys-color-on-surface-variant);
+            font-size: 13.5px;
+            line-height: 1.5;
+        }
+        .${studyGroupsEmpty} {
+            padding: 24px 20px;
+            border-radius: 18px;
+            background: var(--study-groups-card-bg);
+            border: 1px solid var(--study-groups-card-border);
+            color: var(--md-sys-color-on-surface-variant);
+            text-align: center;
+            font-size: 15px;
+            line-height: 1.5;
+        }
+        @media (max-width: 560px) {
+            .${studyGroupsCard} { padding: 18px 16px; border-radius: 18px; }
+            .${studyGroupsItems} { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px; }
+            .${studyGroupsItemOrdered} { flex: 1 1 135px; min-width: 130px; }
+            .${studyGroupsItem} { padding: 13px 14px; }
         }
     """.trimIndent()
 }

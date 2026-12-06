@@ -163,7 +163,8 @@ class StudyBuildService(
                         it.element.kind == StudyBuildElementKind.TALK_EXPRESSION ||
                         it.element.kind == StudyBuildElementKind.TALK_AUDIO ||
                         it.element.kind == StudyBuildElementKind.INSPECTION ||
-                        it.element.kind == StudyBuildElementKind.DESCRIBE
+                        it.element.kind == StudyBuildElementKind.DESCRIBE ||
+                        it.element.kind == StudyBuildElementKind.GROUPS
             })
         ) {
             record = store.update(key, immediate = true) { current ->
@@ -182,7 +183,8 @@ class StudyBuildService(
                             it == StudyBuildElementKind.TALK_EXPRESSION ||
                             it == StudyBuildElementKind.TALK_AUDIO ||
                             it == StudyBuildElementKind.INSPECTION ||
-                            it == StudyBuildElementKind.DESCRIBE
+                            it == StudyBuildElementKind.DESCRIBE ||
+                            it == StudyBuildElementKind.GROUPS
                 }
                 if (!currentMissingExam && !hasOtherPendingBuilds) return@update current
                 val examKey = StudyBuildElement(StudyBuildElementKind.EXAM).key
@@ -211,10 +213,21 @@ class StudyBuildService(
         val device = deviceService.findValid(rawDeviceToken) ?: throw UnauthorizedDeviceException()
         val key = id.trim().takeIf(String::isNotEmpty) ?: return null
         val record = store.findById(key) ?: return null
-        if (record.deviceTokenHash != device.tokenHash) return null
+        val lazyGroupsOnly = request.elements.isNotEmpty() &&
+                request.elements.all { it.kind == StudyBuildElementKind.GROUPS }
+        if (!lazyGroupsOnly && record.deviceTokenHash != device.tokenHash) return null
         var shouldPlan = false
         val retried = planningLocks.computeIfAbsent(key) { Mutex() }.withLock {
             var current = store.findById(key) ?: return@withLock null
+            if (current.build == null && lazyGroupsOnly) {
+                current = store.update(key, immediate = true) { latest ->
+                    if (latest.build != null) return@update latest
+                    latest.copy(
+                        build = StudyBuildState(status = StudyBuildStatus.BUILDING, updatedAt = clock()),
+                        buildRequest = null,
+                    )
+                } ?: return@withLock null
+            }
             val requestedKeys = request.elements.mapTo(mutableSetOf()) { it.key }
             if (StudyBuildElementKind.DESCRIBE.name in requestedKeys && current.session.describe == null) {
                 current = store.update(key, immediate = true) { latest ->
@@ -226,12 +239,24 @@ class StudyBuildService(
                 store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
                 shouldPlan = true
             }
+            if (StudyBuildElementKind.GROUPS.name in requestedKeys && current.session.groups == null) {
+                current = store.update(key, immediate = true) { latest ->
+                    if (latest.session.groups != null) return@update latest
+                    latest.copy(
+                        session = latest.session.copy(groupsAttempted = true, groupsFailed = false),
+                    )
+                } ?: return@withLock null
+                store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
+                shouldPlan = true
+            }
             val currentBuild = current.build ?: return@withLock null
             val candidates = (
                 currentBuild.failed.filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteTalkElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteDescribeElements(current)
+                            .filter { request.elements.isEmpty() || it.key in requestedKeys } +
+                        planner.incompleteGroupsElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys }
                 ).distinctBy { it.key }
             if (candidates.isEmpty()) {

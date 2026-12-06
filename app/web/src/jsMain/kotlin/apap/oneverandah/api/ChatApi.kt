@@ -433,6 +433,9 @@ object ChatApi {
         )
     }
 
+    suspend fun requestStudyGroups(id: String): StudyBuildState =
+        retryStudyBuild(id, listOf(StudyBuildElement(StudyBuildElementKind.GROUPS)))
+
     suspend fun startStudyComprehend(request: StudyComprehendGenerateRequest): StudyComprehendJobResponse {
         val token = DeviceTokenStore.ensureToken()
         return apiRequest(
