@@ -1041,6 +1041,23 @@ object Styles {
     const val studyGroupsGloss = "study-groups-gloss"
     const val studyGroupsNote = "study-groups-note"
     const val studyGroupsEmpty = "study-groups-empty"
+    const val studyWalkWrap = "study-walk-wrap"
+    const val studyWalkStart = "study-walk-start"
+    const val studyWalkIcon = "study-walk-icon"
+    const val studyWalkTitle = "study-walk-title"
+    const val studyWalkHint = "study-walk-hint"
+    const val studyWalkMessage = "study-walk-message"
+    const val studyWalkPrimary = "study-walk-primary"
+    const val studyWalkStage = "study-walk-stage"
+    const val studyWalkSky = "study-walk-sky"
+    const val studyWalkStageLabel = "study-walk-stage-label"
+    const val studyWalkToken = "study-walk-token"
+    const val studyWalkEmoji = "study-walk-emoji"
+    const val studyWalkQuestion = "study-walk-question"
+    const val studyWalkWord = "study-walk-word"
+    const val studyWalkTapHint = "study-walk-tap-hint"
+    const val studyWordEmojiRow = "study-word-emoji-row"
+    const val studyVisualizeEmojiRow = "study-visualize-emoji-row"
 
     /**
      * Injects [css] into the document head exactly once. Safe to call from
@@ -9586,11 +9603,160 @@ object Styles {
             font-size: 15px;
             line-height: 1.5;
         }
+        .${studyWordEmojiRow} {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 5px;
+            margin: 3px 0 8px;
+            font-size: 25px;
+            line-height: 1.25;
+        }
+        .${studyVisualizeEmojiRow} {
+            position: absolute;
+            z-index: 4;
+            top: 16px;
+            left: 50%;
+            display: flex;
+            gap: 8px;
+            transform: translateX(-50%);
+            padding: 8px 14px;
+            border: 1px solid rgba(255, 255, 255, .36);
+            border-radius: 999px;
+            background: rgba(15, 20, 33, .54);
+            box-shadow: 0 5px 20px rgba(0, 0, 0, .22);
+            font-size: 28px;
+            line-height: 1;
+        }
+        .${studyWalkWrap} { display: flex; flex-direction: column; gap: 14px; }
+        .${studyWalkStart}, .${studyWalkMessage} {
+            display: flex;
+            min-height: 330px;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 28px;
+            border: 1px solid rgba(88, 125, 166, .2);
+            border-radius: 24px;
+            background: linear-gradient(165deg, #eaf5ff, #f8fbff 60%, #eef4fa);
+            color: #233447;
+            text-align: center;
+        }
+        .${studyWalkIcon} { font-size: 48px; }
+        .${studyWalkTitle} { margin: 0; font-size: 24px; font-weight: 750; }
+        .${studyWalkHint} { max-width: 580px; margin: 0; color: #4b5c6e; line-height: 1.55; }
+        .${studyWalkPrimary} {
+            min-height: 46px;
+            padding: 11px 22px;
+            border: 0;
+            border-radius: 999px;
+            background: #355f8a;
+            color: #fff;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .${studyWalkStage} {
+            position: relative;
+            min-height: min(62vh, 590px);
+            overflow: hidden;
+            border: 1px solid rgba(94, 132, 169, .28);
+            border-radius: 26px;
+            background: linear-gradient(180deg, #9bc9ec 0%, #d7edfc 66%, #f8f6e8 100%);
+            box-shadow: inset 0 0 80px rgba(255, 255, 255, .28), 0 12px 32px rgba(28, 54, 80, .12);
+        }
+        .${studyWalkSky} { position: absolute; inset: 0; overflow: hidden; cursor: pointer; }
+        .${studyWalkStageLabel} {
+            position: absolute;
+            z-index: 2;
+            top: 16px;
+            left: 18px;
+            margin: 0;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, .48);
+            color: #1d3852;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: .07em;
+            text-transform: uppercase;
+            pointer-events: none;
+        }
+        .${studyWalkToken} {
+            position: absolute;
+            top: 53%;
+            z-index: 1;
+            white-space: nowrap;
+            transform: translate(-50%, -50%);
+            will-change: left;
+            pointer-events: none;
+        }
+        .${studyWalkEmoji} {
+            display: inline-block;
+            animation: study-walk-emoji-bob ease-in-out infinite;
+        }
+        .${studyWalkQuestion}, .${studyWalkWord} {
+            min-width: 72px;
+            padding: 12px 18px;
+            border: 1px solid rgba(255, 255, 255, .76);
+            border-radius: 18px;
+            background: rgba(255, 255, 255, .82);
+            color: #1e3348;
+            font: inherit;
+            font-size: clamp(24px, 4vw, 36px);
+            font-weight: 750;
+            text-align: center;
+            box-shadow: 0 10px 24px rgba(31, 57, 78, .18);
+        }
+        .${studyWalkQuestion} {
+            appearance: none;
+            -webkit-appearance: none;
+            z-index: 2;
+            line-height: 1.2;
+            cursor: pointer;
+            pointer-events: auto;
+        }
+        .${studyWalkQuestion}:disabled { cursor: default; }
+        .${studyWalkToken}:not(.${studyWalkWord}):not(.${studyWalkQuestion}) { font-size: clamp(32px, 5vw, 46px); }
+        .${studyWalkTapHint} {
+            position: absolute;
+            top: calc(53% + 70px);
+            left: 50%;
+            margin: 0;
+            padding: 7px 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, .6);
+            color: #243d55;
+            font-size: 13px;
+            transform: translateX(-50%);
+        }
+        @keyframes study-walk-emoji-bob {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-12px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyWalkEmoji} { animation: none; }
+        }
         @media (max-width: 560px) {
             .${studyGroupsCard} { padding: 18px 16px; border-radius: 18px; }
             .${studyGroupsItems} { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px; }
             .${studyGroupsItemOrdered} { flex: 1 1 135px; min-width: 130px; }
             .${studyGroupsItem} { padding: 13px 14px; }
+            .${studyWalkStage} { min-height: 58vh; border-radius: 19px; }
+            .${studyWalkQuestion}, .${studyWalkWord} { min-width: 58px; padding: 10px 12px; }
+            .${studyWalkStart}, .${studyWalkMessage} { min-height: 300px; padding: 22px 18px; }
+        }
+        @media (prefers-color-scheme: dark) {
+            .${studyWalkStart}, .${studyWalkMessage} {
+                border-color: rgba(175, 202, 231, .16);
+                background: linear-gradient(165deg, #1d2937, #202631 60%, #222b35);
+                color: #e6edf5;
+            }
+            .${studyWalkHint} { color: #c1ccda; }
+            .${studyWalkStage} { background: linear-gradient(180deg, #315776 0%, #567990 66%, #aaa98d 100%); }
+            .${studyWalkStageLabel}, .${studyWalkTapHint} { background: rgba(13, 23, 33, .62); color: #eef5fc; }
+            .${studyWalkQuestion}, .${studyWalkWord} { background: rgba(28, 38, 49, .88); color: #f1f5f9; }
         }
         .${studyGardenShell} {
             display: flex;

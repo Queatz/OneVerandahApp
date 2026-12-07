@@ -25,6 +25,8 @@ import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyWordRecallLine
+import apap.oneverandah.api.StudyWordEmojis
+import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.isPlayable
 import apap.oneverandah.images.qwen.QwenException
 import kotlinx.coroutines.CompletableDeferred
@@ -52,10 +54,12 @@ class StudyBuildServiceTest {
     fun `recovery low priority does not downgrade Describe`() {
         val describe = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.DESCRIBE))
         val groups = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.GROUPS))
+        val wordEmojis = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.WORD_EMOJIS))
         val chunks = StudyBuildTask("study-1", StudyBuildElement(StudyBuildElementKind.CHUNKS))
 
         assertEquals(StudyBuildTaskPriority.URGENT, describe.withRecoveryPriority(lowPriority = true).priority)
         assertEquals(StudyBuildTaskPriority.URGENT, groups.withRecoveryPriority(lowPriority = true).priority)
+        assertEquals(StudyBuildTaskPriority.URGENT, wordEmojis.withRecoveryPriority(lowPriority = true).priority)
         assertEquals(StudyBuildTaskPriority.LOW, chunks.withRecoveryPriority(lowPriority = true).priority)
     }
 
@@ -305,6 +309,67 @@ class StudyBuildServiceTest {
             )
             delay(50L)
             assertEquals(2, ai.groupsCalls.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `visitor can lazily request word emojis but cannot mix them with unrelated retries`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = InMemoryStudySessionsRepository()
+        val devices = DeviceService(InMemoryDeviceRepository())
+        val ownerToken = devices.issueToken().deviceToken
+        val visitorToken = devices.issueToken().deviceToken
+        val events = CopyOnWriteArrayList<String>()
+        val ai = FakeBuildStudyAi(events)
+        val images = FakeBuildImageGenerator(events)
+        val (_, service) = harness(repository, devices, ai, images, scope)
+        val wordEmojisElement = StudyBuildElement(StudyBuildElementKind.WORD_EMOJIS)
+        try {
+            val created = service.create(
+                ownerToken,
+                StudyBuildRequest(text = "Xin chào.", languageTag = "en", sourceMessageId = "word-emojis-visitor"),
+            )
+            val complete = awaitTerminal(service, created.id)
+            assertEquals(null, complete.session.wordEmojis)
+            assertEquals(0, ai.wordEmojiCalls.get())
+            assertEquals(
+                null,
+                service.retry(
+                    visitorToken,
+                    created.id,
+                    StudyBuildRetryRequest(
+                        elements = listOf(wordEmojisElement, StudyBuildElement(StudyBuildElementKind.NAME)),
+                    ),
+                ),
+            )
+
+            assertNotNull(
+                service.retry(
+                    visitorToken,
+                    created.id,
+                    StudyBuildRetryRequest(elements = listOf(wordEmojisElement)),
+                ),
+            )
+            val generated = withTimeout(10_000L) {
+                var saved = service.getSession(created.id) ?: error("Study session disappeared")
+                while (saved.session.wordEmojis == null) {
+                    delay(5L)
+                    saved = service.getSession(created.id) ?: error("Study session disappeared")
+                }
+                saved
+            }
+            assertTrue(generated.session.wordEmojisAttempted)
+            assertEquals(1, ai.wordEmojiCalls.get())
+
+            service.retry(
+                visitorToken,
+                created.id,
+                StudyBuildRetryRequest(elements = listOf(wordEmojisElement)),
+            )
+            delay(40L)
+            assertEquals(1, ai.wordEmojiCalls.get())
         } finally {
             scope.cancel()
         }
@@ -1027,6 +1092,7 @@ class StudyBuildServiceTest {
         val talkWorldStarted = CompletableDeferred<Unit>()
         val describeCalls = AtomicInteger()
         val groupsCalls = AtomicInteger()
+        val wordEmojiCalls = AtomicInteger()
         val gardenThemeCalls = AtomicInteger()
         val gardenEmojiCalls = AtomicInteger()
         val gardenLayoutCalls = AtomicInteger()
@@ -1073,6 +1139,11 @@ class StudyBuildServiceTest {
                     ),
                 ),
             )
+        }
+
+        override suspend fun generateStudyWordEmojis(request: StudyWordEmojisRequest): List<StudyWordEmojis> {
+            wordEmojiCalls.incrementAndGet()
+            return request.words.map { target -> StudyWordEmojis(target.word, listOf("🚶", "👟")) }
         }
 
         override suspend fun generateStudyDescribe(request: StudyDescribeRequest): List<StudyDescribePassage> {

@@ -384,6 +384,37 @@ data class StudyWordGroup(
     val usageNote: String? = null,
 )
 
+@Serializable
+data class StudyWordEmojiTarget(
+    val word: String,
+    val meaning: String,
+)
+
+@Serializable
+data class StudyWordEmojisRequest(
+    val textLanguageTag: String,
+    val words: List<StudyWordEmojiTarget>,
+) {
+    fun normalizedOrNull(): StudyWordEmojisRequest? {
+        val normalizedWords = words.mapNotNull { target ->
+            val word = target.word.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val meaning = target.meaning.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            target.copy(word = word, meaning = meaning)
+        }.distinctBy { it.word.lowercase() }
+        if (normalizedWords.isEmpty()) return null
+        return copy(
+            textLanguageTag = Language.normalizeContentTag(textLanguageTag),
+            words = normalizedWords,
+        )
+    }
+}
+
+@Serializable
+data class StudyWordEmojis(
+    val word: String,
+    val emojis: List<String>,
+)
+
 /**
  * Study text produced from a learner prompt (parse mode).
  *
@@ -460,6 +491,10 @@ data class StudySessionResponse(
     /** True once Groups was opened and generation was requested. */
     val groupsAttempted: Boolean = false,
     val groupsFailed: Boolean = false,
+    /** Mnemonic emoji cues for target-language words, generated lazily and stored with the session. */
+    val wordEmojis: List<StudyWordEmojis>? = null,
+    val wordEmojisAttempted: Boolean = false,
+    val wordEmojisFailed: Boolean = false,
     /** Garden world generated lazily and persisted with the study session. */
     val gardenWorld: StudyGardenWorld? = null,
     /** True once Garden generation has been requested, including after a failed attempt. */
@@ -1462,6 +1497,7 @@ enum class StudyBuildElementKind {
     INSPECTION,
     DESCRIBE,
     GROUPS,
+    WORD_EMOJIS,
     GARDEN_PLAN,
     GARDEN_EMOJIS,
     GARDEN_LAYOUT,
@@ -1621,6 +1657,12 @@ data class SavedStudySessionSummary(
 
 fun StudySessionResponse.sentenceImageUrls(): List<String> = sentences.mapNotNull { sentence ->
     sentence.imageUrl?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+fun StudySessionResponse.wordEmojisFor(word: String): List<String> {
+    val key = word.trim().lowercase()
+    if (key.isEmpty()) return emptyList()
+    return wordEmojis.orEmpty().firstOrNull { it.word.trim().lowercase() == key }?.emojis.orEmpty()
 }
 
 @Serializable

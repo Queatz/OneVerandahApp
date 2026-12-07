@@ -14,6 +14,7 @@ import apap.oneverandah.Styles
 import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyTokenStatus
+import apap.oneverandah.api.wordEmojisFor
 import apap.oneverandah.i18n.UiStrings
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
@@ -317,6 +318,13 @@ internal fun StudyCuesTab(
                         }
                         Div(attrs = { classes(Styles.studyCuesMeaning) }) {
                             Span(attrs = { classes(Styles.studyCuesArrow); attr("aria-hidden", "true") }) { Text("↑") }
+                            val emojis = session.wordEmojisFor(card.answer)
+                            if (emojis.isNotEmpty()) {
+                                Div(attrs = {
+                                    classes(Styles.studyWordEmojiRow)
+                                    attr("aria-hidden", "true")
+                                }) { Text(emojis.joinToString(" ")) }
+                            }
                             P { Text(card.meaning) }
                         }
                         Button(attrs = {

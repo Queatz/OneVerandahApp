@@ -7,6 +7,8 @@ import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyDissectSentenceRequest
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyWordEmojiTarget
+import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.StudyGardenWorld
 import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudyExamSceneRequest
@@ -66,6 +68,7 @@ class StudyBuildTasks(
             StudyBuildElementKind.INSPECTION -> inspectTranslation(record)
             StudyBuildElementKind.DESCRIBE -> generateDescribe(record)
             StudyBuildElementKind.GROUPS -> generateGroups(record)
+            StudyBuildElementKind.WORD_EMOJIS -> generateWordEmojis(record)
             StudyBuildElementKind.GARDEN_PLAN -> planGardens(record)
             StudyBuildElementKind.GARDEN_EMOJIS -> generateGardenEmojis(record, task)
             StudyBuildElementKind.GARDEN_LAYOUT -> generateGardenLayout(record, task)
@@ -318,6 +321,56 @@ class StudyBuildTasks(
                     groups = groups,
                     groupsAttempted = true,
                     groupsFailed = false,
+                ),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
+    }
+
+    private suspend fun generateWordEmojis(record: SavedStudySessionRecord) {
+        val current = store.findById(record.id) ?: return
+        if (current.session.wordEmojis != null) return
+        val started = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.wordEmojis != null) return@update null
+            latest.copy(
+                session = latest.session.copy(wordEmojisAttempted = true, wordEmojisFailed = false),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(started.toApi()))
+        val wordTargets = linkedMapOf<String, StudyWordEmojiTarget>()
+        started.session.sentences.flatMap { it.tokens }
+            .filter { it.isDissectable }
+            .forEach { token ->
+                val word = token.text.trim().takeIf(String::isNotEmpty) ?: return@forEach
+                val meaning = token.contextualMeaning.trim().ifEmpty { token.literalMeaning.trim() }
+                if (meaning.isNotEmpty()) {
+                    wordTargets.putIfAbsent(word.lowercase(), StudyWordEmojiTarget(word, meaning))
+                }
+            }
+        val emojis = try {
+            studyService.generateStudyWordEmojis(
+                StudyWordEmojisRequest(
+                    textLanguageTag = started.textLanguageTag,
+                    words = wordTargets.values.toList(),
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val failed = store.update(record.id, immediate = true) { latest ->
+                if (latest.session.wordEmojis != null) return@update latest
+                latest.copy(session = latest.session.copy(wordEmojisAttempted = true, wordEmojisFailed = true))
+            }
+            failed?.let { store.publish(record.id, StudyBuildEvent.Snapshot(it.toApi())) }
+            throw failure
+        }
+        val updated = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.wordEmojis != null) return@update latest
+            latest.copy(
+                session = latest.session.copy(
+                    wordEmojis = emojis,
+                    wordEmojisAttempted = true,
+                    wordEmojisFailed = false,
                 ),
             )
         } ?: return
@@ -937,6 +990,7 @@ class StudyBuildTasks(
         StudyBuildElementKind.INSPECTION -> record.session.inspection != null || record.session.inspectionAttempted
         StudyBuildElementKind.DESCRIBE -> record.session.describe != null
         StudyBuildElementKind.GROUPS -> record.session.groups != null
+        StudyBuildElementKind.WORD_EMOJIS -> record.session.wordEmojis != null
         StudyBuildElementKind.GARDEN_PLAN -> record.session.gardenWorld?.gardens.orEmpty().isNotEmpty()
         StudyBuildElementKind.GARDEN_EMOJIS -> record.session.gardenWorld?.gardens
             ?.firstOrNull { it.index == task.element.gardenIndex }?.hasPhraseEmojis() == true

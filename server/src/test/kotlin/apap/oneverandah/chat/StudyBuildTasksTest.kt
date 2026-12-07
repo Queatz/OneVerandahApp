@@ -10,6 +10,9 @@ import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyGroupsRequest
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
+import apap.oneverandah.api.StudyWordEmojiTarget
+import apap.oneverandah.api.StudyWordEmojis
+import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionRequest
 import apap.oneverandah.api.StudyInspectionSentence
@@ -21,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class StudyBuildTasksTest {
     @Test
@@ -160,6 +164,62 @@ class StudyBuildTasksTest {
         assertEquals("Times of Day", saved.groups?.single()?.name)
         assertEquals(true, saved.groupsAttempted)
         assertEquals(false, saved.groupsFailed)
+    }
+
+    @Test
+    fun `word emoji task deduplicates dissected words and persists once`() = runBlocking {
+        val repository = InMemoryStudySessionsRepository()
+        val store = StudySessionStore(repository)
+        val requests = mutableListOf<StudyWordEmojisRequest>()
+        val ai = object : StudyAiClient by FakeStudyAiClient() {
+            override suspend fun generateStudyWordEmojis(request: StudyWordEmojisRequest): List<StudyWordEmojis> {
+                requests += request
+                return listOf(StudyWordEmojis("walk", listOf("🚶", "👟")))
+            }
+        }
+        val deviceService = DeviceService(
+            repository = InMemoryDeviceRepository(),
+            tokenGenerator = { "word-emoji-build-token-abcdefghijklmnop" },
+        )
+        val sessions = StudySessionsService(repository, deviceService)
+        val tasks = StudyBuildTasks(store, StudyService(ai), sessions)
+        val session = StudySessionResponse(
+            text = "I walk.",
+            textLanguageTag = "en",
+            sentences = listOf(
+                StudySentence(
+                    text = "I walk.",
+                    tokens = listOf(
+                        StudyToken("walk", StudyTokenStatus.READY, contextualMeaning = "move on foot"),
+                        StudyToken("Walk", StudyTokenStatus.READY, literalMeaning = "move on foot"),
+                    ),
+                ),
+            ),
+        )
+        store.create(
+            SavedStudySessionRecord(
+                id = "word-emojis-once",
+                deviceTokenHash = "device-hash",
+                languageTag = "en",
+                text = session.text,
+                textLanguageTag = session.textLanguageTag,
+                session = session,
+                createdAt = 1,
+                updatedAt = 1,
+                build = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            ),
+        )
+        val task = StudyBuildTask("word-emojis-once", StudyBuildElement(StudyBuildElementKind.WORD_EMOJIS))
+
+        tasks.execute(task)
+        tasks.execute(task)
+
+        assertEquals(1, requests.size)
+        assertEquals(listOf(StudyWordEmojiTarget("walk", "move on foot")), requests.single().words)
+        val saved = assertNotNull(store.findById("word-emojis-once")).session
+        assertEquals(listOf(StudyWordEmojis("walk", listOf("🚶", "👟"))), saved.wordEmojis)
+        assertTrue(saved.wordEmojisAttempted)
+        assertEquals(false, saved.wordEmojisFailed)
     }
 
     @Test

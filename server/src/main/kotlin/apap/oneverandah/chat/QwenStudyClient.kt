@@ -21,6 +21,8 @@ import apap.oneverandah.api.StudyInspectionToken
 import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyWordEmojis
+import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.StudyGarden
 import apap.oneverandah.api.StudyGardenLayout
 import apap.oneverandah.api.StudyWordGroup
@@ -794,6 +796,78 @@ object QwenStudyGroupsParser {
     }
 }
 
+object QwenStudyWordEmojisParser {
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; isLenient = true }
+
+    fun parse(content: String): List<StudyWordEmojis> {
+        val root = runCatching { json.parseToJsonElement(stripJsonFences(content)) }
+            .getOrElse { throw IllegalArgumentException("Qwen Study Word Emojis is not valid JSON", it) }
+        val entries = entriesFrom(root, content)
+        return entries.mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val word = sequenceOf("word", "text", "term")
+                .mapNotNull { item.string(it)?.trim()?.takeIf(String::isNotEmpty) }
+                .firstOrNull()
+                ?: return@mapNotNull null
+            val rawEmojis = (item["emojis"] as? JsonArray)
+                ?: (item["emoji"] as? JsonArray)
+                ?: return@mapNotNull null
+            val emojis = rawEmojis.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(::containsEmoji) }
+                .distinct()
+                .take(3)
+            if (emojis.size !in 2..3) return@mapNotNull null
+            StudyWordEmojis(word = word, emojis = emojis)
+        }.distinctBy { it.word.lowercase() }
+    }
+
+    private fun entriesFrom(root: JsonElement, content: String, depth: Int = 0): JsonArray {
+        if (depth > 4) {
+            throw IllegalArgumentException(
+                "Qwen Study Word Emojis contains too many nested wrappers; response preview: ${responsePreview(content)}",
+            )
+        }
+        return when (root) {
+            is JsonArray -> root
+            is JsonObject -> {
+                if (root.containsKey("word") || root.containsKey("text") || root.containsKey("term")) {
+                    buildJsonArray { add(root) }
+                } else {
+                    val unwrapped = sequenceOf("wordEmojis", "word_emojis", "words", "mappings", "result", "data")
+                        .mapNotNull { key -> root[key] }
+                        .firstOrNull()
+                    if (unwrapped != null) {
+                        entriesFrom(unwrapped, content, depth + 1)
+                    } else if (root.values.all { it is JsonArray }) {
+                        buildJsonArray {
+                            root.forEach { (word, emojis) ->
+                                add(buildJsonObject {
+                                    put("word", word)
+                                    put("emojis", emojis)
+                                })
+                            }
+                        }
+                    } else {
+                        throw IllegalArgumentException(
+                            "Qwen Study Word Emojis is missing a words array; response preview: ${responsePreview(content)}",
+                        )
+                    }
+                }
+            }
+            else -> throw IllegalArgumentException(
+                "Qwen Study Word Emojis root must be a JSON object or array; response preview: ${responsePreview(content)}",
+            )
+        }
+    }
+
+    private fun containsEmoji(value: String): Boolean = value.codePoints().toArray().any { codePoint ->
+        codePoint in 0x1F000..0x1FAFF ||
+                codePoint in 0x2600..0x27BF ||
+                codePoint in 0x2300..0x23FF ||
+                codePoint in 0x1F1E6..0x1F1FF ||
+                codePoint == 0x20E3
+    }
+}
+
 object QwenStudyChunkParser {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; isLenient = true }
 
@@ -1364,6 +1438,29 @@ class DashScopeStudyAiClient(
             includeThinkingFlag = true,
         )
         return QwenStudyGroupsParser.parse(content)
+    }
+
+    override suspend fun generateStudyWordEmojis(request: StudyWordEmojisRequest): List<StudyWordEmojis> {
+        val targetName = languageName(request.textLanguageTag)
+        val userContent = buildString {
+            appendLine("Study language: $targetName (${request.textLanguageTag})")
+            appendLine("Words and meanings:")
+            request.words.forEach { target ->
+                appendLine("${target.word}: ${target.meaning}")
+            }
+        }
+        val content = complete(
+            systemPrompt = """
+                For every supplied word, choose 2 or 3 distinct, meaningful emojis that form a vivid mnemonic cue for its meaning or sound. Use actual emoji characters only, not text labels. Keep each word exactly as supplied and do not add words. Return only JSON as {"words":[{"word":"...","emojis":["🌧️","☕"]}]}; include every supplied word once and no explanatory text.
+            """.trimIndent(),
+            userContent = userContent,
+            label = "study word emojis",
+            model = config.chatHeavyModel,
+            temperature = 0.7,
+            enableThinking = true,
+            includeThinkingFlag = true,
+        )
+        return QwenStudyWordEmojisParser.parse(content)
     }
 
     override suspend fun generateStudyGardenThemes(

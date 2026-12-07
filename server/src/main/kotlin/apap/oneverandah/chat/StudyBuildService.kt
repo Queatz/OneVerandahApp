@@ -219,14 +219,16 @@ class StudyBuildService(
         val record = store.findById(key) ?: return null
         val lazyGroupsOnly = request.elements.isNotEmpty() &&
                 request.elements.all { it.kind == StudyBuildElementKind.GROUPS }
+        val lazyWordEmojisOnly = request.elements.isNotEmpty() &&
+                request.elements.all { it.kind == StudyBuildElementKind.WORD_EMOJIS }
         val lazyGardenOnly = request.elements.isNotEmpty() &&
                 request.elements.all { it.kind.isStudyGardenKind() }
         val gardenRequested = request.elements.any { it.kind.isStudyGardenKind() }
-        if (!lazyGroupsOnly && !lazyGardenOnly && record.deviceTokenHash != device.tokenHash) return null
+        if (!lazyGroupsOnly && !lazyWordEmojisOnly && !lazyGardenOnly && record.deviceTokenHash != device.tokenHash) return null
         var shouldPlan = false
         val retried = planningLocks.computeIfAbsent(key) { Mutex() }.withLock {
             var current = store.findById(key) ?: return@withLock null
-            if (current.build == null && (lazyGroupsOnly || lazyGardenOnly)) {
+            if (current.build == null && (lazyGroupsOnly || lazyWordEmojisOnly || lazyGardenOnly)) {
                 current = store.update(key, immediate = true) { latest ->
                     if (latest.build != null) return@update latest
                     latest.copy(
@@ -264,6 +266,16 @@ class StudyBuildService(
                 store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
                 shouldPlan = true
             }
+            if (StudyBuildElementKind.WORD_EMOJIS.name in requestedKeys && current.session.wordEmojis == null) {
+                current = store.update(key, immediate = true) { latest ->
+                    if (latest.session.wordEmojis != null) return@update latest
+                    latest.copy(
+                        session = latest.session.copy(wordEmojisAttempted = true, wordEmojisFailed = false),
+                    )
+                } ?: return@withLock null
+                store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
+                shouldPlan = true
+            }
             val currentBuild = current.build ?: return@withLock null
             val candidates = (
                 currentBuild.failed.filter {
@@ -275,6 +287,8 @@ class StudyBuildService(
                         planner.incompleteDescribeElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteGroupsElements(current)
+                            .filter { request.elements.isEmpty() || it.key in requestedKeys } +
+                        planner.incompleteWordEmojiElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteGardenElements(current)
                             .filter { request.elements.isEmpty() || gardenRequested || it.key in requestedKeys }

@@ -25,6 +25,7 @@ import apap.oneverandah.api.StudyTalkWorld
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyWordRecallLine
+import apap.oneverandah.api.StudyWordEmojis
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -137,6 +138,8 @@ class StudySessionMergeTest {
                     ),
                 ),
                 groupsAttempted = true,
+                wordEmojis = listOf(StudyWordEmojis("Xin", listOf("👋", "💬"))),
+                wordEmojisAttempted = true,
             ),
             build = build,
         )
@@ -218,6 +221,9 @@ class StudySessionMergeTest {
         assertEquals(stored.session.groups, merged.session.groups)
         assertEquals(true, merged.session.groupsAttempted)
         assertEquals(false, merged.session.groupsFailed)
+        assertEquals(stored.session.wordEmojis, merged.session.wordEmojis)
+        assertEquals(true, merged.session.wordEmojisAttempted)
+        assertEquals(false, merged.session.wordEmojisFailed)
         assertEquals(build, merged.build)
         assertEquals(stored.createdAt, merged.createdAt)
     }
@@ -264,6 +270,8 @@ class StudySessionMergeTest {
         assertEquals(StudyTokenStatus.PENDING, merged.session.sentences.single().tokens.single().status)
         assertEquals(null, merged.build)
         assertEquals(null, merged.session.talkWorld)
+        assertEquals(null, merged.session.wordEmojis)
+        assertEquals(false, merged.session.wordEmojisAttempted)
     }
 
     @Test

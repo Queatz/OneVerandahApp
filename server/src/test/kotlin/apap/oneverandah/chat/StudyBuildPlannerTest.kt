@@ -453,6 +453,41 @@ class StudyBuildPlannerTest {
     }
 
     @Test
+    fun `word emojis are planned only after request and settled dissection`() {
+        val source = session(
+            sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.PENDING)))),
+        ).copy(wordEmojisAttempted = true)
+        val building = record(
+            state = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            currentSession = source,
+            name = "Greeting",
+        )
+
+        assertTrue(planner.plan(building).none { it.element.kind == StudyBuildElementKind.WORD_EMOJIS })
+        val emojiTask = planner.plan(
+            building.copy(
+                session = source.copy(
+                    sentences = listOf(
+                        StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.READY, literalMeaning = "hello"))),
+                    ),
+                ),
+            ),
+        ).single { it.element.kind == StudyBuildElementKind.WORD_EMOJIS }
+        assertEquals(StudyBuildTaskPriority.URGENT, emojiTask.priority)
+        assertTrue(
+            planner.plan(building.copy(session = source.copy(wordEmojisAttempted = false)))
+                .none { it.element.kind == StudyBuildElementKind.WORD_EMOJIS },
+        )
+        assertTrue(
+            planner.plan(
+                building.copy(
+                    session = source.copy(wordEmojis = listOf(apap.oneverandah.api.StudyWordEmojis("Xin", listOf("👋", "💬")))),
+                ),
+            ).none { it.element.kind == StudyBuildElementKind.WORD_EMOJIS },
+        )
+    }
+
+    @Test
     fun `garden planning waits for lazy request and dissection then plans each garden step once`() {
         val gardenPlanner = StudyBuildPlanner(maxAttempts = 3, supportsGardenMusic = true)
         val examples = (1..7).map { StudyExampleSentence("Phrase $it", "Meaning $it") }

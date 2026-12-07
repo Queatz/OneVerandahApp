@@ -60,6 +60,9 @@ import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.STUDY_DESCRIBE_PASSAGE_COUNT
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyWordEmojiTarget
+import apap.oneverandah.api.StudyWordEmojis
+import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.StudyGarden
 import apap.oneverandah.api.StudyGardenLayout
 import apap.oneverandah.api.StudyGardenWorld
@@ -387,6 +390,8 @@ interface StudyAiClient {
         throw UnsupportedOperationException("Study Describe generation is not implemented by this AI client")
     suspend fun generateStudyGroups(request: StudyGroupsRequest): List<StudyWordGroup> =
         throw UnsupportedOperationException("Study Groups generation is not implemented by this AI client")
+    suspend fun generateStudyWordEmojis(request: StudyWordEmojisRequest): List<StudyWordEmojis> =
+        throw UnsupportedOperationException("Study word emoji generation is not implemented by this AI client")
     suspend fun generateStudyGardenThemes(
         phraseBatches: List<List<String>>,
         textLanguageTag: String,
@@ -636,6 +641,22 @@ class StudyService(
         }
         require(normalized.isNotEmpty()) {
             "Study Groups must contain valid groupings when non-empty"
+        }
+        return normalized
+    }
+
+    suspend fun generateStudyWordEmojis(rawRequest: StudyWordEmojisRequest): List<StudyWordEmojis> {
+        val request = rawRequest.normalizedOrNull() ?: return emptyList()
+        val requestedWords = request.words.associateBy { it.word.lowercase() }
+        val generated = aiClient.generateStudyWordEmojis(request)
+        val normalized = generated.mapNotNull { item ->
+            val requested = requestedWords[item.word.trim().lowercase()] ?: return@mapNotNull null
+            val emojis = item.emojis.map(String::trim).filter(String::isNotEmpty).distinct().take(3)
+            if (emojis.size !in 2..3) return@mapNotNull null
+            StudyWordEmojis(word = requested.word, emojis = emojis)
+        }.distinctBy { it.word.lowercase() }
+        require(normalized.isNotEmpty()) {
+            "Study word emoji generation must contain at least one valid word mapping"
         }
         return normalized
     }

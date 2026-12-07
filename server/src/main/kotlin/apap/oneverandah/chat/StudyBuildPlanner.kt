@@ -36,6 +36,7 @@ data class StudyBuildTask(
         get() = priorityOverride ?: when (element.kind) {
             StudyBuildElementKind.DESCRIBE,
             StudyBuildElementKind.GROUPS,
+            StudyBuildElementKind.WORD_EMOJIS,
             StudyBuildElementKind.GARDEN_PLAN,
             StudyBuildElementKind.GARDEN_MUSIC,
                 -> StudyBuildTaskPriority.URGENT
@@ -51,6 +52,7 @@ internal fun StudyBuildTask.withRecoveryPriority(lowPriority: Boolean): StudyBui
     !lowPriority ||
         element.kind == StudyBuildElementKind.DESCRIBE ||
         element.kind == StudyBuildElementKind.GROUPS ||
+        element.kind == StudyBuildElementKind.WORD_EMOJIS ||
         element.kind.isStudyGardenKind() -> this
     else -> copy(priorityOverride = StudyBuildTaskPriority.LOW)
 }
@@ -86,6 +88,7 @@ class StudyBuildPlanner(
                 addAll(this@StudyBuildPlanner.pendingTalkBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingDescribeBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingGroupsBuilds(record))
+                addAll(this@StudyBuildPlanner.pendingWordEmojiBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingGardenBuilds(record))
                 addAll(
                     if (record.session.examScene?.isTenRoundExam() != true) {
@@ -206,6 +209,7 @@ class StudyBuildPlanner(
         if (dissectionsSettled && charactersDesigned) elements += pendingTalkBuilds(record)
         elements += pendingDescribeBuilds(record)
         elements += pendingGroupsBuilds(record)
+        elements += pendingWordEmojiBuilds(record)
         elements += pendingGardenBuilds(record)
 
         return elements
@@ -216,6 +220,9 @@ class StudyBuildPlanner(
 
     fun incompleteGroupsElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
         pendingGroupsBuilds(record)
+
+    fun incompleteWordEmojiElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
+        pendingWordEmojiBuilds(record)
 
     fun incompleteGardenElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
         pendingGardenBuilds(record)
@@ -274,6 +281,20 @@ class StudyBuildPlanner(
         }
         return if (dissectionsSettled) {
             listOf(StudyBuildElement(StudyBuildElementKind.GROUPS))
+        } else {
+            emptyList()
+        }
+    }
+
+    private fun pendingWordEmojiBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> {
+        val session = record.session
+        if (!session.wordEmojisAttempted || session.wordEmojis != null || session.sentences.isEmpty()) return emptyList()
+        val dissectionsSettled = session.sentences.indices.all { index ->
+            session.sentences[index].tokens.none { it.status == StudyTokenStatus.PENDING } ||
+                    isFailed(record, StudyBuildElement(StudyBuildElementKind.DISSECT, sentenceIndex = index))
+        }
+        return if (dissectionsSettled) {
+            listOf(StudyBuildElement(StudyBuildElementKind.WORD_EMOJIS))
         } else {
             emptyList()
         }

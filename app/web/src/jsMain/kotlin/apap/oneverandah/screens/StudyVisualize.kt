@@ -14,6 +14,7 @@ import apap.oneverandah.Styles
 import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyTokenStatus
+import apap.oneverandah.api.wordEmojisFor
 import apap.oneverandah.i18n.UiStrings
 import kotlinx.browser.document
 import kotlinx.browser.window
@@ -171,6 +172,7 @@ internal fun StudyVisualizeTab(
     val latestFullscreen by rememberUpdatedState(isFullscreen)
     val latestElement by rememberUpdatedState(visualizeElement)
     val currentWord = deck.getOrNull(progress.wordIndex)
+    val currentWordEmojis = currentWord?.let { session.wordEmojisFor(it.text) }.orEmpty()
     val copy = strings.chatVisualize
     val hasPendingWords = session.sentences.any { sentence -> sentence.tokens.any { it.status == StudyTokenStatus.PENDING } }
     val preloadUrls = deck.drop(progress.wordIndex).take(4)
@@ -403,6 +405,12 @@ internal fun StudyVisualizeTab(
                             }
                         }
                     Div(attrs = { classes(Styles.studyVisualizeVignette) })
+                    if (currentWordEmojis.isNotEmpty()) {
+                        Div(attrs = {
+                            classes(Styles.studyVisualizeEmojiRow)
+                            attr("aria-hidden", "true")
+                        }) { Text(currentWordEmojis.joinToString(" ")) }
+                    }
                     if (progress.phase == StudyVisualizePhase.IMAGE) {
                         Span(attrs = { classes(Styles.studyVisualizeSceneLoading) }) { Text(copy.sceneLoading) }
                     }

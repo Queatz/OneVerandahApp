@@ -14,6 +14,7 @@ import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyTokenStatus
+import apap.oneverandah.api.wordEmojisFor
 import apap.oneverandah.i18n.UiStrings
 import kotlinx.browser.document
 import kotlinx.browser.window
@@ -276,6 +277,13 @@ internal fun StudyRecallTab(
                                             })
                                         }
                                 }
+                            }
+                            val emojis = session.wordEmojisFor(card.answer)
+                            if (emojis.isNotEmpty()) {
+                                Div(attrs = {
+                                    classes(Styles.studyWordEmojiRow)
+                                    attr("aria-hidden", "true")
+                                }) { Text(emojis.joinToString(" ")) }
                             }
                         }
                         P(attrs = { classes(Styles.studyRecallSource) }) { Text(card.prompt) }

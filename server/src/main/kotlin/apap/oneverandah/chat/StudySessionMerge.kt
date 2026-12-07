@@ -30,6 +30,9 @@ object StudySessionMerge {
                 groups = null,
                 groupsAttempted = false,
                 groupsFailed = false,
+                wordEmojis = null,
+                wordEmojisAttempted = false,
+                wordEmojisFailed = false,
                 gardenWorld = null,
                 gardenAttempted = false,
             )
@@ -40,6 +43,9 @@ object StudySessionMerge {
                 groups = null,
                 groupsAttempted = false,
                 groupsFailed = false,
+                wordEmojis = null,
+                wordEmojisAttempted = false,
+                wordEmojisFailed = false,
                 gardenWorld = null,
                 gardenAttempted = false,
             )
@@ -124,6 +130,11 @@ object StudySessionMerge {
                     stored.groups != null || incoming.groups != null,
             groupsFailed = (stored.groups == null && incoming.groups == null) &&
                     (stored.groupsFailed || incoming.groupsFailed),
+            wordEmojis = stored.wordEmojis ?: incoming.wordEmojis,
+            wordEmojisAttempted = stored.wordEmojisAttempted || incoming.wordEmojisAttempted ||
+                    stored.wordEmojis != null || incoming.wordEmojis != null,
+            wordEmojisFailed = (stored.wordEmojis == null && incoming.wordEmojis == null) &&
+                    (stored.wordEmojisFailed || incoming.wordEmojisFailed),
             gardenWorld = incoming.gardenWorld?.let { mergeStudyGardenWorlds(stored.gardenWorld, it) }
                 ?: stored.gardenWorld,
             gardenAttempted = stored.gardenAttempted || incoming.gardenAttempted ||

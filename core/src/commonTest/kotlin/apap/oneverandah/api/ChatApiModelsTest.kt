@@ -167,6 +167,28 @@ class ChatApiModelsTest {
     }
 
     @Test
+    fun `word emojis persist and older sessions default the lazy block`() {
+        val original = StudySessionResponse(
+            text = "I found a house.",
+            textLanguageTag = "en",
+            sentences = listOf(StudySentence("I found a house.", emptyList())),
+            wordEmojis = listOf(StudyWordEmojis("house", listOf("🏠", "🔑"))),
+            wordEmojisAttempted = true,
+        )
+        val decoded = json.decodeFromString<StudySessionResponse>(json.encodeToString(original))
+        assertEquals(original.wordEmojis, decoded.wordEmojis)
+        assertTrue(decoded.wordEmojisAttempted)
+        assertEquals(listOf("🏠", "🔑"), decoded.wordEmojisFor(" HOUSE "))
+
+        val oldSession = json.decodeFromString<StudySessionResponse>(
+            """{"text":"Hello.","textLanguageTag":"en","sentences":[{"text":"Hello.","tokens":[]}]}""",
+        )
+        assertNull(oldSession.wordEmojis)
+        assertFalse(oldSession.wordEmojisAttempted)
+        assertFalse(oldSession.wordEmojisFailed)
+    }
+
+    @Test
     fun `study Q&A merge does not replace completed answers with stale pending turns`() {
         val answered = StudyQaTurn("What does this mean?", "A greeting.", id = "turn-1")
         val stalePending = answered.copy(answer = "", pending = true)
