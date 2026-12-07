@@ -551,7 +551,27 @@ object Styles {
     const val studyVisualizeGalleryImage = "study-visualize-gallery-image"
     const val studyVisualizeGalleryPlaceholder = "study-visualize-gallery-placeholder"
     const val studyVisualizeGalleryWord = "study-visualize-gallery-word"
+    const val studyIdentifyShell = "study-identify-shell"
+    const val studyIdentifyHeader = "study-identify-header"
+    const val studyIdentifyTitle = "study-identify-title"
+    const val studyIdentifyProgress = "study-identify-progress"
+    const val studyIdentifyHint = "study-identify-hint"
+    const val studyIdentifyNotice = "study-identify-notice"
+    const val studyIdentifyStage = "study-identify-stage"
+    const val studyIdentifyCanvas = "study-identify-canvas"
+    const val studyIdentifyCoin = "study-identify-coin"
+    const val studyIdentifyCoinInner = "study-identify-coin-inner"
+    const val studyIdentifyFlipped = "study-identify-flipped"
+    const val studyIdentifyActive = "study-identify-active"
+    const val studyIdentifyCoinFace = "study-identify-coin-face"
+    const val studyIdentifyCoinPhoto = "study-identify-coin-photo"
+    const val studyIdentifyCoinImage = "study-identify-coin-image"
+    const val studyIdentifyCoinPlaceholder = "study-identify-coin-placeholder"
+    const val studyIdentifyCoinWord = "study-identify-coin-word"
+    const val studyIdentifyFooter = "study-identify-footer"
+    const val studyIdentifyPrimary = "study-identify-primary"
     const val studyBubblesShell = "study-bubbles-shell"
+    const val studyBubblesLowFps = "study-bubbles-low-fps"
     const val studyBubblesFullscreen = "study-bubbles-fullscreen"
     const val studyBubblesHeader = "study-bubbles-header"
     const val studyBubblesTitle = "study-bubbles-title"
@@ -4959,6 +4979,165 @@ object Styles {
             .${studyVisualizeBackground}, .${studyVisualizeChoice}, .${studyVisualizeChoiceText}, .${studyVisualizeSceneLoading} { animation-duration: .01ms; animation-iteration-count: 1; }
             .${studyVisualizeChoiceLeaving} { opacity: 0; }
         }
+        .${studyIdentifyShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            min-height: 360px;
+            padding: 16px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,.1);
+            border-radius: 26px;
+            background: radial-gradient(circle at 50% 0%, #425d58 0, #1d2c2d 45%, #10191f 100%);
+            color: #f7fbfa;
+            box-shadow: 0 18px 46px rgba(8, 18, 24, .3);
+        }
+        .${studyIdentifyHeader} {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 42px;
+        }
+        .${studyIdentifyTitle} { flex: 1; font-size: 17px; font-weight: 800; letter-spacing: .04em; }
+        .${studyIdentifyProgress} {
+            padding: 6px 11px;
+            border: 1px solid rgba(255,255,255,.2);
+            border-radius: 999px;
+            background: rgba(255,255,255,.08);
+            color: rgba(255,255,255,.82);
+            font-size: 13px;
+            font-variant-numeric: tabular-nums;
+        }
+        .${studyIdentifyHint} {
+            max-width: 700px;
+            margin: 0 auto;
+            color: rgba(255,255,255,.86);
+            font-size: clamp(16px, 2.4vw, 21px);
+            line-height: 1.45;
+            text-align: center;
+        }
+        .${studyIdentifyNotice} {
+            display: grid;
+            min-height: 220px;
+            padding: 24px;
+            place-items: center;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 22px;
+            background: rgba(255,255,255,.045);
+            text-align: center;
+        }
+        .${studyIdentifyStage} {
+            max-height: min(64vh, 760px);
+            overflow: auto;
+            border: 1px solid rgba(255,255,255,.13);
+            border-radius: 22px;
+            background: radial-gradient(ellipse at 50% 0%, rgba(196,225,199,.13), rgba(11,20,24,.25) 70%);
+            box-shadow: inset 0 0 70px rgba(4,10,14,.25);
+            scroll-behavior: smooth;
+            scrollbar-color: rgba(220,240,226,.36) transparent;
+        }
+        .${studyIdentifyCanvas} { position: relative; width: min(100%, 760px); margin: 0 auto; }
+        .${studyIdentifyCoin} {
+            position: absolute;
+            z-index: 1;
+            width: clamp(100px, 23vw, 148px);
+            aspect-ratio: 1;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            cursor: pointer;
+            perspective: 900px;
+            transform: translateX(-50%);
+            touch-action: manipulation;
+        }
+        .${studyIdentifyCoin}:focus-visible { outline: 3px solid #e5ffe9; outline-offset: 6px; border-radius: 50%; }
+        .${studyIdentifyCoin}:active { filter: brightness(1.12); }
+        .${studyIdentifyCoinInner} {
+            position: absolute;
+            inset: 0;
+            display: block;
+            border-radius: 50%;
+            transform-style: preserve-3d;
+            transition: transform 720ms cubic-bezier(.2,.72,.26,1.12);
+        }
+        .${studyIdentifyFlipped} .${studyIdentifyCoinInner} { transform: rotateY(180deg); }
+        .${studyIdentifyCoinFace} {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            overflow: hidden;
+            place-items: center;
+            border: 5px solid #e5c779;
+            border-radius: 50%;
+            backface-visibility: hidden;
+            box-shadow: inset 0 0 0 2px rgba(77,54,23,.55), 0 9px 22px rgba(0,0,0,.35);
+        }
+        .${studyIdentifyCoinPhoto} {
+            background: radial-gradient(circle at 32% 24%, #f6e8b6, #bd9650 52%, #604624 100%);
+        }
+        .${studyIdentifyCoinImage} { width: 100%; height: 100%; object-fit: cover; }
+        .${studyIdentifyCoinPlaceholder} {
+            display: grid;
+            width: 68%;
+            height: 68%;
+            place-items: center;
+            border: 1px solid rgba(255,255,255,.45);
+            border-radius: 50%;
+            background: rgba(255,255,255,.16);
+            color: rgba(255,255,255,.88);
+            font-size: 34px;
+        }
+        .${studyIdentifyCoinWord} {
+            padding: 15px;
+            background: radial-gradient(circle at 30% 20%, #fff3cc, #d6ad61 54%, #89622c 100%);
+            color: #302316;
+            transform: rotateY(180deg);
+        }
+        .${studyIdentifyCoinWord} span {
+            max-width: 100%;
+            overflow-wrap: anywhere;
+            font-size: clamp(15px, 2.4vw, 21px);
+            font-weight: 800;
+            line-height: 1.18;
+            text-align: center;
+            text-shadow: 0 1px rgba(255,255,255,.45);
+        }
+        .${studyIdentifyActive} { animation: study-identify-glow 1.45s ease-in-out infinite; }
+        .${studyIdentifyFooter} { display: flex; justify-content: center; padding: 2px 0 4px; }
+        .${studyIdentifyPrimary} {
+            display: inline-flex;
+            min-width: 180px;
+            min-height: 50px;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 24px;
+            border: 1px solid rgba(240,250,247,.7);
+            border-radius: 999px;
+            background: linear-gradient(135deg, #d6efe5, #a9d8c8);
+            color: #172b29;
+            font: inherit;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 8px 26px rgba(0,0,0,.2);
+            transition: transform 160ms ease, filter 160ms ease;
+        }
+        .${studyIdentifyPrimary}:hover { filter: brightness(1.06); transform: translateY(-1px); }
+        .${studyIdentifyPrimary}:active { transform: scale(.97); }
+        @keyframes study-identify-glow {
+            0%, 100% { filter: drop-shadow(0 0 9px rgba(255,228,127,.56)); transform: translateX(-50%) scale(1); }
+            50% { filter: drop-shadow(0 0 24px rgba(255,228,127,.98)); transform: translateX(-50%) scale(1.055); }
+        }
+        @media (max-width: 560px) {
+            .${studyIdentifyShell} { min-height: 320px; padding: 10px; border-radius: 20px; }
+            .${studyIdentifyStage} { max-height: 58vh; border-radius: 17px; }
+            .${studyIdentifyCoin} { width: clamp(88px, 29vw, 126px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyIdentifyCoinInner} { transition-duration: .01ms; }
+            .${studyIdentifyActive} { animation: none; filter: drop-shadow(0 0 14px rgba(255,228,127,.8)); }
+            .${studyIdentifyPrimary} { transition: none; }
+        }
         .${studyWriteCorrect} {
             display: inline-flex;
             align-items: center;
@@ -8920,6 +9099,7 @@ object Styles {
             pointer-events: none;
             animation: study-bubbles-twinkle var(--twinkle-duration, 3.2s) ease-in-out var(--twinkle-delay, 0s) infinite;
         }
+        .${studyBubblesLowFps} .${studyBubblesStar} { animation: none; }
         @keyframes study-bubbles-twinkle {
             0%, 100% { opacity: .24; transform: scale(.78); }
             50% { opacity: 1; transform: scale(1.22); }
@@ -8958,6 +9138,7 @@ object Styles {
             will-change: transform;
             transition: border-color 140ms ease, box-shadow 140ms ease;
         }
+        .${studyBubblesLowFps} .${studyBubblesItem} { backdrop-filter: none; }
         .${studyBubblesItem}::before {
             content: "";
             position: absolute;

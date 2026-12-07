@@ -64,9 +64,54 @@ internal const val STUDY_BUBBLES_CORRECT_BOOST_SECONDS = 4.0
 internal const val STUDY_BUBBLES_POP_DURATION_SECONDS = 0.36
 internal const val STUDY_BUBBLES_WRONG_FLASH_SECONDS = 0.36
 internal const val STUDY_BUBBLES_HURT_FLASH_SECONDS = 0.75
+internal const val STUDY_BUBBLES_LOW_FPS_THRESHOLD = 50.0
+internal const val STUDY_BUBBLES_FPS_SAMPLE_WINDOW_MS = 1_000.0
+internal const val STUDY_BUBBLES_MAX_FRAME_INTERVAL_MS = 250.0
 private const val STUDY_BUBBLES_SPAWN_SPACING_MIN = 0.068
 private const val STUDY_BUBBLES_SPAWN_SPACING_MAX = 0.090
 private const val STUDY_BUBBLES_EXTRA_LIFE_TOAST_SECONDS = 1.1
+
+internal class StudyBubblesFpsMonitor {
+    private var lastFrameTimeMs: Double? = null
+    private var windowStartMs: Double? = null
+    private var frameCount = 0
+
+    var effectsDisabled = false
+        private set
+
+    fun sample(nowMs: Double): Boolean {
+        if (effectsDisabled) return false
+
+        val previousFrameTimeMs = lastFrameTimeMs
+        lastFrameTimeMs = nowMs
+        if (previousFrameTimeMs == null) {
+            windowStartMs = nowMs
+            return false
+        }
+
+        val frameIntervalMs = nowMs - previousFrameTimeMs
+        if (frameIntervalMs < 0.0 || frameIntervalMs > STUDY_BUBBLES_MAX_FRAME_INTERVAL_MS) {
+            windowStartMs = nowMs
+            frameCount = 0
+            return false
+        }
+        if (frameIntervalMs == 0.0) return false
+
+        frameCount += 1
+        val elapsedMs = nowMs - (windowStartMs ?: nowMs)
+        if (elapsedMs < STUDY_BUBBLES_FPS_SAMPLE_WINDOW_MS) return false
+
+        val averageFps = frameCount * 1_000.0 / elapsedMs
+        if (averageFps < STUDY_BUBBLES_LOW_FPS_THRESHOLD) {
+            effectsDisabled = true
+            return true
+        }
+
+        windowStartMs = nowMs
+        frameCount = 0
+        return false
+    }
+}
 
 internal data class StudyBubbleSentence(
     val id: String,
@@ -842,6 +887,8 @@ internal fun StudyBubblesTab(
     var generating by remember(session.text) { mutableStateOf(false) }
     var generateError by remember(session.text) { mutableStateOf<String?>(null) }
     var gameNonce by remember(session.text) { mutableStateOf(0) }
+    var lowFpsEffects by remember { mutableStateOf(false) }
+    val fpsMonitor = remember { StudyBubblesFpsMonitor() }
     var state by remember(session.text, gameNonce) {
         mutableStateOf(StudyBubblesGameState(sentences = sentences))
     }
@@ -939,6 +986,7 @@ internal fun StudyBubblesTab(
 
         fun frame(nowMs: Double) {
             if (!active) return
+            if (fpsMonitor.sample(nowMs)) lowFpsEffects = true
             val prev = lastTimeMs
             lastTimeMs = nowMs
             if (prev != null) {
@@ -1023,6 +1071,7 @@ internal fun StudyBubblesTab(
 
     Div(attrs = {
         classes(Styles.studyBubblesShell)
+        if (lowFpsEffects) classes(Styles.studyBubblesLowFps)
         if (isFullscreen) classes(Styles.studyBubblesFullscreen)
         ref { element ->
             shellElement = element

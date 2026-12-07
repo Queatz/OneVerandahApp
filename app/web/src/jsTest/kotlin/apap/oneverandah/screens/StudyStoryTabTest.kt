@@ -38,6 +38,7 @@ class StudyStoryTabTest {
                 StudySessionMode.WORDS,
                 StudySessionMode.GROUPS,
                 StudySessionMode.READ,
+                StudySessionMode.IDENTIFY,
             ),
             groups[1].modes,
         )
@@ -186,10 +187,54 @@ class StudyStoryTabTest {
         assertEquals(listOf("I", "like"), words.map { it.token.text })
         val emphasizedSentence = studyEmphasisSentenceTokens(session, words.last())
         assertEquals(listOf("I", " ", "like", " it"), emphasizedSentence.map { it.token.text })
+        assertEquals(listOf("", "", "", ""), emphasizedSentence.map { it.prefix })
         assertEquals(listOf(false, false, true, false), emphasizedSentence.map { it.emphasized })
         assertEquals(1, nextStudyEmphasisIndex(0, 2))
         assertEquals(0, nextStudyEmphasisIndex(1, 2))
         assertEquals(0, nextStudyEmphasisIndex(0, 0))
+    }
+
+    @Test
+    fun `emphasis preserves spaces from a spaced sentence without spacing before punctuation`() {
+        val session = StudySessionResponse(
+            text = "Привет мир.",
+            textLanguageTag = "ru",
+            sentences = listOf(
+                StudySentence(
+                    text = "Привет мир.",
+                    tokens = listOf(
+                        StudyToken("Привет"),
+                        StudyToken("мир"),
+                        StudyToken("."),
+                    ),
+                ),
+            ),
+        )
+
+        val current = studyEmphasisWords(session).first()
+
+        assertEquals(listOf("", " ", ""), studyEmphasisSentenceTokens(session, current).map { it.prefix })
+    }
+
+    @Test
+    fun `emphasis does not add spaces to an unspaced sentence`() {
+        val session = StudySessionResponse(
+            text = "မင်္ဂလာပါကမ္ဘာ",
+            textLanguageTag = "my",
+            sentences = listOf(
+                StudySentence(
+                    text = "မင်္ဂလာပါကမ္ဘာ",
+                    tokens = listOf(
+                        StudyToken("မင်္ဂလာပါ"),
+                        StudyToken("ကမ္ဘာ"),
+                    ),
+                ),
+            ),
+        )
+
+        val current = studyEmphasisWords(session).first()
+
+        assertEquals(listOf("", ""), studyEmphasisSentenceTokens(session, current).map { it.prefix })
     }
 
     @Test

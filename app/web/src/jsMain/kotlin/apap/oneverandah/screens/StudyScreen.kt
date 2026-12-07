@@ -2675,7 +2675,8 @@ private fun StudySessionContent(
                                 if (tabMode != StudySessionMode.ALL &&
                                     tabMode != StudySessionMode.STUDY &&
                                     tabMode != StudySessionMode.VISUALIZE &&
-                                    tabMode != StudySessionMode.WORDS
+                                    tabMode != StudySessionMode.WORDS &&
+                                    tabMode != StudySessionMode.IDENTIFY
                                 ) {
                                     selectedRef = null
                                 }
@@ -2803,6 +2804,13 @@ private fun StudySessionContent(
                     session = session,
                     anyLoading = anyLoading,
                     autoStart = mode != StudySessionMode.ALL,
+                    strings = strings,
+                )
+            }
+            StudySessionMode.IDENTIFY -> {
+                StudyIdentifyTab(
+                    session = session,
+                    anyLoading = anyLoading,
                     strings = strings,
                 )
             }
@@ -3283,7 +3291,7 @@ internal fun StudySentenceVisual(
 }
 
 internal enum class StudySessionMode {
-    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, GARDEN, READ,
+    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, GARDEN, READ, IDENTIFY,
     LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
 }
 
@@ -3354,6 +3362,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.WORDS,
             StudySessionMode.GROUPS,
             StudySessionMode.READ,
+            StudySessionMode.IDENTIFY,
         ),
     ),
     StudySessionModeGroup(
@@ -3409,6 +3418,7 @@ internal data class StudySpeakProgress(
 )
 
 internal const val STUDY_SPEAK_ROUNDS = 3
+internal const val STUDY_SPEAK_RECORD_DELAY_MS = 250L
 
 internal fun startStudySpeak(progress: StudySpeakProgress): StudySpeakProgress =
     if (progress.phase == StudySpeakPhase.READY) {
@@ -4145,6 +4155,7 @@ internal data class StudyEmphasisWord(
 
 internal data class StudyEmphasisSentenceToken(
     val token: StudyToken,
+    val prefix: String,
     val emphasized: Boolean,
 )
 
@@ -4158,10 +4169,29 @@ internal fun studyEmphasisWords(session: StudySessionResponse): List<StudyEmphas
 internal fun studyEmphasisSentenceTokens(
     session: StudySessionResponse,
     current: StudyEmphasisWord,
-): List<StudyEmphasisSentenceToken> =
-    session.sentences.getOrNull(current.sentenceIndex)?.tokens.orEmpty().mapIndexed { tokenIndex, token ->
-        StudyEmphasisSentenceToken(token, tokenIndex == current.tokenIndex)
+): List<StudyEmphasisSentenceToken> {
+    val sentence = session.sentences.getOrNull(current.sentenceIndex) ?: return emptyList()
+    val containsWhitespace = sentence.text.any(Char::isWhitespace)
+    var cursor = 0
+    var previousTokenText: String? = null
+    return sentence.tokens.mapIndexed { tokenIndex, token ->
+        val tokenText = token.text
+        val tokenStart = tokenText.takeIf(String::isNotEmpty)?.let { sentence.text.indexOf(it, cursor) } ?: -1
+        val prefix = if (tokenStart >= cursor) {
+            sentence.text.substring(cursor, tokenStart).also { cursor = tokenStart + tokenText.length }
+        } else {
+            val startsWithPunctuation = tokenText.firstOrNull()?.let { !it.isLetterOrDigit() && !it.isWhitespace() } == true
+            if (
+                containsWhitespace &&
+                previousTokenText?.lastOrNull()?.isWhitespace() != true &&
+                tokenText.firstOrNull()?.isWhitespace() != true &&
+                !startsWithPunctuation
+            ) " " else ""
+        }
+        previousTokenText = tokenText
+        StudyEmphasisSentenceToken(token, prefix, tokenIndex == current.tokenIndex)
     }
+}
 
 internal fun nextStudyEmphasisIndex(currentIndex: Int, wordCount: Int): Int =
     if (wordCount <= 0) 0 else (currentIndex + 1).mod(wordCount)
@@ -4266,6 +4296,13 @@ private fun StudyEmphasisTab(
             val sentenceTokens = studyEmphasisSentenceTokens(session, current)
             Div(attrs = { classes(Styles.studyEmphasisSentence) }) {
                 sentenceTokens.forEach { sentenceToken ->
+                    if (sentenceToken.prefix.isNotEmpty()) {
+                        Span(attrs = {
+                            if (sentenceToken.prefix.all(Char::isWhitespace)) {
+                                style { property("white-space", "pre") }
+                            }
+                        }) { Text(sentenceToken.prefix) }
+                    }
                     if (sentenceToken.emphasized) {
                         Span(attrs = {
                             classes(Styles.studyEmphasisWord)
@@ -4465,6 +4502,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.STORY -> "📖"
     StudySessionMode.ADVENTURE -> "🗺️"
     StudySessionMode.VISUALIZE -> "🎨"
+    StudySessionMode.IDENTIFY -> "🪙"
     StudySessionMode.BUBBLES -> "🫧"
     StudySessionMode.GARDEN -> "🌫️"
     StudySessionMode.STUDY -> "📚"
@@ -4496,6 +4534,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.STORY -> strings.chatStoryTab
         StudySessionMode.ADVENTURE -> strings.chatAdventure.tab
         StudySessionMode.VISUALIZE -> strings.chatVisualize.tab
+        StudySessionMode.IDENTIFY -> strings.chatIdentify.tab
         StudySessionMode.BUBBLES -> strings.chatBubbles.tab
         StudySessionMode.GARDEN -> strings.chatGarden.tab
         StudySessionMode.STUDY -> strings.chatStudyTab
@@ -4528,6 +4567,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.STORY -> strings.chatStorySkill
     StudySessionMode.ADVENTURE -> strings.chatAdventureSkill
     StudySessionMode.VISUALIZE -> strings.chatVisualizeSkill
+    StudySessionMode.IDENTIFY -> strings.chatRecallSkill
     StudySessionMode.BUBBLES -> strings.chatBubblesSkill
     StudySessionMode.GARDEN -> strings.chatGardenSkill
     StudySessionMode.STUDY -> strings.chatStudySkill
@@ -7097,6 +7137,7 @@ private fun StudySpeakPracticeCard(
     var starting by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
     val streamRef = remember { mutableStateOf<dynamic>(null) }
     val recorderRef = remember { mutableStateOf<dynamic>(null) }
+    val recordingStartJob = remember { mutableStateOf<Job?>(null) }
     val disposed = remember { mutableStateOf(false) }
     val ownedRecordingUrls = remember { mutableListOf<String>() }
     val latestPhase = rememberUpdatedState(progress.phase)
@@ -7113,7 +7154,22 @@ private fun StudySpeakPracticeCard(
         streamRef.value = null
     }
 
+    fun cancelRecordingStart() {
+        recordingStartJob.value?.cancel()
+        recordingStartJob.value = null
+    }
+
+    fun scheduleRecordingStart(onStart: () -> Unit) {
+        cancelRecordingStart()
+        recordingStartJob.value = scope.launch {
+            delay(STUDY_SPEAK_RECORD_DELAY_MS)
+            recordingStartJob.value = null
+            onStart()
+        }
+    }
+
     fun failPractice() {
+        cancelRecordingStart()
         val recorder = recorderRef.value
         if (recorder != null) {
             recorder.ondataavailable = null
@@ -7170,7 +7226,9 @@ private fun StudySpeakPracticeCard(
                             if (nextAudioUrl == null) {
                                 failPractice()
                             } else {
-                                playAudio(nextAudioUrl, restart = true) { beginRecording() }
+                                playAudio(nextAudioUrl, restart = true) {
+                                    scheduleRecordingStart { beginRecording() }
+                                }
                             }
                         }
                     }.onFailure { failPractice() }
@@ -7192,6 +7250,7 @@ private fun StudySpeakPracticeCard(
     }
 
     fun restartPractice() {
+        cancelRecordingStart()
         val recorder = recorderRef.value
         if (recorder != null) {
             recorder.ondataavailable = null
@@ -7245,7 +7304,9 @@ private fun StudySpeakPracticeCard(
                         targetAudioUrl = audioUrl
                         progress = startStudySpeak(progress)
                         starting = false
-                        playAudio(audioUrl, restart = true) { beginRecording() }
+                        playAudio(audioUrl, restart = true) {
+                            scheduleRecordingStart { beginRecording() }
+                        }
                     }
                 }
                 null
@@ -7272,6 +7333,7 @@ private fun StudySpeakPracticeCard(
         window.addEventListener("keydown", onKey)
         onDispose {
             disposed.value = true
+            cancelRecordingStart()
             window.removeEventListener("keydown", onKey)
             val recorder = recorderRef.value
             if (recorder != null) {
@@ -8821,6 +8883,12 @@ private fun releaseStudyAudioElement(element: HTMLAudioElement) {
     element.asDynamic().defaultPlaybackRate = 1.0
     element.playbackRate = 1.0
     runCatching {
+        element.asDynamic().onerror = { event: dynamic ->
+            if (element.asDynamic().error?.code == 1) {
+                event.preventDefault()
+                event.stopImmediatePropagation()
+            }
+        }
         element.removeAttribute("src")
         element.load()
     }

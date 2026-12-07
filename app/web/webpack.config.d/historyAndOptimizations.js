@@ -2,6 +2,14 @@
 config.devServer = config.devServer || {};
 config.devServer.historyApiFallback = true;
 config.devServer.port = 7070;
+config.devServer.client = config.devServer.client || {};
+const existingOverlay = config.devServer.client.overlay;
+config.devServer.client.overlay = typeof existingOverlay === 'object' && existingOverlay !== null
+    ? existingOverlay
+    : {};
+config.devServer.client.overlay.runtimeErrors = (error) =>
+    !/the fetching process for the media resource was aborted by the user agent at the user's request/i
+        .test(error && error.message ? error.message : String(error));
 
 // Chunking / optimizations.
 //

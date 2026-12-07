@@ -31,6 +31,45 @@ class StudyBubblesLogicTest {
     }
 
     @Test
+    fun `fps monitor keeps effects enabled at 60 fps`() {
+        val monitor = StudyBubblesFpsMonitor()
+
+        repeat(61) { frame ->
+            monitor.sample(frame * (1_000.0 / 60.0))
+        }
+
+        assertFalse(monitor.effectsDisabled)
+    }
+
+    @Test
+    fun `fps monitor disables effects below 50 fps`() {
+        val monitor = StudyBubblesFpsMonitor()
+
+        repeat(41) { frame ->
+            monitor.sample(frame * 25.0)
+        }
+
+        assertTrue(monitor.effectsDisabled)
+    }
+
+    @Test
+    fun `fps monitor ignores long frame stalls and then resumes sampling`() {
+        val monitor = StudyBubblesFpsMonitor()
+        repeat(21) { frame ->
+            monitor.sample(frame * 25.0)
+        }
+
+        monitor.sample(1_000.0)
+        assertFalse(monitor.effectsDisabled)
+
+        repeat(41) { frame ->
+            monitor.sample(1_000.0 + frame * 25.0)
+        }
+
+        assertTrue(monitor.effectsDisabled)
+    }
+
+    @Test
     fun `collects sentences from the same express speak listen source`() {
         val session = StudySessionResponse(
             text = "Xin chào bạn.",
@@ -499,6 +538,35 @@ class StudyBubblesLogicTest {
             assertEquals(skyRect.height, flashRect.height, 1.0)
         } finally {
             host.remove()
+        }
+    }
+
+    @Test
+    fun `low fps class disables bubble blur and star animation`() {
+        Styles.install()
+        val shell = (document.createElement("div") as HTMLElement).apply {
+            className = Styles.studyBubblesShell
+        }
+        val star = (document.createElement("div") as HTMLElement).apply {
+            className = Styles.studyBubblesStar
+        }
+        val bubble = (document.createElement("button") as HTMLElement).apply {
+            className = Styles.studyBubblesItem
+        }
+        shell.appendChild(star)
+        shell.appendChild(bubble)
+        document.body!!.appendChild(shell)
+
+        try {
+            assertTrue(window.getComputedStyle(star).animationName != "none")
+            assertEquals("blur(3px)", window.getComputedStyle(bubble).getPropertyValue("backdrop-filter"))
+
+            shell.classList.add(Styles.studyBubblesLowFps)
+
+            assertEquals("none", window.getComputedStyle(star).animationName)
+            assertEquals("none", window.getComputedStyle(bubble).getPropertyValue("backdrop-filter"))
+        } finally {
+            shell.remove()
         }
     }
 

@@ -373,6 +373,7 @@ internal fun StudyFluencyTab(session: StudySessionResponse, strings: UiStrings) 
                             if (audioUnavailable && progress.phase == StudyFluencyPhase.COMPLETE) {
                                 Span(attrs = { classes(Styles.studySessionHint) }) { Text(copy.audioUnavailable) }
                             }
+                            Text(" ")
                             Span(attrs = { classes(Styles.studySessionHint) }) {
                                 Text(copy.nativeSpeakerSpeed(formatStudyFluencyDuration(audioDurationMs)))
                             }
