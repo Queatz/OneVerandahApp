@@ -86,6 +86,7 @@ import apap.oneverandah.components.Scaffold
 import apap.oneverandah.i18n.Localization
 import apap.oneverandah.i18n.UiStrings
 import apap.oneverandah.model.Language
+import apap.oneverandah.state.FullscreenStore
 import apap.oneverandah.state.Toaster
 import apap.oneverandah.state.StudyAudioCache
 import kotlinx.browser.document
@@ -144,6 +145,7 @@ import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import kotlin.js.Date
+import kotlin.random.Random
 
 private val studySessionImageSlots = Semaphore(permits = 2)
 
@@ -2504,6 +2506,7 @@ private fun StudySessionContent(
     onExamScoreFinished: (StudyExamGrade) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val fullscreenActive = FullscreenStore.active
     val sentenceAudio = remember(session.text, session.textLanguageTag) {
         mutableStateMapOf<String, StudySentenceAudio>()
     }
@@ -2775,29 +2778,44 @@ private fun StudySessionContent(
                     property("text-transform", "uppercase")
                 }
             }) { Text(StudySessionTabGroup.TOOLS.label(strings)) }
-            Button(attrs = {
-                classes(Styles.chip, Styles.studyWorksheetPrint)
-                attr("type", "button")
-                onClick {
-                    val worksheet = buildStudyWorksheetHtml(
-                        session = session,
-                        labels = StudyWorksheetLabels(
-                            title = strings.chatWorksheetTitle,
-                            instructions = strings.chatWorksheetInstructions,
-                            vocabulary = strings.chatWorksheetVocabulary,
-                            phrases = strings.chatWorksheetPhrases,
-                            answerKey = strings.chatWorksheetAnswerKey,
-                        ),
-                    )
-                    if (worksheet == null) {
-                        Toaster.show(strings.chatWorksheetEmpty)
-                    } else if (!openStudyWorksheet(worksheet)) {
-                        Toaster.show(strings.chatWorksheetPopupBlocked)
+            Div(attrs = { classes(Styles.studyModeTabs) }) {
+                Button(attrs = {
+                    classes(Styles.chip, Styles.studyWorksheetPrint)
+                    attr("type", "button")
+                    onClick {
+                        val worksheet = buildStudyWorksheetHtml(
+                            session = session,
+                            labels = StudyWorksheetLabels(
+                                title = strings.chatWorksheetTitle,
+                                instructions = strings.chatWorksheetInstructions,
+                                vocabulary = strings.chatWorksheetVocabulary,
+                                phrases = strings.chatWorksheetPhrases,
+                                answerKey = strings.chatWorksheetAnswerKey,
+                            ),
+                        )
+                        if (worksheet == null) {
+                            Toaster.show(strings.chatWorksheetEmpty)
+                        } else if (!openStudyWorksheet(worksheet)) {
+                            Toaster.show(strings.chatWorksheetPopupBlocked)
+                        }
                     }
+                }) {
+                    MaterialSymbol("print")
+                    Text(strings.chatWorksheetPrint)
                 }
-            }) {
-                MaterialSymbol("print")
-                Text(strings.chatWorksheetPrint)
+                val fullscreenLabel = if (fullscreenActive) strings.layoutExitFullscreen else strings.layoutFullscreen
+                Button(attrs = {
+                    classes(Styles.chip, Styles.studyWorksheetPrint)
+                    attr("type", "button")
+                    attr("aria-label", fullscreenLabel)
+                    attr("title", fullscreenLabel)
+                    onClick {
+                        if (fullscreenActive) FullscreenStore.exit() else FullscreenStore.enter()
+                    }
+                }) {
+                    MaterialSymbol(if (fullscreenActive) "fullscreen_exit" else "fullscreen")
+                    Text(fullscreenLabel)
+                }
             }
         }
     }
@@ -4533,6 +4551,21 @@ private fun StudyWordsTab(
         return
     }
 
+    val allRowsRevealed = rows.indices.all { revealedRows[it] == true }
+    if (!allRowsRevealed) {
+        Div(attrs = { classes(Styles.studySessionHintRow) }) {
+            Button(attrs = {
+                classes(Styles.chip)
+                attr("type", "button")
+                attr("aria-label", strings.chatWordsRevealAll)
+                onClick { rows.indices.forEach { revealedRows[it] = true } }
+            }) {
+                MaterialSymbol("visibility")
+                Text(strings.chatWordsRevealAll)
+            }
+        }
+    }
+
     Div(attrs = {
         classes(Styles.studyWordsGrid)
         attr("role", "list")
@@ -4540,11 +4573,15 @@ private fun StudyWordsTab(
     }) {
         rows.forEachIndexed { index, row ->
             val isRevealed = revealedRows[index] == true
+            val rotation = remember(row.sentenceIndex, row.tokenIndex, row.word) {
+                Random.nextDouble(-1.5, 1.5)
+            }
             val imageKey = messageId?.let { "$it#${row.sentenceIndex}#${row.tokenIndex}" }
             val imageFailed = imageKey != null && wordImageFailed[imageKey] == true
             val imageUrl = row.imageUrl?.takeIf(String::isNotBlank)
             Div(attrs = {
                 classes(Styles.studyWordsCard)
+                style { property("transform", "rotate(${rotation}deg)") }
                 attr("role", "listitem")
             }) {
                 Div(attrs = { classes(Styles.studyWordsPhoto) }) {
@@ -4870,6 +4907,9 @@ internal fun currentFullscreenElement(): Element? {
         ) as? Element
 }
 
+internal fun shouldExitOwnedFullscreen(owned: Element?, current: Element?): Boolean =
+    owned != null && current === owned
+
 internal fun requestWatchFullscreen(element: Element) {
     val el = element.asDynamic()
     val request = el.requestFullscreen
@@ -4882,7 +4922,8 @@ internal fun requestWatchFullscreen(element: Element) {
 }
 
 internal fun exitWatchFullscreen() {
-    if (currentFullscreenElement() == null) return
+    val current = currentFullscreenElement() ?: return
+    if (current === document.documentElement) return
     val doc = document.asDynamic()
     val exit = doc.exitFullscreen
         ?: doc.webkitExitFullscreen
@@ -5471,7 +5512,9 @@ private fun StudyWatchTab(
             window.removeEventListener("keydown", onKey)
             document.removeEventListener("fullscreenchange", onFullscreen)
             document.removeEventListener("webkitfullscreenchange", onFullscreen)
-            exitWatchFullscreen()
+            if (shouldExitOwnedFullscreen(latestPlayerElement, currentFullscreenElement())) {
+                exitWatchFullscreen()
+            }
         }
     }
 
@@ -5916,7 +5959,9 @@ private fun StudyStoryTab(
             window.removeEventListener("keydown", onKey)
             document.removeEventListener("fullscreenchange", onFullscreen)
             document.removeEventListener("webkitfullscreenchange", onFullscreen)
-            exitWatchFullscreen()
+            if (shouldExitOwnedFullscreen(latestStoryElement, currentFullscreenElement())) {
+                exitWatchFullscreen()
+            }
         }
     }
 
@@ -6494,6 +6539,8 @@ private fun StudyExpressTab(
     var correctItems by remember(session.text) { mutableStateOf(emptySet<Int>()) }
     var generating by remember(session.text) { mutableStateOf(false) }
     var generateError by remember(session.text) { mutableStateOf<String?>(null) }
+    var allHintsVisible by remember(session.text) { mutableStateOf(false) }
+    var hintsEpoch by remember(session.text) { mutableStateOf(0) }
 
     val meaningsStillLoading = anyLoading || session.sentences.any { sentence ->
         sentence.tokens.any { it.status == StudyTokenStatus.PENDING }
@@ -6559,7 +6606,15 @@ private fun StudyExpressTab(
         }
     }
 
-    Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatExpressHint) }
+    Div(attrs = { classes(Styles.studySessionHintRow) }) {
+        Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatExpressHint) }
+        if (queue.isNotEmpty()) {
+            StudyPracticeHintVisibilityButton(strings, allHintsVisible) {
+                allHintsVisible = !allHintsVisible
+                hintsEpoch += 1
+            }
+        }
+    }
     queue.forEachIndexed { index, item ->
         StudyExpressPracticeCard(
             item = item,
@@ -6569,6 +6624,8 @@ private fun StudyExpressTab(
             languageTag = languageTag,
             strings = strings,
             hintVocabulary = hintVocabulary,
+            allHintsVisible = allHintsVisible,
+            hintsEpoch = hintsEpoch,
             autoFocus = autoFocus && index == 0,
             onCorrect = { correctItems = correctItems + index },
         )
@@ -6620,12 +6677,14 @@ private fun StudyExpressPracticeCard(
     languageTag: String,
     strings: UiStrings,
     hintVocabulary: List<StudyToken>,
+    allHintsVisible: Boolean,
+    hintsEpoch: Int,
     autoFocus: Boolean,
     onCorrect: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val exampleAudio = remember(sessionText, textLanguageTag) { mutableStateMapOf<String, String>() }
-    var hintVisible by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
+    var hintVisible by remember(sessionText, itemIndex, item.text, hintsEpoch) { mutableStateOf(allHintsVisible) }
     val hintParts = remember(item, hintVocabulary) { studyPracticeHintParts(item, hintVocabulary) }
     var revealedHintParts by remember(sessionText, itemIndex, item.text) { mutableStateOf(emptySet<Int>()) }
     var draft by remember(sessionText, itemIndex, item.text, item.translation) { mutableStateOf("") }
@@ -6792,6 +6851,8 @@ private fun StudyListenTab(
     var correctItems by remember(session.text) { mutableStateOf(emptySet<Int>()) }
     var generating by remember(session.text) { mutableStateOf(false) }
     var generateError by remember(session.text) { mutableStateOf<String?>(null) }
+    var allHintsVisible by remember(session.text) { mutableStateOf(false) }
+    var hintsEpoch by remember(session.text) { mutableStateOf(0) }
 
     val meaningsStillLoading = anyLoading || session.sentences.any { sentence ->
         sentence.tokens.any { it.status == StudyTokenStatus.PENDING }
@@ -6884,7 +6945,15 @@ private fun StudyListenTab(
         }
     }
 
-    Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatListenHint) }
+    Div(attrs = { classes(Styles.studySessionHintRow) }) {
+        Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatListenHint) }
+        if (queue.isNotEmpty()) {
+            StudyPracticeHintVisibilityButton(strings, allHintsVisible) {
+                allHintsVisible = !allHintsVisible
+                hintsEpoch += 1
+            }
+        }
+    }
     queue.forEachIndexed { index, item ->
         val audioText = item.text.trim()
         key(index, item.text, item.translation) {
@@ -6899,6 +6968,8 @@ private fun StudyListenTab(
                 languageTag = languageTag,
                 strings = strings,
                 hintVocabulary = hintVocabulary,
+                allHintsVisible = allHintsVisible,
+                hintsEpoch = hintsEpoch,
                 autoFocus = autoFocus && index == 0,
                 onRequestAudio = { onReady -> loadAudio(audioText, onReady) },
                 onCorrect = { correctItems = correctItems + index },
@@ -6960,6 +7031,8 @@ private fun StudySpeakTab(
     var activeCardKey by remember(session.text) { mutableStateOf<String?>(null) }
     var generating by remember(session.text) { mutableStateOf(false) }
     var generateError by remember(session.text) { mutableStateOf<String?>(null) }
+    var allHintsVisible by remember(session.text) { mutableStateOf(false) }
+    var hintsEpoch by remember(session.text) { mutableStateOf(0) }
 
     val meaningsStillLoading = anyLoading || session.sentences.any { sentence ->
         sentence.tokens.any { it.status == StudyTokenStatus.PENDING }
@@ -7022,7 +7095,15 @@ private fun StudySpeakTab(
         }
     }
 
-    Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatSpeakHint) }
+    Div(attrs = { classes(Styles.studySessionHintRow) }) {
+        Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatSpeakHint) }
+        if (queue.isNotEmpty()) {
+            StudyPracticeHintVisibilityButton(strings, allHintsVisible) {
+                allHintsVisible = !allHintsVisible
+                hintsEpoch += 1
+            }
+        }
+    }
     queue.forEachIndexed { index, item ->
         val cardKey = "$index|${item.translation}|${item.text}"
         key(index, item.text, item.translation) {
@@ -7033,6 +7114,8 @@ private fun StudySpeakTab(
                 textLanguageTag = session.textLanguageTag,
                 strings = strings,
                 hintVocabulary = hintVocabulary,
+                allHintsVisible = allHintsVisible,
+                hintsEpoch = hintsEpoch,
                 canStart = activeCardKey == null || activeCardKey == cardKey,
                 onActiveChange = { active ->
                     activeCardKey = if (active) cardKey else activeCardKey.takeUnless { it == cardKey }
@@ -7278,13 +7361,15 @@ private fun StudySpeakPracticeCard(
     textLanguageTag: String,
     strings: UiStrings,
     hintVocabulary: List<StudyToken>,
+    allHintsVisible: Boolean,
+    hintsEpoch: Int,
     canStart: Boolean,
     onActiveChange: (Boolean) -> Unit,
     onComplete: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var progress by remember(sessionText, itemIndex, item.text) { mutableStateOf(StudySpeakProgress()) }
-    var hintVisible by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
+    var hintVisible by remember(sessionText, itemIndex, item.text, hintsEpoch) { mutableStateOf(allHintsVisible) }
     val hintParts = remember(item, hintVocabulary) { studyPracticeHintParts(item, hintVocabulary) }
     var revealedHintParts by remember(sessionText, itemIndex, item.text) { mutableStateOf(emptySet<Int>()) }
     var attempts by remember(sessionText, itemIndex, item.text) { mutableStateOf(emptyList<String>()) }
@@ -7638,13 +7723,15 @@ private fun StudyListenPracticeCard(
     languageTag: String,
     strings: UiStrings,
     hintVocabulary: List<StudyToken>,
+    allHintsVisible: Boolean,
+    hintsEpoch: Int,
     autoFocus: Boolean,
     onRequestAudio: (onReady: (String) -> Unit) -> Unit,
     onCorrect: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var played by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
-    var hintVisible by remember(sessionText, itemIndex, item.text) { mutableStateOf(false) }
+    var hintVisible by remember(sessionText, itemIndex, item.text, hintsEpoch) { mutableStateOf(allHintsVisible) }
     val hintParts = remember(item, hintVocabulary) { studyPracticeHintParts(item, hintVocabulary) }
     var revealedHintParts by remember(sessionText, itemIndex, item.text) { mutableStateOf(emptySet<Int>()) }
     var draft by remember(sessionText, itemIndex, item.text) { mutableStateOf("") }
@@ -7840,6 +7927,27 @@ private fun StudyPracticeHintButton(
         onClick { onClick() }
     }) {
         MaterialSymbol("lightbulb")
+    }
+}
+
+@Composable
+private fun StudyPracticeHintVisibilityButton(
+    strings: UiStrings,
+    hintsVisible: Boolean,
+    onClick: () -> Unit,
+) {
+    val label = if (hintsVisible) strings.chatPracticeHintHideAll else strings.chatPracticeHintAll
+    Button(attrs = {
+        classes(Styles.chip)
+        if (hintsVisible) classes(Styles.chipActive)
+        attr("type", "button")
+        attr("aria-label", label)
+        attr("title", label)
+        attr("aria-pressed", hintsVisible.toString())
+        onClick { onClick() }
+    }) {
+        MaterialSymbol(if (hintsVisible) "visibility_off" else "lightbulb")
+        Text(label)
     }
 }
 

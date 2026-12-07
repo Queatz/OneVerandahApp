@@ -436,6 +436,7 @@ object Styles {
     const val studySessionRemoveBtn = "study-session-remove-btn"
     const val studySessionBody = "study-session-body"
     const val studySessionHint = "study-session-hint"
+    const val studySessionHintRow = "study-session-hint-row"
     const val studySessionHintBold = "study-session-hint-bold"
     const val studySessionError = "study-session-error"
     const val studyCreationProgress = "study-creation-progress"
@@ -3788,6 +3789,22 @@ object Styles {
             gap: 18px;
             width: 100%;
         }
+        .${studySessionHintRow} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px 12px;
+            margin-bottom: 12px;
+        }
+        .${studySessionHintRow} .${chip} {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            font-size: 13px;
+        }
+        .${studySessionHintRow} .${materialSymbols} { font-size: 18px; }
         .${studyWordsCard} {
             overflow: hidden;
             border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 65%, transparent);

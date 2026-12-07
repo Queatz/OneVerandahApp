@@ -1,11 +1,25 @@
 package apap.oneverandah.screens
 
 import apap.oneverandah.api.SpeechWordTiming
+import kotlinx.browser.document
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class StudyWatchTimelineTest {
+    @Test
+    fun `fullscreen cleanup exits only the element owned by a study tab`() {
+        val owned = document.createElement("div")
+        val appFullscreen = document.documentElement!!
+        val anotherElement = document.createElement("div")
+
+        assertTrue(shouldExitOwnedFullscreen(owned, owned))
+        assertFalse(shouldExitOwnedFullscreen(owned, appFullscreen))
+        assertFalse(shouldExitOwnedFullscreen(owned, anotherElement))
+        assertFalse(shouldExitOwnedFullscreen(null, owned))
+    }
+
     @Test
     fun `clip duration uses last word end and falls back when timings are missing`() {
         assertEquals(2_000, watchClipDurationMs(emptyList()))
