@@ -2728,7 +2728,10 @@ private fun StudySessionContent(
                                 if (tabMode == StudySessionMode.DESCRIBE) onOpenDescribe()
                                 if (tabMode == StudySessionMode.GROUPS) onOpenGroups()
                                 if (tabMode == StudySessionMode.WALK || tabMode == StudySessionMode.RECALL ||
-                                    tabMode == StudySessionMode.CUES || tabMode == StudySessionMode.VISUALIZE
+                                    tabMode == StudySessionMode.CUES || tabMode == StudySessionMode.VISUALIZE ||
+                                    tabMode == StudySessionMode.IDENTIFY || tabMode == StudySessionMode.WORDS ||
+                                    tabMode == StudySessionMode.STORY || tabMode == StudySessionMode.STUDY ||
+                                    tabMode == StudySessionMode.EMPHASIS
                                 ) onOpenWordEmojis()
                                 if (tabMode == StudySessionMode.GARDEN) onOpenGarden()
                                 if (tabMode != StudySessionMode.ALL &&
@@ -3021,6 +3024,7 @@ private fun StudySessionContent(
                                 token = token,
                                 textLanguageTag = session.textLanguageTag,
                                 strings = strings,
+                                emojis = session.wordEmojisFor(token.text),
                                 imageFailed = wordFailed,
                                 onRetryImage = {
                                     selectedRef?.let { ref -> onRetryWordImage(ref.sentenceIndex, ref.tokenIndex) }
@@ -3080,6 +3084,7 @@ private fun StudySessionContent(
             )
             StudySessionMode.WORDS -> {
                 StudyWordsTab(
+                    session = session,
                     rows = studyVocabularyRows(session.sentences),
                     messageId = messageId,
                     wordImageFailed = wordImageFailed,
@@ -4424,6 +4429,7 @@ private fun StudyEmphasisTab(
                     Text(strings.chatPlayRetry)
                 }
             }
+            StudyWordEmojiRow(emojis = session.wordEmojisFor(token.text))
             token.contextualMeaning.takeIf(String::isNotBlank)?.let { meaning ->
                 P(attrs = { classes(Styles.studySessionHint) }) { Text(meaning) }
             }
@@ -4446,7 +4452,22 @@ private fun StudyEmphasisTab(
 }
 
 @Composable
+internal fun StudyWordEmojiRow(
+    emojis: List<String>,
+    additionalClass: String? = null,
+) {
+    if (emojis.isNotEmpty()) {
+        Div(attrs = {
+            classes(Styles.studyWordEmojiRow)
+            additionalClass?.let { classes(it) }
+            attr("aria-hidden", "true")
+        }) { Text(emojis.joinToString(" ")) }
+    }
+}
+
+@Composable
 private fun StudyWordsTab(
+    session: StudySessionResponse,
     rows: List<StudyVocabularyRow>,
     messageId: String?,
     wordImageFailed: Map<String, Boolean>,
@@ -4526,6 +4547,10 @@ private fun StudyWordsTab(
                             MaterialSymbol("visibility")
                         }
                     }
+                    StudyWordEmojiRow(
+                        emojis = session.wordEmojisFor(row.word),
+                        additionalClass = Styles.studyWordsEmojiRow,
+                    )
                     Div(attrs = { classes(Styles.studyWordsMeaning) }) {
                         studyVocabularyMeaningLines(row.literalMeaning, row.meaning)
                             .forEachIndexed { meaningIndex, meaning ->
@@ -4595,7 +4620,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.CUES -> "💡"
     StudySessionMode.READ -> "👀"
     StudySessionMode.WRITE -> "✍️"
-    StudySessionMode.EXPRESS -> "💬"
+    StudySessionMode.EXPRESS -> "💖"
     StudySessionMode.EMPHASIS -> "❗"
     StudySessionMode.PLAY -> "🌳"
     StudySessionMode.TALK -> "🗨️"
@@ -5953,6 +5978,7 @@ private fun StudyStoryTab(
                                 expandedExampleKey = toggleStudyExampleBreakdown(expandedExampleKey, exampleKey)
                             },
                         )
+                        StudyWordEmojiRow(emojis = session.wordEmojisFor(token.text))
                         if (example.translation.isNotBlank()) {
                             P(attrs = { classes(Styles.studyStoryMeaning) }) {
                                 Text(example.translation)
@@ -5967,6 +5993,7 @@ private fun StudyStoryTab(
                         classes(Styles.studyStoryWord)
                         onClick { replayStoryAudio() }
                     }) { Text(token.text) }
+                    StudyWordEmojiRow(emojis = session.wordEmojisFor(token.text))
                     when {
                         token.status == StudyTokenStatus.PENDING || !token.isDissectable -> {
                             P(attrs = { classes(Styles.studyStoryMeaning) }) {
@@ -8535,6 +8562,7 @@ internal fun StudyTokenDetail(
     token: StudyToken,
     textLanguageTag: String,
     strings: UiStrings,
+    emojis: List<String> = emptyList(),
     imageFailed: Boolean = false,
     onRetryImage: () -> Unit = {},
 ) {
@@ -8602,7 +8630,15 @@ internal fun StudyTokenDetail(
     }
 
     Div(attrs = { classes(Styles.wordDefinition, Styles.studyTokenDetail) }) {
-        Span(attrs = { classes(Styles.wordDefinitionTitle) }) { Text(token.text) }
+        Div(attrs = { classes(Styles.studyTokenDetailTitle) }) {
+            Span(attrs = { classes(Styles.wordDefinitionTitle) }) { Text(token.text) }
+            if (emojis.isNotEmpty()) {
+                Span(attrs = {
+                    classes(Styles.studyTokenDetailEmojis)
+                    attr("aria-hidden", "true")
+                }) { Text(emojis.joinToString(" ")) }
+            }
+        }
         when {
             token.status == StudyTokenStatus.PENDING || !token.isDissectable -> {
                 P { Text(strings.chatStudyMeaningLoading) }

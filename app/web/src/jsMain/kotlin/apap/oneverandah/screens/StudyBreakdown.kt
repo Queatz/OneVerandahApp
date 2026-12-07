@@ -25,6 +25,7 @@ import apap.oneverandah.api.skipStudyBreakdownWordRecall
 import apap.oneverandah.api.skipStudyBreakdownWordRecallStep
 import apap.oneverandah.api.studyBreakdownSentenceAhead
 import apap.oneverandah.api.studyBreakdownSuffixes
+import apap.oneverandah.api.wordEmojisFor
 import apap.oneverandah.api.startStudyBreakdownWordRecall
 import apap.oneverandah.components.BottomDialog
 import apap.oneverandah.components.MaterialSymbol
@@ -367,6 +368,7 @@ internal fun StudyBreakdown(
                                         token = token,
                                         textLanguageTag = session.textLanguageTag,
                                         strings = strings,
+                                        emojis = session.wordEmojisFor(token.text),
                                         imageFailed = wordFailKey != null && wordImageFailed[wordFailKey] == true,
                                         onRetryImage = { onRetryWordImage(sentenceIndex, tokenIndex) },
                                     )
@@ -419,6 +421,7 @@ internal fun StudyBreakdown(
                                 token = token,
                                 textLanguageTag = session.textLanguageTag,
                                 strings = strings,
+                                emojis = session.wordEmojisFor(token.text),
                                 imageFailed = wordFailKey != null && wordImageFailed[wordFailKey] == true,
                                 onRetryImage = { onRetryWordImage(sentenceIndex, wordRecallIndex) },
                             )

@@ -42,16 +42,43 @@ class StudyIdentifyLogicTest {
     @Test
     fun `examine flips freely and ready resets every coin to photo side`() {
         val initial = StudyIdentifyProgress()
+        assertFalse(studyIdentifyCoinShowsWord(initial, 2))
         val examined = flipStudyIdentifyCoin(initial, coinIndex = 2, coinCount = words.size)
+        assertTrue(studyIdentifyCoinShowsWord(examined, 2))
         val examinedMore = flipStudyIdentifyCoin(examined, coinIndex = 5, coinCount = words.size)
         val turnedBack = flipStudyIdentifyCoin(examinedMore, coinIndex = 2, coinCount = words.size)
 
+        assertFalse(studyIdentifyCoinShowsWord(turnedBack, 2))
         assertEquals(setOf(5), turnedBack.flippedCoinIndexes)
         val quiz = startStudyIdentify(turnedBack, coinCount = words.size, random = Random(8))
         assertEquals(StudyIdentifyPhase.QUIZ, quiz.phase)
         assertTrue(quiz.flippedCoinIndexes.isEmpty())
         assertEquals((0 until words.size).toSet(), quiz.quizOrder.toSet())
         assertEquals(null, quiz.revealedCoinIndex)
+    }
+
+    @Test
+    fun `auto unflip returns one examine coin to photo side`() {
+        val flipped = StudyIdentifyProgress(flippedCoinIndexes = setOf(2, 5))
+
+        val unflipped = unflipStudyIdentifyCoin(flipped, coinIndex = 2)
+
+        assertFalse(studyIdentifyCoinShowsWord(unflipped, 2))
+        assertTrue(studyIdentifyCoinShowsWord(unflipped, 5))
+        assertEquals(setOf(5), unflipped.flippedCoinIndexes)
+    }
+
+    @Test
+    fun `auto unflip is a no-op for a photo coin or during quiz`() {
+        val examine = StudyIdentifyProgress()
+        val quiz = StudyIdentifyProgress(
+            phase = StudyIdentifyPhase.QUIZ,
+            quizOrder = listOf(2),
+            revealedCoinIndex = 2,
+        )
+
+        assertEquals(examine, unflipStudyIdentifyCoin(examine, coinIndex = 2))
+        assertEquals(quiz, unflipStudyIdentifyCoin(quiz, coinIndex = 2))
     }
 
     @Test
@@ -63,9 +90,11 @@ class StudyIdentifyLogicTest {
 
         val ignored = flipStudyIdentifyCoin(firstQuiz, coinIndex = 1, coinCount = words.size)
         assertEquals(firstQuiz, ignored)
+        assertFalse(studyIdentifyCoinShowsWord(ignored, 1))
 
         val firstRevealed = flipStudyIdentifyCoin(firstQuiz, coinIndex = 3, coinCount = words.size)
         assertEquals(3, firstRevealed.revealedCoinIndex)
+        assertTrue(studyIdentifyCoinShowsWord(firstRevealed, 3))
         val next = advanceStudyIdentify(firstRevealed)
         assertEquals(StudyIdentifyPhase.QUIZ, next.phase)
         assertEquals(1, next.quizPosition)

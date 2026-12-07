@@ -426,6 +426,7 @@ object Styles {
     const val studyWordsCardContent = "study-words-card-content"
     const val studyWordsCardWord = "study-words-card-word"
     const val studyWordsMeaning = "study-words-meaning"
+    const val studyWordsEmojiRow = "study-words-emoji-row"
     const val studyWordsMeaningLine = "study-words-meaning-line"
     const val studyWordsContextMeaning = "study-words-context-meaning"
     const val studyWordsTable = "study-words-table"
@@ -567,6 +568,7 @@ object Styles {
     const val studyIdentifyCoinPhoto = "study-identify-coin-photo"
     const val studyIdentifyCoinImage = "study-identify-coin-image"
     const val studyIdentifyCoinPlaceholder = "study-identify-coin-placeholder"
+    const val studyIdentifyCoinEmojis = "study-identify-coin-emojis"
     const val studyIdentifyCoinWord = "study-identify-coin-word"
     const val studyIdentifyFooter = "study-identify-footer"
     const val studyIdentifyPrimary = "study-identify-primary"
@@ -783,6 +785,8 @@ object Styles {
     const val studyTokenPlain = "study-token-plain"
     const val studyTokenPending = "study-token-pending"
     const val studyTokenDetail = "study-token-detail"
+    const val studyTokenDetailTitle = "study-token-detail-title"
+    const val studyTokenDetailEmojis = "study-token-detail-emojis"
     const val studyWordImage = "study-word-image"
     const val studyWordImagePlaceholder = "study-word-image-placeholder"
     const val studyEmphasisSentence = "study-emphasis-sentence"
@@ -2711,6 +2715,13 @@ object Styles {
         }
         .${wordDefinition} p { margin: 0 0 7px; line-height: 1.45; }
         .${wordDefinitionTitle} { font-size: 20px; font-weight: 800; }
+        .${studyTokenDetailTitle} {
+            display: flex;
+            align-items: baseline;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .${studyTokenDetailEmojis} { font-size: 22px; line-height: 1.2; }
         .${wordDefinitionLabel} {
             margin-top: 3px;
             color: var(--md-sys-color-primary);
@@ -3813,6 +3824,12 @@ object Styles {
             align-items: flex-start;
             gap: 10px;
             padding: 16px;
+        }
+        .${studyWordsEmojiRow} {
+            align-self: flex-start;
+            justify-content: flex-start;
+            margin: -5px 0 0;
+            font-size: 23px;
         }
         .${studyWordsCardContent} .${studyWordsCardWord} {
             display: inline-flex;
@@ -5094,6 +5111,25 @@ object Styles {
             background: radial-gradient(circle at 32% 24%, #f6e8b6, #bd9650 52%, #604624 100%);
         }
         .${studyIdentifyCoinImage} { width: 100%; height: 100%; object-fit: cover; }
+        .${studyIdentifyCoinEmojis} {
+            position: absolute;
+            inset: 0;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            background: none;
+            color: #fff;
+            font-size: clamp(16px, 4vw, 22px);
+            line-height: 1.2;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, .55);
+            pointer-events: none;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+            transform: translateZ(1px);
+        }
         .${studyIdentifyCoinPlaceholder} {
             display: grid;
             width: 68%;

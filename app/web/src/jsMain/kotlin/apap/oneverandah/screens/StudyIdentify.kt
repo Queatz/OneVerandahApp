@@ -6,12 +6,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import apap.oneverandah.Styles
+import apap.oneverandah.api.SpeechRequest
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyTokenStatus
+import apap.oneverandah.api.wordEmojisFor
 import apap.oneverandah.i18n.UiStrings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.web.attributes.ref
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
@@ -121,6 +130,25 @@ internal fun flipStudyIdentifyCoin(
     }
 }
 
+internal fun studyIdentifyCoinShowsWord(
+    progress: StudyIdentifyProgress,
+    coinIndex: Int,
+): Boolean = when (progress.phase) {
+    StudyIdentifyPhase.EXAMINE -> coinIndex in progress.flippedCoinIndexes
+    StudyIdentifyPhase.QUIZ -> coinIndex == progress.revealedCoinIndex
+}
+
+internal fun unflipStudyIdentifyCoin(
+    progress: StudyIdentifyProgress,
+    coinIndex: Int,
+): StudyIdentifyProgress = if (
+    progress.phase == StudyIdentifyPhase.EXAMINE && coinIndex in progress.flippedCoinIndexes
+) {
+    progress.copy(flippedCoinIndexes = progress.flippedCoinIndexes - coinIndex)
+} else {
+    progress
+}
+
 internal fun advanceStudyIdentify(
     progress: StudyIdentifyProgress,
 ): StudyIdentifyProgress {
@@ -158,9 +186,61 @@ internal fun StudyIdentifyTab(
     val coins = remember(coinLayout, words) { updateStudyIdentifyCoinImages(coinLayout, words) }
     var progress by remember(session.text, shuffleNonce) { mutableStateOf(StudyIdentifyProgress()) }
     val coinElements = remember { mutableMapOf<Int, HTMLElement>() }
+    val speechUrls = remember(session.text, session.textLanguageTag) { mutableMapOf<String, String>() }
+    var examineSpeechJob by remember(session.text, session.textLanguageTag) { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
     val copy = strings.chatIdentify
     val hasPendingWords = session.sentences.any { sentence -> sentence.tokens.any { it.status == StudyTokenStatus.PENDING } }
     val activeCoinIndex = progress.quizOrder.getOrNull(progress.quizPosition)
+
+    suspend fun speechUrl(text: String): String? {
+        val spokenText = text.trim()
+        if (spokenText.isEmpty()) return null
+        speechUrls[spokenText]?.let { return it }
+        return try {
+            loadStudySpeechDataUrl(SpeechRequest(spokenText, session.textLanguageTag))
+                .also { speechUrls[spokenText] = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun speakWord(text: String) {
+        scope.launch {
+            speechUrl(text)?.let { playAudio(it, restart = true) }
+        }
+    }
+
+    suspend fun speakWordUntilFinished(text: String): Boolean {
+        return try {
+            val url = withTimeoutOrNull(15_000L) { speechUrl(text) } ?: return false
+            val playbackEnded = CompletableDeferred<Unit>()
+            playAudio(url, restart = true, onEnded = {
+                if (!playbackEnded.isCompleted) playbackEnded.complete(Unit)
+            })
+            withTimeoutOrNull(15_000L) {
+                playbackEnded.await()
+                true
+            } ?: false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun speakExaminedWord(text: String, coinIndex: Int) {
+        examineSpeechJob?.cancel()
+        examineSpeechJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                if (!speakWordUntilFinished(text)) delay(STUDY_IDENTIFY_ANSWER_HOLD_MS)
+            } finally {
+                progress = unflipStudyIdentifyCoin(progress, coinIndex)
+            }
+        }
+    }
 
     LaunchedEffect(progress.phase, progress.quizPosition) {
         if (progress.phase == StudyIdentifyPhase.QUIZ) {
@@ -208,10 +288,7 @@ internal fun StudyIdentifyTab(
                     }) {
                         coins.forEachIndexed { index, coin ->
                             key(coin.word.text) {
-                                val flipped = when (progress.phase) {
-                                    StudyIdentifyPhase.EXAMINE -> index in progress.flippedCoinIndexes
-                                    StudyIdentifyPhase.QUIZ -> index == progress.revealedCoinIndex
-                                }
+                                val flipped = studyIdentifyCoinShowsWord(progress, index)
                                 val isActive = progress.phase == StudyIdentifyPhase.QUIZ && index == activeCoinIndex
                                 Button(attrs = {
                                     classes(Styles.studyIdentifyCoin)
@@ -229,15 +306,24 @@ internal fun StudyIdentifyTab(
                                     }
                                     onClick {
                                         IdentifySfx.unlock()
-                                        val next = flipStudyIdentifyCoin(progress, index, coins.size)
-                                        if (progress.phase == StudyIdentifyPhase.EXAMINE) {
+                                        val current = progress
+                                        val wasShowingWord = studyIdentifyCoinShowsWord(current, index)
+                                        val next = flipStudyIdentifyCoin(current, index, coins.size)
+                                        progress = next
+                                        if (!wasShowingWord && studyIdentifyCoinShowsWord(next, index)) {
+                                            if (current.phase == StudyIdentifyPhase.EXAMINE) {
+                                                speakExaminedWord(coin.word.text, index)
+                                            } else {
+                                                speakWord(coin.word.text)
+                                            }
+                                        }
+                                        if (current.phase == StudyIdentifyPhase.EXAMINE) {
                                             IdentifySfx.flip()
-                                        } else if (next != progress) {
+                                        } else if (next != current) {
                                             IdentifySfx.correct()
                                         } else {
                                             IdentifySfx.incorrect()
                                         }
-                                        progress = next
                                     }
                                 }) {
                                     Div(attrs = { classes(Styles.studyIdentifyCoinInner) }) {
@@ -254,6 +340,10 @@ internal fun StudyIdentifyTab(
                                                 Span(attrs = { classes(Styles.studyIdentifyCoinPlaceholder) }) { Text("✦") }
                                             }
                                         }
+                                        StudyWordEmojiRow(
+                                            emojis = session.wordEmojisFor(coin.word.text),
+                                            additionalClass = Styles.studyIdentifyCoinEmojis,
+                                        )
                                         Div(attrs = { classes(Styles.studyIdentifyCoinFace, Styles.studyIdentifyCoinWord) }) {
                                             Span { Text(coin.word.text) }
                                         }
