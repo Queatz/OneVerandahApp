@@ -30,6 +30,17 @@ class StudyIdentifyLogicTest {
     }
 
     @Test
+    fun `fullscreen shifts preserve the stagger remainder`() {
+        val coins = layoutStudyIdentifyCoins(words, random = Random(21))
+        val shifts = coins.map(::studyIdentifyFullscreenShift)
+
+        assertTrue(shifts.map { it.xPx }.toSet().size > 1)
+        assertTrue(shifts.map { it.yPx }.toSet().size > 1)
+        assertTrue(shifts.all { it.xPx in -16.0..16.0 })
+        assertTrue(shifts.all { it.yPx in 0..(STUDY_IDENTIFY_STAGGER_PX + 15) })
+    }
+
+    @Test
     fun `image updates preserve the existing coin layout`() {
         val coins = layoutStudyIdentifyCoins(words, random = Random(21))
         val refreshedWords = words.map { it.copy(imageUrl = "refreshed-${it.text}") }

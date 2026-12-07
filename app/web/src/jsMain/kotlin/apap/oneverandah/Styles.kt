@@ -554,7 +554,9 @@ object Styles {
     const val studyVisualizeGalleryPlaceholder = "study-visualize-gallery-placeholder"
     const val studyVisualizeGalleryWord = "study-visualize-gallery-word"
     const val studyIdentifyShell = "study-identify-shell"
+    const val studyIdentifyFullscreen = "study-identify-fullscreen"
     const val studyIdentifyHeader = "study-identify-header"
+    const val studyIdentifyIconButton = "study-identify-icon-button"
     const val studyIdentifyTitle = "study-identify-title"
     const val studyIdentifyProgress = "study-identify-progress"
     const val studyIdentifyHint = "study-identify-hint"
@@ -873,6 +875,7 @@ object Styles {
     const val studyStoryCardFullscreen = "study-story-card-fullscreen"
     const val studyStoryHeader = "study-story-header"
     const val studyStoryProgress = "study-story-progress"
+    const val studyStoryChapter = "study-story-chapter"
     const val studyStoryImage = "study-story-image"
     const val studyStoryImagePlaceholder = "study-story-image-placeholder"
     const val studyStoryWord = "study-story-word"
@@ -5043,6 +5046,20 @@ object Styles {
             color: #f7fbfa;
             box-shadow: 0 18px 46px rgba(8, 18, 24, .3);
         }
+        .${studyIdentifyFullscreen} {
+            position: fixed;
+            inset: 0;
+            z-index: 70;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            max-height: 100dvh;
+            min-height: 0;
+            box-sizing: border-box;
+            padding: 14px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+            overflow: auto;
+            border-radius: 0;
+        }
         .${studyIdentifyHeader} {
             display: flex;
             align-items: center;
@@ -5050,6 +5067,24 @@ object Styles {
             min-height: 42px;
         }
         .${studyIdentifyTitle} { flex: 1; font-size: 17px; font-weight: 800; letter-spacing: .04em; }
+        .${studyIdentifyIconButton} {
+            display: grid;
+            place-items: center;
+            min-width: 40px;
+            min-height: 40px;
+            padding: 0 10px;
+            border: 1px solid rgba(255,255,255,.2);
+            border-radius: 14px;
+            background: rgba(255,255,255,.1);
+            color: #fff;
+            font: inherit;
+            font-size: 20px;
+            cursor: pointer;
+            transition: transform 140ms ease, background 140ms ease;
+        }
+        .${studyIdentifyIconButton}:active { transform: scale(.94); }
+        .${studyIdentifyIconButton}:hover { background: rgba(255,255,255,.18); }
+        .${studyIdentifyIconButton}:focus-visible { outline: 2px solid #e5ffe9; outline-offset: 2px; }
         .${studyIdentifyProgress} {
             padding: 6px 11px;
             border: 1px solid rgba(255,255,255,.2);
@@ -5202,6 +5237,37 @@ object Styles {
             .${studyIdentifyShell} { min-height: 320px; padding: 10px; border-radius: 20px; }
             .${studyIdentifyStage} { max-height: 58vh; border-radius: 17px; }
             .${studyIdentifyCoin} { width: clamp(88px, 29vw, 126px); }
+        }
+        .${studyIdentifyFullscreen} .${studyIdentifyStage} {
+            flex: 1;
+            min-height: 0;
+            max-height: none;
+            width: 100%;
+        }
+        .${studyIdentifyFullscreen} .${studyIdentifyCanvas} {
+            width: 100%;
+            height: auto;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+            justify-items: center;
+            align-content: start;
+            gap: clamp(64px, 7vh, 88px) clamp(28px, 3.6vw, 56px);
+            padding: clamp(16px, 2.6vw, 40px);
+            box-sizing: border-box;
+        }
+        .${studyIdentifyFullscreen} .${studyIdentifyCoin} {
+            position: relative;
+            left: auto !important;
+            top: auto !important;
+            transform: translate(var(--identify-shift-x, 0px), var(--identify-shift-y, 0px));
+            /* width: clamp(120px, 16vw, 200px); */
+        }
+        .${studyIdentifyFullscreen} .${studyIdentifyActive} {
+            animation-name: study-identify-glow-fullscreen;
+        }
+        @keyframes study-identify-glow-fullscreen {
+            0%, 100% { filter: drop-shadow(0 0 9px rgba(255,228,127,.56)); transform: translate(var(--identify-shift-x, 0px), var(--identify-shift-y, 0px)) scale(1); }
+            50% { filter: drop-shadow(0 0 24px rgba(255,228,127,.98)); transform: translate(var(--identify-shift-x, 0px), var(--identify-shift-y, 0px)) scale(1.055); }
         }
         @media (prefers-reduced-motion: reduce) {
             .${studyIdentifyCoinInner} { transition-duration: .01ms; }
@@ -7076,16 +7142,33 @@ object Styles {
             box-shadow: 0 10px 28px color-mix(in srgb, var(--md-shadow) 35%, transparent);
         }
         .${studyStoryHeader} {
-            display: flex;
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
             align-items: center;
             gap: 8px;
             min-height: 40px;
         }
         .${studyStoryHeader} .${studyStoryProgress} {
+            grid-column: 1;
+            justify-self: start;
             align-self: auto;
         }
+        .${studyStoryChapter} {
+            grid-column: 2;
+            justify-self: center;
+            min-width: 0;
+            max-width: min(52vw, 420px);
+            padding: 8px 10px;
+            border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 65%, transparent);
+            border-radius: 999px;
+            color: var(--md-sys-color-on-surface);
+            background: var(--md-sys-color-surface);
+            font: inherit;
+            font-size: 13px;
+        }
         .${studyStoryFullscreen} {
-            margin-left: auto;
+            grid-column: 3;
+            justify-self: end;
             padding: 9px;
         }
         .${studyStoryShell}.${studyStoryCardFullscreen} {

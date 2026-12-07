@@ -1,12 +1,14 @@
 package apap.oneverandah.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import apap.oneverandah.Styles
 import apap.oneverandah.api.SpeechRequest
@@ -14,6 +16,8 @@ import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.wordEmojisFor
 import apap.oneverandah.i18n.UiStrings
+import kotlinx.browser.document
+import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -29,6 +33,7 @@ import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
 import kotlin.random.Random
 
 internal const val STUDY_IDENTIFY_COIN_SPACING_PX = 168
@@ -44,6 +49,11 @@ internal data class StudyIdentifyCoin(
     val word: StudyIdentifyWord,
     val xPercent: Double,
     val topPx: Int,
+)
+
+internal data class StudyIdentifyFullscreenShift(
+    val xPx: Double,
+    val yPx: Int,
 )
 
 internal enum class StudyIdentifyPhase { EXAMINE, QUIZ }
@@ -83,6 +93,12 @@ internal fun layoutStudyIdentifyCoins(
         )
     }
 }
+
+internal fun studyIdentifyFullscreenShift(coin: StudyIdentifyCoin): StudyIdentifyFullscreenShift =
+    StudyIdentifyFullscreenShift(
+        xPx = (coin.xPercent - 50.0) * 0.5,
+        yPx = coin.topPx % STUDY_IDENTIFY_COIN_SPACING_PX,
+    )
 
 internal fun updateStudyIdentifyCoinImages(
     coins: List<StudyIdentifyCoin>,
@@ -186,6 +202,10 @@ internal fun StudyIdentifyTab(
     val coins = remember(coinLayout, words) { updateStudyIdentifyCoinImages(coinLayout, words) }
     var progress by remember(session.text, shuffleNonce) { mutableStateOf(StudyIdentifyProgress()) }
     val coinElements = remember { mutableMapOf<Int, HTMLElement>() }
+    var identifyElement by remember { mutableStateOf<HTMLElement?>(null) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    val latestFullscreen by rememberUpdatedState(isFullscreen)
+    val latestElement by rememberUpdatedState(identifyElement)
     val speechUrls = remember(session.text, session.textLanguageTag) { mutableMapOf<String, String>() }
     var examineSpeechJob by remember(session.text, session.textLanguageTag) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
@@ -259,7 +279,42 @@ internal fun StudyIdentifyTab(
         }
     }
 
-    Div(attrs = { classes(Styles.studyIdentifyShell) }) {
+    DisposableEffect(Unit) {
+        val onKey: (Event) -> Unit = { event ->
+            val key = event.asDynamic().key as? String
+            if ((key == "Escape" || key == "Esc") && latestFullscreen) {
+                isFullscreen = false
+                exitWatchFullscreen()
+            }
+        }
+        val onFullscreen: (Event) -> Unit = {
+            val current = currentFullscreenElement()
+            val element = latestElement
+            when {
+                element != null && current === element -> isFullscreen = true
+                latestFullscreen && current == null -> isFullscreen = false
+            }
+        }
+        window.addEventListener("keydown", onKey)
+        document.addEventListener("fullscreenchange", onFullscreen)
+        document.addEventListener("webkitfullscreenchange", onFullscreen)
+        onDispose {
+            window.removeEventListener("keydown", onKey)
+            document.removeEventListener("fullscreenchange", onFullscreen)
+            document.removeEventListener("webkitfullscreenchange", onFullscreen)
+            if (latestElement != null && currentFullscreenElement() === latestElement) exitWatchFullscreen()
+            stopActiveStudyAudio()
+        }
+    }
+
+    Div(attrs = {
+        classes(Styles.studyIdentifyShell)
+        if (isFullscreen) classes(Styles.studyIdentifyFullscreen)
+        ref { element ->
+            identifyElement = element
+            onDispose { if (identifyElement === element) identifyElement = null }
+        }
+    }) {
         Div(attrs = { classes(Styles.studyIdentifyHeader) }) {
             Span(attrs = { classes(Styles.studyIdentifyTitle) }) { Text(copy.tab) }
             if (progress.phase == StudyIdentifyPhase.QUIZ) {
@@ -267,6 +322,20 @@ internal fun StudyIdentifyTab(
                     Text(copy.progress((progress.quizPosition + 1).coerceAtMost(coins.size), coins.size))
                 }
             }
+            Button(attrs = {
+                classes(Styles.studyIdentifyIconButton)
+                attr("type", "button")
+                attr("aria-label", if (isFullscreen) strings.chatWatchExitFullscreen else strings.chatWatchFullscreen)
+                attr("aria-pressed", isFullscreen.toString())
+                onClick {
+                    if (isFullscreen) {
+                        isFullscreen = false
+                        exitWatchFullscreen()
+                    } else {
+                        identifyElement?.let(::requestWatchFullscreen)
+                    }
+                }
+            }) { Text(if (isFullscreen) "⤢" else "⛶") }
         }
         P(attrs = { classes(Styles.studyIdentifyHint) }) {
             Text(if (progress.phase == StudyIdentifyPhase.EXAMINE) copy.instruction else copy.quizHint)
@@ -284,7 +353,7 @@ internal fun StudyIdentifyTab(
                 Div(attrs = { classes(Styles.studyIdentifyStage) }) {
                     Div(attrs = {
                         classes(Styles.studyIdentifyCanvas)
-                        attr("style", "height:${canvasHeight}px")
+                        attr("style", if (isFullscreen) "height:auto" else "height:${canvasHeight}px")
                     }) {
                         coins.forEachIndexed { index, coin ->
                             key(coin.word.text) {
@@ -295,7 +364,15 @@ internal fun StudyIdentifyTab(
                                     if (flipped) classes(Styles.studyIdentifyFlipped)
                                     if (isActive && !flipped) classes(Styles.studyIdentifyActive)
                                     attr("type", "button")
-                                    attr("style", "left:${coin.xPercent}%;top:${coin.topPx}px")
+                                    val fullscreenShift = studyIdentifyFullscreenShift(coin)
+                                    attr(
+                                        "style",
+                                        if (isFullscreen) {
+                                            "left:auto;top:auto;--identify-shift-x:${fullscreenShift.xPx}px;--identify-shift-y:${fullscreenShift.yPx}px"
+                                        } else {
+                                            "left:${coin.xPercent}%;top:${coin.topPx}px"
+                                        },
+                                    )
                                     attr("aria-label", if (flipped) coin.word.text else copy.flipCoin)
                                     attr("aria-pressed", flipped.toString())
                                     ref { element ->

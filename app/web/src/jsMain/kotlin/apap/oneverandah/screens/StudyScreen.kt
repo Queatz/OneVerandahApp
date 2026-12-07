@@ -4989,6 +4989,48 @@ internal fun collectStoryWordSteps(session: StudySessionResponse): List<StoryWor
     return steps
 }
 
+internal fun currentStoryChapterIndex(
+    phase: StudyStoryPhase,
+    stepIndex: Int,
+    wordSteps: List<StoryWordStep>,
+    sentenceCount: Int,
+): Int? {
+    if (sentenceCount <= 0) return null
+    return when (phase) {
+        StudyStoryPhase.WORDS -> wordSteps.getOrNull(stepIndex)?.sentenceIndex
+            ?.takeIf { it in 0 until sentenceCount }
+        StudyStoryPhase.SENTENCES -> stepIndex.takeIf { it in 0 until sentenceCount }
+    }
+}
+
+internal fun storyChapterPosition(
+    sentenceIndex: Int,
+    wordSteps: List<StoryWordStep>,
+    sentenceCount: Int,
+): Pair<StudyStoryPhase, Int>? {
+    if (sentenceIndex !in 0 until sentenceCount) return null
+    val firstWordStep = wordSteps.indexOfFirst { it.sentenceIndex == sentenceIndex }
+    return if (firstWordStep >= 0) {
+        StudyStoryPhase.WORDS to firstWordStep
+    } else {
+        StudyStoryPhase.SENTENCES to sentenceIndex
+    }
+}
+
+internal fun storyChapterLabel(chapterNumber: Int, sentenceText: String): String {
+    val prefix = "$chapterNumber. "
+    val text = sentenceText.trim()
+    val maxTextLength = (STORY_CHAPTER_LABEL_MAX_LENGTH - prefix.length).coerceAtLeast(1)
+    val labelText = if (text.length > maxTextLength) {
+        text.take(maxTextLength - 1).trimEnd() + "…"
+    } else {
+        text
+    }
+    return prefix + labelText
+}
+
+internal const val STORY_CHAPTER_LABEL_MAX_LENGTH = 48
+
 internal enum class StudyCreationStepStatus {
     UPCOMING,
     RUNNING,
@@ -5908,9 +5950,24 @@ private fun StudyStoryTab(
     val safeWordIndex = if (wordSteps.isEmpty()) 0 else stepIndex.coerceIn(0, wordSteps.lastIndex)
     val safeSentenceIndex =
         if (sentenceCount <= 0) 0 else stepIndex.coerceIn(0, sentenceCount - 1)
+    val selectedChapterIndex = currentStoryChapterIndex(
+        phase = phase,
+        stepIndex = if (phase == StudyStoryPhase.WORDS) safeWordIndex else safeSentenceIndex,
+        wordSteps = wordSteps,
+        sentenceCount = sentenceCount,
+    )
     val canGoBack = when (phase) {
         StudyStoryPhase.WORDS -> safeWordIndex > 0
         StudyStoryPhase.SENTENCES -> safeSentenceIndex > 0 || wordSteps.isNotEmpty()
+    }
+
+    fun selectStoryChapter(sentenceIndex: Int) {
+        val position = storyChapterPosition(sentenceIndex, wordSteps, sentenceCount) ?: return
+        phase = position.first
+        stepIndex = position.second
+        lastAutoplayKey = null
+        replayNonce += 1
+        if (scrollOnContinue) scrollStudyContentToTop(storyElement)
     }
 
     fun goBackStory() {
@@ -6041,8 +6098,11 @@ private fun StudyStoryTab(
             Div(attrs = { classes(Styles.studyStoryCard) }) {
                 StudyStoryHeader(
                     progressLabel = progressLabel,
+                    sentences = session.sentences,
+                    selectedChapterIndex = selectedChapterIndex,
                     strings = strings,
                     isFullscreen = isFullscreen,
+                    onSelectChapter = ::selectStoryChapter,
                     onToggleFullscreen = { setStoryFullscreen(!isFullscreen) },
                 )
                 StudyStoryVisual(
@@ -6157,8 +6217,11 @@ private fun StudyStoryTab(
             Div(attrs = { classes(Styles.studyStoryCard) }) {
                 StudyStoryHeader(
                     progressLabel = progressLabel,
+                    sentences = session.sentences,
+                    selectedChapterIndex = selectedChapterIndex,
                     strings = strings,
                     isFullscreen = isFullscreen,
+                    onSelectChapter = ::selectStoryChapter,
                     onToggleFullscreen = { setStoryFullscreen(!isFullscreen) },
                 )
                 StudyStoryVisual(
@@ -6191,13 +6254,34 @@ private fun StudyStoryTab(
 @Composable
 private fun StudyStoryHeader(
     progressLabel: String,
+    sentences: List<StudySentence>,
+    selectedChapterIndex: Int?,
     strings: UiStrings,
     isFullscreen: Boolean,
+    onSelectChapter: (Int) -> Unit,
     onToggleFullscreen: () -> Unit,
 ) {
     Div(attrs = { classes(Styles.studyStoryHeader) }) {
         if (progressLabel.isNotEmpty()) {
             Span(attrs = { classes(Styles.studyStoryProgress) }) { Text(progressLabel) }
+        }
+        if (sentences.isNotEmpty()) {
+            Select(attrs = {
+                classes(Styles.studyStoryChapter)
+                attr("aria-label", strings.chatStoryChapter)
+                onChange {
+                    val sentenceIndex = (it.nativeEvent.target as? HTMLSelectElement)
+                        ?.value
+                        ?.toIntOrNull() ?: return@onChange
+                    onSelectChapter(sentenceIndex)
+                }
+            }) {
+                sentences.forEachIndexed { index, sentence ->
+                    Option(index.toString(), attrs = { if (index == selectedChapterIndex) selected() }) {
+                        Text(storyChapterLabel(index + 1, sentence.text))
+                    }
+                }
+            }
         }
         Button(attrs = {
             classes(Styles.sentencePlay, Styles.studyStoryFullscreen)

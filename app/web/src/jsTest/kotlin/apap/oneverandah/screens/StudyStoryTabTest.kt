@@ -316,6 +316,46 @@ class StudyStoryTabTest {
     }
 
     @Test
+    fun `currentStoryChapterIndex follows the active word or sentence step`() {
+        val wordSteps = listOf(
+            StoryWordStep(sentenceIndex = 0, tokenIndex = 0),
+            StoryWordStep(sentenceIndex = 2, tokenIndex = 0),
+        )
+
+        assertEquals(2, currentStoryChapterIndex(StudyStoryPhase.WORDS, 1, wordSteps, sentenceCount = 3))
+        assertEquals(1, currentStoryChapterIndex(StudyStoryPhase.SENTENCES, 1, wordSteps, sentenceCount = 3))
+        assertEquals(null, currentStoryChapterIndex(StudyStoryPhase.WORDS, 0, emptyList(), sentenceCount = 0))
+    }
+
+    @Test
+    fun `storyChapterPosition starts at the first word step for a selected sentence`() {
+        val wordSteps = listOf(
+            StoryWordStep(sentenceIndex = 1, tokenIndex = 0),
+            StoryWordStep(sentenceIndex = 2, tokenIndex = 0),
+            StoryWordStep(sentenceIndex = 2, tokenIndex = 1),
+        )
+
+        assertEquals(StudyStoryPhase.WORDS to 1, storyChapterPosition(2, wordSteps, sentenceCount = 3))
+    }
+
+    @Test
+    fun `storyChapterPosition falls back to sentence phase when chapter has no word steps`() {
+        val wordSteps = listOf(StoryWordStep(sentenceIndex = 0, tokenIndex = 0))
+
+        assertEquals(StudyStoryPhase.SENTENCES to 1, storyChapterPosition(1, wordSteps, sentenceCount = 2))
+        assertEquals(null, storyChapterPosition(2, wordSteps, sentenceCount = 2))
+    }
+
+    @Test
+    fun `story chapter labels truncate long sentence text`() {
+        val label = storyChapterLabel(12, "A very long sentence that should be shortened in the chapter selector.")
+
+        assertTrue(label.startsWith("12. "))
+        assertTrue(label.endsWith("…"))
+        assertEquals(STORY_CHAPTER_LABEL_MAX_LENGTH, label.length)
+    }
+
+    @Test
     fun `collectStoryWordSteps produces steps for all dissectable tokens and examples`() {
         val session = StudySessionResponse(
             text = "Hello world",
