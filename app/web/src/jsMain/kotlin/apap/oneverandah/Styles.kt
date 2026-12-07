@@ -595,11 +595,25 @@ object Styles {
     const val studyGardenEyebrow = "study-garden-eyebrow"
     const val studyGardenTitle = "study-garden-title"
     const val studyGardenActions = "study-garden-actions"
+    const val studyGardenModeSwitch = "study-garden-mode-switch"
+    const val studyGardenModeButton = "study-garden-mode-button"
+    const val studyGardenModeButtonActive = "study-garden-mode-button-active"
     const val studyGardenProgress = "study-garden-progress"
     const val studyGardenRemaining = "study-garden-remaining"
     const val studyGardenMusic = "study-garden-music"
     const val studyGardenStage = "study-garden-stage"
     const val studyGardenCanvas = "study-garden-canvas"
+    const val studyGardenTextStage = "study-garden-text-stage"
+    const val studyGardenTextWorld = "study-garden-text-world"
+    const val studyGardenTextGarden = "study-garden-text-garden"
+    const val studyGardenTextGardenTitle = "study-garden-text-garden-title"
+    const val studyGardenTextTholoi = "study-garden-text-tholoi"
+    const val studyGardenTextTholos = "study-garden-text-tholos"
+    const val studyGardenTextTholosButton = "study-garden-text-tholos-button"
+    const val studyGardenTextEmojis = "study-garden-text-emojis"
+    const val studyGardenTextPhrase = "study-garden-text-phrase"
+    const val studyGardenTextConfirm = "study-garden-text-confirm"
+    const val studyGardenTextGardenComplete = "study-garden-text-garden-complete"
     const val studyGardenCanvasActions = "study-garden-canvas-actions"
     const val studyGardenFullscreen = "study-garden-fullscreen"
     const val studyGardenPhraseCard = "study-garden-phrase-card"
@@ -9440,6 +9454,24 @@ object Styles {
         }
         .${studyGardenTitle} { color: #f0ead4; font-size: clamp(18px, 3vw, 25px); font-weight: 760; line-height: 1.2; }
         .${studyGardenActions} { display: inline-flex; align-items: center; gap: 9px; }
+        .${studyGardenModeSwitch} { display: flex; justify-content: flex-end; gap: 6px; }
+        .${studyGardenModeButton} {
+            min-height: 38px;
+            padding: 8px 14px;
+            border: 1px solid rgba(204, 218, 187, .24);
+            border-radius: 999px;
+            background: rgba(215, 227, 207, .07);
+            color: #dce5d2;
+            font: inherit;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .${studyGardenModeButtonActive} {
+            border-color: rgba(218, 226, 173, .58);
+            background: rgba(195, 205, 143, .2);
+            color: #fff3c4;
+        }
         .${studyGardenProgress} {
             padding: 7px 12px;
             border: 1px solid rgba(204, 218, 187, .2);
@@ -9489,6 +9521,56 @@ object Styles {
             box-shadow: none;
         }
         .${studyGardenCanvas} { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+        .${studyGardenTextStage} {
+            height: min(72vh, 720px);
+            min-height: 320px;
+            aspect-ratio: auto;
+            overflow: auto;
+            padding: clamp(14px, 3vw, 24px);
+            box-sizing: border-box;
+            border-radius: 24px;
+        }
+        .${studyGardenTextWorld} { display: grid; gap: 12px; padding-top: 44px; }
+        .${studyGardenTextGarden} {
+            display: grid;
+            gap: 10px;
+            padding: 14px;
+            border: 1px solid rgba(198, 215, 190, .18);
+            border-radius: 18px;
+            background: rgba(9, 22, 19, .45);
+        }
+        .${studyGardenTextGardenTitle} { color: #f0ead4; font-size: 15px; font-weight: 760; }
+        .${studyGardenTextGardenComplete} { margin-left: 9px; color: #8ee6a1; font-size: 20px; font-weight: 900; text-shadow: 0 0 12px rgba(90, 227, 124, .45); }
+        .${studyGardenTextTholoi} { display: grid; gap: 8px; }
+        .${studyGardenTextTholos} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 9px;
+            min-height: 48px;
+            padding: 6px 8px;
+            border: 1px solid rgba(204, 218, 187, .12);
+            border-radius: 14px;
+            background: rgba(215, 227, 207, .035);
+        }
+        .${studyGardenTextTholosButton}, .${studyGardenTextConfirm} {
+            display: inline-flex;
+            min-width: 42px;
+            min-height: 42px;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(204, 218, 187, .24);
+            border-radius: 12px;
+            background: rgba(215, 227, 207, .1);
+            color: #f5edd3;
+            font: inherit;
+            font-size: 23px;
+            cursor: pointer;
+        }
+        .${studyGardenTextTholosButton}:disabled { opacity: .68; cursor: default; }
+        .${studyGardenTextEmojis} { font-size: clamp(22px, 4vw, 30px); letter-spacing: .08em; }
+        .${studyGardenTextPhrase} { flex: 1 1 100%; padding: 4px 8px 7px; color: #f7f0d7; font-size: 16px; line-height: 1.45; }
+        .${studyGardenTextConfirm} { margin-left: auto; font-size: 20px; }
         .${studyGardenCanvasActions} {
             position: absolute;
             z-index: 5;

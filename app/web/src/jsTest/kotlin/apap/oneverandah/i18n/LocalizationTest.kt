@@ -88,6 +88,8 @@ class LocalizationTest {
             assertTrue(strings.chatGarden.preparing.isNotBlank())
             assertTrue(strings.chatGarden.retry.isNotBlank())
             assertTrue(strings.chatGarden.controlsHint.isNotBlank())
+            assertTrue(strings.chatGarden.visualMode.isNotBlank())
+            assertTrue(strings.chatGarden.textOnlyMode.isNotBlank())
             assertTrue(flagFor(lang).isNotBlank())
         }
     }

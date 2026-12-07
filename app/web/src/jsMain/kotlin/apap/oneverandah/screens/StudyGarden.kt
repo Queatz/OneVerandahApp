@@ -344,6 +344,16 @@ internal fun finishStudyGardenPhraseReveal(
     )
 }
 
+internal fun finishStudyGardenTextVisit(
+    state: StudyGardenGameState,
+    garden: StudyGarden,
+): StudyGardenGameState =
+    if (state.stage == StudyGardenStage.DISCOVER && state.phraseRevealed) {
+        finishStudyGardenPhraseReveal(state, garden)
+    } else {
+        state
+    }
+
 internal fun confirmStudyGardenRemembered(
     state: StudyGardenGameState,
     garden: StudyGarden,
@@ -367,6 +377,29 @@ internal fun confirmStudyGardenRemembered(
         questionVisible = false,
     )
 }
+
+internal fun studyGardenTextEmojiCount(
+    isCurrentGarden: Boolean,
+    tholosId: String,
+    state: StudyGardenGameState,
+): Int {
+    if (!isCurrentGarden) return 0
+    if (state.activeTholosId == tholosId) return state.visibleEmojiCount
+    return if (state.stage == StudyGardenStage.DISCOVER && tholosId in state.discoveredTholosIds) {
+        STUDY_GARDEN_EMOJI_COUNT
+    } else {
+        0
+    }
+}
+
+internal fun studyGardenTextGardenIsComplete(gardenIndex: Int, state: StudyGardenGameState): Boolean =
+    gardenIndex < state.gardenIndex || (gardenIndex == state.gardenIndex && state.gardenComplete)
+
+internal fun advanceStudyGardenTextCompletion(
+    state: StudyGardenGameState,
+    nextGardenPlayable: Boolean,
+): StudyGardenGameState =
+    if (state.gardenComplete && nextGardenPlayable) continueStudyGarden(state) else state
 
 internal fun continueStudyGarden(state: StudyGardenGameState): StudyGardenGameState =
     StudyGardenGameState(gardenIndex = state.gardenIndex + 1)
@@ -470,6 +503,7 @@ internal fun StudyGardenTab(
     var isFullscreen by remember { mutableStateOf(false) }
     var retrying by remember { mutableStateOf(false) }
     var stageAnnouncement by remember { mutableStateOf(false) }
+    var textOnly by remember(session.text, session.textLanguageTag) { mutableStateOf(false) }
     val garden = world?.gardens?.firstOrNull { it.index == gameState.gardenIndex }
     val playableGarden = garden?.takeIf { it.isPlayable() }
     val layout = garden?.layout
@@ -500,16 +534,45 @@ internal fun StudyGardenTab(
         }
         delay(STUDY_GARDEN_SEQUENCE_STEP_MS)
         if (gameState.activeTholosId != activeId || gameState.sequenceId != sequenceId) return@LaunchedEffect
-        gameState = advanceStudyGardenSequence(gameState)
-        if (gameState.phraseRevealed) {
+        val sequenceResult = advanceStudyGardenSequence(gameState)
+        if (sequenceResult.phraseRevealed) {
             playStudyGardenSound(StudyGardenSound.REVEAL)
             activeTholos?.phrase?.let(onSpeakPhrase)
-        } else if (gameState.questionVisible) {
+            gameState = sequenceResult
+        } else if (sequenceResult.questionVisible) {
+            gameState = sequenceResult
             playStudyGardenSound(StudyGardenSound.QUESTION)
+        } else {
+            gameState = sequenceResult
         }
     }
 
-    LaunchedEffect(player, garden?.tholoi, gameState.activeTholosId, gameState.stage) {
+    LaunchedEffect(textOnly, gameState.activeTholosId, gameState.phraseRevealed, gameState.stage, gameState.sequenceId, garden?.index) {
+        val activeId = gameState.activeTholosId ?: return@LaunchedEffect
+        val activeGarden = garden ?: return@LaunchedEffect
+        if (!textOnly || gameState.stage != StudyGardenStage.DISCOVER || !gameState.phraseRevealed) {
+            return@LaunchedEffect
+        }
+        val allDiscovered = gameState.discoveredTholosIds.size >= activeGarden.tholoi.size
+        if (allDiscovered) delay(STUDY_GARDEN_TEXT_FINAL_PHRASE_HOLD_MS)
+        val currentState = latestGameState
+        if (currentState.activeTholosId != activeId || !currentState.phraseRevealed || !textOnly) return@LaunchedEffect
+        val nextState = finishStudyGardenTextVisit(currentState, activeGarden)
+        gameState = nextState
+        if (currentState.stage != nextState.stage && nextState.stage == StudyGardenStage.RECALL) {
+            layout?.spawn?.let { spawn ->
+                val pose = studyGardenPoseAtSpawn(spawn)
+                player = pose.player
+                camera = pose.camera
+                clickPath = emptyList()
+                heldKeys = emptySet()
+            }
+            stageAnnouncement = true
+        }
+    }
+
+    LaunchedEffect(player, garden?.tholoi, gameState.activeTholosId, gameState.stage, textOnly) {
+        if (textOnly) return@LaunchedEffect
         val currentState = gameState
         val activeId = currentState.activeTholosId
         if (activeId != null) {
@@ -617,6 +680,13 @@ internal fun StudyGardenTab(
         if (stageAnnouncement) {
             delay(STUDY_GARDEN_STAGE_ANNOUNCEMENT_MS)
             stageAnnouncement = false
+        }
+    }
+
+    LaunchedEffect(textOnly, gameState.gardenComplete, gameState.gardenIndex, nextGardenPlayable) {
+        if (textOnly && gameState.gardenComplete && nextGardenPlayable) {
+            playStudyGardenSound(StudyGardenSound.COMPLETE)
+            gameState = advanceStudyGardenTextCompletion(gameState, nextGardenPlayable)
         }
     }
 
@@ -761,11 +831,13 @@ internal fun StudyGardenTab(
             }
         } else {
             Div(attrs = { classes(Styles.studyGardenHeading) }) {
-                Div {
-                    Span(attrs = { classes(Styles.studyGardenEyebrow) }) {
-                        Text(strings.garden(gameState.gardenIndex + 1))
+                if (!textOnly) {
+                    Div {
+                        Span(attrs = { classes(Styles.studyGardenEyebrow) }) {
+                            Text(strings.garden(gameState.gardenIndex + 1))
+                        }
+                        Span(attrs = { classes(Styles.studyGardenTitle) }) { Text(playableGarden.theme) }
                     }
-                    Span(attrs = { classes(Styles.studyGardenTitle) }) { Text(playableGarden.theme) }
                 }
                 Div(attrs = { classes(Styles.studyGardenActions) }) {
                     Span(attrs = { classes(Styles.studyGardenProgress) }) {
@@ -786,37 +858,125 @@ internal fun StudyGardenTab(
                     }
                 }
             }
+            Div(attrs = { classes(Styles.studyGardenModeSwitch) }) {
+                Button(attrs = {
+                    type(ButtonType.Button)
+                    classes(Styles.studyGardenModeButton)
+                    if (!textOnly) classes(Styles.studyGardenModeButtonActive)
+                    attr("aria-pressed", (!textOnly).toString())
+                    onClick { textOnly = false }
+                }) { Text(strings.visualMode) }
+                Button(attrs = {
+                    type(ButtonType.Button)
+                    classes(Styles.studyGardenModeButton)
+                    if (textOnly) classes(Styles.studyGardenModeButtonActive)
+                    attr("aria-pressed", textOnly.toString())
+                    onClick { textOnly = true }
+                }) { Text(strings.textOnlyMode) }
+            }
             Div(attrs = {
                 classes(Styles.studyGardenStage)
+                if (textOnly) classes(Styles.studyGardenTextStage)
                 ref { element ->
                     gardenStageElement = element
                     onDispose { if (gardenStageElement === element) gardenStageElement = null }
                 }
             }) {
                 val currentCamera = camera
-                Canvas(attrs = {
-                    classes(Styles.studyGardenCanvas)
-                    attr("tabindex", "0")
-                    attr("aria-label", strings.controlsHint)
-                    ref { element ->
-                        canvas = element
-                        element.width = STUDY_GARDEN_CANVAS_WIDTH
-                        element.height = STUDY_GARDEN_CANVAS_HEIGHT
-                        onDispose { if (canvas === element) canvas = null }
+                if (textOnly) {
+                    Div(attrs = { classes(Styles.studyGardenTextWorld) }) {
+                        world.gardens.sortedBy { it.index }.forEach { listedGarden ->
+                            val isCurrentGarden = listedGarden.index == gameState.gardenIndex && listedGarden.isPlayable()
+                            val gardenComplete = studyGardenTextGardenIsComplete(listedGarden.index, gameState)
+                            Div(attrs = { classes(Styles.studyGardenTextGarden) }) {
+                                Span(attrs = { classes(Styles.studyGardenTextGardenTitle) }) {
+                                    Text(strings.garden(listedGarden.index + 1))
+                                    if (listedGarden.theme.isNotBlank()) Text(" · ${listedGarden.theme}")
+                                    if (gardenComplete) {
+                                        Span(attrs = { classes(Styles.studyGardenTextGardenComplete) }) { Text("✓") }
+                                    }
+                                }
+                                Div(attrs = { classes(Styles.studyGardenTextTholoi) }) {
+                                    listedGarden.tholoi.forEach { tholos ->
+                                        val isActive = isCurrentGarden && gameState.activeTholosId == tholos.id
+                                        val isRemembered = isCurrentGarden && tholos.id in gameState.rememberedTholosIds
+                                        val showPhrase = isCurrentGarden && gameState.stage == StudyGardenStage.DISCOVER &&
+                                                tholos.id in gameState.discoveredTholosIds && !isActive
+                                        Div(attrs = { classes(Styles.studyGardenTextTholos) }) {
+                                            Button(attrs = {
+                                                type(ButtonType.Button)
+                                                classes(Styles.studyGardenTextTholosButton)
+                                                if (!isCurrentGarden || gameState.gardenComplete || isRemembered ||
+                                                    gameState.activeTholosId != null
+                                                ) attr("disabled", "")
+                                                onClick {
+                                                    if (isCurrentGarden && gameState.activeTholosId == null) {
+                                                        val nextState = beginStudyGardenVisit(gameState, tholos)
+                                                        if (nextState.activeTholosId != gameState.activeTholosId) {
+                                                            playStudyGardenSound(StudyGardenSound.DISCOVER)
+                                                        }
+                                                        gameState = nextState
+                                                    }
+                                                }
+                                            }) { Text("🏛️") }
+                                            val visibleEmojiCount = studyGardenTextEmojiCount(isCurrentGarden, tholos.id, gameState)
+                                            if (visibleEmojiCount > 0) {
+                                                Span(attrs = { classes(Styles.studyGardenTextEmojis) }) {
+                                                    Text(tholos.emojis.take(visibleEmojiCount).joinToString(" "))
+                                                }
+                                            }
+                                            if (showPhrase || (isActive && gameState.phraseRevealed)) {
+                                                Span(attrs = { classes(Styles.studyGardenTextPhrase) }) { Text(tholos.phrase) }
+                                            }
+                                            if (isActive && gameState.questionVisible) {
+                                                Button(attrs = {
+                                                    type(ButtonType.Button)
+                                                    classes(Styles.studyGardenTextConfirm)
+                                                    onClick {
+                                                        playStudyGardenSound(StudyGardenSound.CONFIRM)
+                                                        gameState = confirmStudyGardenRemembered(gameState, playableGarden)
+                                                    }
+                                                }) { Text("?") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            }
+                        Div(attrs = { classes(Styles.studyGardenCanvasActions) }) {
+                            Button(attrs = {
+                                type(ButtonType.Button)
+                                classes(Styles.studyGardenFullscreen)
+                                attr("aria-label", if (isFullscreen) strings.exitFullscreen else strings.fullscreen)
+                                onClick { toggleStudyGardenFullscreen(gardenStageElement) }
+                            }) { Text(if (isFullscreen) "⤢" else "⛶") }
+                        }
                     }
-                })
-                Div(attrs = { classes(Styles.studyGardenCanvasActions) }) {
-                    Span(attrs = { classes(Styles.studyGardenRemaining) }) {
-                        Text(strings.remaining(studyGardenRemainingTholosCount(playableGarden.tholoi, gameState)))
+                } else {
+                    Canvas(attrs = {
+                        classes(Styles.studyGardenCanvas)
+                        attr("tabindex", "0")
+                        attr("aria-label", strings.controlsHint)
+                        ref { element ->
+                            canvas = element
+                            element.width = STUDY_GARDEN_CANVAS_WIDTH
+                            element.height = STUDY_GARDEN_CANVAS_HEIGHT
+                            onDispose { if (canvas === element) canvas = null }
+                        }
+                    })
+                    Div(attrs = { classes(Styles.studyGardenCanvasActions) }) {
+                        Span(attrs = { classes(Styles.studyGardenRemaining) }) {
+                            Text(strings.remaining(studyGardenRemainingTholosCount(playableGarden.tholoi, gameState)))
+                        }
+                        Button(attrs = {
+                            type(ButtonType.Button)
+                            classes(Styles.studyGardenFullscreen)
+                            attr("aria-label", if (isFullscreen) strings.exitFullscreen else strings.fullscreen)
+                            onClick { toggleStudyGardenFullscreen(gardenStageElement) }
+                        }) { Text(if (isFullscreen) "⤢" else "⛶") }
                     }
-                    Button(attrs = {
-                        type(ButtonType.Button)
-                        classes(Styles.studyGardenFullscreen)
-                        attr("aria-label", if (isFullscreen) strings.exitFullscreen else strings.fullscreen)
-                        onClick { toggleStudyGardenFullscreen(gardenStageElement) }
-                    }) { Text(if (isFullscreen) "⤢" else "⛶") }
                 }
-                if (gameState.activeTholosId != null && activeTholos != null &&
+                if (!textOnly && gameState.activeTholosId != null && activeTholos != null &&
                     (gameState.phraseRevealed || gameState.questionVisible)
                 ) {
                     val cardPosition = studyGardenWorldToScreen(
@@ -845,7 +1005,7 @@ internal fun StudyGardenTab(
                 if (gameState.stage == StudyGardenStage.RECALL && stageAnnouncement && !gameState.gardenComplete) {
                     Div(attrs = { classes(Styles.studyGardenAnnouncement) }) { Text(strings.stageComplete) }
                 }
-                if (gameState.gardenComplete) {
+                if (!textOnly && gameState.gardenComplete) {
                     val journeyComplete = gameState.gardenIndex >= (world.gardens.maxOfOrNull { it.index } ?: 0)
                     Div(attrs = { classes(Styles.studyGardenComplete) }) {
                         Span { Text(if (journeyComplete) "🌙" else "✨") }
@@ -946,8 +1106,9 @@ private const val STUDY_GARDEN_MOVEMENT_STEP = 0.0042f
 private const val STUDY_GARDEN_THOLOS_RADIUS = 0.052f
 private const val STUDY_GARDEN_MUSIC_VOLUME = 0.11
 private const val STUDY_GARDEN_STAGE_ANNOUNCEMENT_MS = 5_500L
+private const val STUDY_GARDEN_TEXT_FINAL_PHRASE_HOLD_MS = 2_000L
 private const val STUDY_GARDEN_START_ZOOM = 1f
-private const val STUDY_GARDEN_FOLLOW_ZOOM = 4.7f
+private const val STUDY_GARDEN_FOLLOW_ZOOM = 2.35f
 private const val STUDY_GARDEN_CAMERA_LAG = 0.055f
 private val STUDY_GARDEN_MOVEMENT_KEYS = setOf("w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright")
 

@@ -20,6 +20,10 @@ internal data class StudyGardenClusterDecoration(
 )
 
 internal const val STUDY_GARDEN_ORBIT_EMOJI_SIZE = 32.0
+internal const val STUDY_GARDEN_EMOJI_REFERENCE_SIZE = 720.0
+
+internal fun studyGardenCanvasEmojiSize(size: Double, width: Double, height: Double): Double =
+    size * min(width, height).coerceAtLeast(1.0) / STUDY_GARDEN_EMOJI_REFERENCE_SIZE
 
 internal fun studyGardenOrbitEmojiPosition(
     tholos: StudyGardenTholos,
@@ -623,7 +627,8 @@ private fun drawEmoji(
 ) {
     context.save()
     context.globalAlpha = alpha.toDouble()
-    context.font = "${size.toDouble()}px system-ui, sans-serif"
+    val fontSize = studyGardenCanvasEmojiSize(size.toDouble(), context.canvas.width.toDouble(), context.canvas.height.toDouble())
+    context.font = "${fontSize}px system-ui, sans-serif"
     context.asDynamic().textAlign = "center"
     context.asDynamic().textBaseline = "middle"
     context.shadowColor = shadow

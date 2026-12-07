@@ -4,6 +4,7 @@ import apap.oneverandah.api.StudyGarden
 import apap.oneverandah.api.StudyGardenBridge
 import apap.oneverandah.api.StudyGardenFeature
 import apap.oneverandah.api.StudyGardenFeatureKind
+import apap.oneverandah.api.STUDY_GARDEN_EMOJI_COUNT
 import apap.oneverandah.api.STUDY_GARDEN_GRID_SIZE
 import apap.oneverandah.api.StudyGardenLayout
 import apap.oneverandah.api.StudyGardenPoint
@@ -48,6 +49,56 @@ class StudyGardenLogicTest {
         assertEquals(StudyGardenStage.RECALL, state.stage)
         assertEquals(setOf("first", "second"), state.discoveredTholosIds)
         assertEquals(null, state.activeTholosId)
+    }
+
+    @Test
+    fun `text visits reveal every phrase then move through recall confirmation`() {
+        val garden = garden()
+        var state = StudyGardenGameState()
+
+        garden.tholoi.forEachIndexed { index, tholos ->
+            state = beginStudyGardenVisit(state, tholos)
+            repeat(4) { state = advanceStudyGardenSequence(state) }
+            assertTrue(state.phraseRevealed)
+            state = finishStudyGardenTextVisit(state, garden)
+            assertTrue(tholos.id in state.discoveredTholosIds)
+            if (index == 0) {
+                assertEquals(STUDY_GARDEN_EMOJI_COUNT, studyGardenTextEmojiCount(true, tholos.id, state))
+                assertEquals(
+                    0,
+                    studyGardenTextEmojiCount(true, tholos.id, state.copy(stage = StudyGardenStage.RECALL)),
+                )
+            }
+            assertEquals(
+                if (index == garden.tholoi.lastIndex) StudyGardenStage.RECALL else StudyGardenStage.DISCOVER,
+                state.stage,
+            )
+        }
+
+        garden.tholoi.forEach { tholos ->
+            state = beginStudyGardenVisit(state, tholos)
+            repeat(4) { state = advanceStudyGardenSequence(state) }
+            assertTrue(state.questionVisible)
+            state = confirmStudyGardenRemembered(state, garden)
+        }
+
+        assertTrue(state.gardenComplete)
+        assertEquals(garden.tholoi.map { it.id }.toSet(), state.rememberedTholosIds)
+    }
+
+    @Test
+    fun `text completion marks cleared gardens and advances only when next garden is playable`() {
+        val completed = StudyGardenGameState(gardenIndex = 0, gardenComplete = true)
+
+        assertTrue(studyGardenTextGardenIsComplete(0, completed))
+        assertEquals(completed, advanceStudyGardenTextCompletion(completed, nextGardenPlayable = false))
+
+        val next = advanceStudyGardenTextCompletion(completed, nextGardenPlayable = true)
+
+        assertEquals(1, next.gardenIndex)
+        assertFalse(next.gardenComplete)
+        assertTrue(studyGardenTextGardenIsComplete(0, next))
+        assertFalse(studyGardenTextGardenIsComplete(1, next))
     }
 
     @Test
@@ -161,7 +212,7 @@ class StudyGardenLogicTest {
         assertTrue(nextCamera.x > camera.x && nextCamera.x < player.x)
         assertTrue(nextCamera.zoom > camera.zoom)
         val zoomedCamera = (0 until 300).fold(camera) { current, _ -> followStudyGardenCamera(current, player) }
-        assertTrue(kotlin.math.abs(zoomedCamera.zoom - 4.7f) < 0.0001f)
+        assertTrue(kotlin.math.abs(zoomedCamera.zoom - 2.35f) < 0.0001f)
         assertEquals(7, (0..6).map(::studyGardenWeather).distinct().size)
         assertEquals(4, route.size)
         assertNotEquals(sampleStudyGardenAnimalRoute(route, 0f), sampleStudyGardenAnimalRoute(route, 1.5f))
@@ -297,6 +348,13 @@ class StudyGardenLogicTest {
         assertNotEquals(firstPosition, laterPosition)
         val otherSlots = (0..2).map { index -> studyGardenOrbitEmojiPosition(tholos, index, 0) }
         assertEquals(3, otherSlots.distinct().size)
+    }
+
+    @Test
+    fun `canvas emoji font scales with the canvas backing size`() {
+        assertEquals(32.0, studyGardenCanvasEmojiSize(32.0, 720.0, 720.0))
+        assertEquals(16.0, studyGardenCanvasEmojiSize(32.0, 360.0, 360.0))
+        assertEquals(16.0, studyGardenCanvasEmojiSize(32.0, 480.0, 360.0))
     }
 
     @Test
