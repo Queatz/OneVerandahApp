@@ -214,15 +214,19 @@ object ChatApi {
         decode = { json.decodeFromString(StudyIntentResponse.serializer(), it) },
     )
 
-    suspend fun studyQa(request: StudyQaRequest): StudyQaResponse = apiRequest(
-        request = {
-            client.post(chatApiUrl("/study/qa")) {
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(StudyQaRequest.serializer(), request))
-            }
-        },
-        decode = { json.decodeFromString(StudyQaResponse.serializer(), it) },
-    )
+    suspend fun studyQa(request: StudyQaRequest): StudyQaResponse {
+        val token = DeviceTokenStore.ensureToken()
+        return apiRequest(
+            request = {
+                client.post(chatApiUrl("/study/qa")) {
+                    header(DEVICE_TOKEN_HEADER, token)
+                    contentType(ContentType.Application.Json)
+                    setBody(json.encodeToString(StudyQaRequest.serializer(), request))
+                }
+            },
+            decode = { json.decodeFromString(StudyQaResponse.serializer(), it) },
+        )
+    }
 
     /** Full dissection for one skeleton sentence. */
     suspend fun studyDissect(request: StudyDissectSentenceRequest): StudyDissectSentenceResponse = apiRequest(

@@ -13,6 +13,7 @@ import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -38,6 +39,8 @@ class StudyComprehendWebTest {
             "Next scene: Going inside the palace",
             enStrings.nextSceneButton("Going inside the palace"),
         )
+        assertEquals("Mute music", enStrings.muteMusic)
+        assertEquals("Unmute music", enStrings.unmuteMusic)
         assertContains(enStrings.webGpuChromeSteps, "chrome://flags")
         assertEquals(10_000L, STUDY_COMPREHEND_POLL_INTERVAL_MS)
         assertEquals(0.15, STUDY_COMPREHEND_BGM_VOLUME, 1e-6)
@@ -48,9 +51,22 @@ class StudyComprehendWebTest {
         assertEquals("Generating image: lantern…", comprehendInFlightStepLabel(enStrings, "SPRITE:lantern"))
         val bgmAudio = createComprehendSceneMusicAudio("https://cdn.example/comprehend-scene-1.mp3")
         assertTrue(bgmAudio.loop)
-        assertEquals(0.15, bgmAudio.volume, 1e-6)
+        assertTrue(bgmAudio.muted)
+        assertEquals(0.0, bgmAudio.volume, 1e-6)
         assertEquals("auto", bgmAudio.preload)
         assertContains(bgmAudio.src, "comprehend-scene-1.mp3")
+        applyComprehendSceneMusicMute(bgmAudio, muted = false)
+        assertFalse(bgmAudio.muted)
+        assertEquals(STUDY_COMPREHEND_BGM_VOLUME, bgmAudio.volume, 1e-6)
+        applyComprehendSceneMusicMute(bgmAudio, muted = true)
+        assertTrue(bgmAudio.muted)
+        assertEquals(0.0, bgmAudio.volume, 1e-6)
+        val unmutedAudio = createComprehendSceneMusicAudio(
+            "https://cdn.example/comprehend-scene-2.mp3",
+            muted = false,
+        )
+        assertFalse(unmutedAudio.muted)
+        assertEquals(STUDY_COMPREHEND_BGM_VOLUME, unmutedAudio.volume, 1e-6)
         Styles.install()
         val css = document.getElementById("app-styles")?.textContent.orEmpty()
         assertContains(css, ".${Styles.studyComprehendSpinner}")

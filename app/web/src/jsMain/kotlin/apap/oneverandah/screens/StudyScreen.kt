@@ -3589,6 +3589,38 @@ internal fun studyVocabularyRows(sentences: List<StudySentence>): List<StudyVoca
     }
 }
 
+internal data class StudyQaOverviewCounts(
+    val totalPhrases: Int,
+    val totalWords: Int,
+)
+
+internal fun studyQaOverviewCounts(sentences: List<StudySentence>): StudyQaOverviewCounts {
+    val phrases = mutableSetOf<String>()
+    val words = mutableSetOf<String>()
+
+    fun addPhrase(text: String) {
+        text.trim().takeIf { it.isNotEmpty() }?.let { phrases.add(it.lowercase()) }
+    }
+
+    fun addWord(text: String) {
+        val word = text.trim()
+        if (word.any { it.isLetterOrDigit() }) words.add(word.lowercase())
+    }
+
+    sentences.forEach { sentence ->
+        addPhrase(sentence.text)
+        sentence.tokens.forEach { token ->
+            if (token.status != StudyTokenStatus.PLAIN) addWord(token.text)
+            token.exampleSentences.forEach { example ->
+                addPhrase(example.text)
+                example.tokens.forEach { addWord(it.text) }
+            }
+        }
+    }
+
+    return StudyQaOverviewCounts(totalPhrases = phrases.size, totalWords = words.size)
+}
+
 @Composable
 private fun StudyQaTab(
     session: StudySessionResponse,
@@ -3601,6 +3633,7 @@ private fun StudyQaTab(
     var draft by remember(session.text) { mutableStateOf("") }
     var submitting by remember(session.text) { mutableStateOf(false) }
     var error by remember(session.text) { mutableStateOf(false) }
+    val overviewCounts = studyQaOverviewCounts(session.sentences)
 
     fun submitQuestion() {
         val question = draft.trim()
@@ -3641,6 +3674,21 @@ private fun StudyQaTab(
             property("gap", "10px")
         }
     }) {
+        Div(attrs = {
+            style {
+                property("display", "flex")
+                property("flex-direction", "column")
+                property("gap", "4px")
+            }
+        }) {
+            P(attrs = { classes(Styles.studySessionSectionTitle) }) { Text(strings.chatQa.overview) }
+            Span(attrs = { classes(Styles.studySessionHint) }) {
+                Text(strings.chatQa.totalPhrases(overviewCounts.totalPhrases))
+            }
+            Span(attrs = { classes(Styles.studySessionHint) }) {
+                Text(strings.chatQa.totalWords(overviewCounts.totalWords))
+            }
+        }
         P(attrs = { classes(Styles.studySessionSectionTitle) }) { Text(strings.chatQa.title) }
         Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatQa.hint) }
         session.qa.forEach { turn ->

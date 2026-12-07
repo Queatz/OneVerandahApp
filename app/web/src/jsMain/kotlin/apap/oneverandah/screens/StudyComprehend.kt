@@ -61,6 +61,11 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal const val STUDY_COMPREHEND_BGM_VOLUME = 0.15
 
+internal fun applyComprehendSceneMusicMute(audio: Audio, muted: Boolean) {
+    audio.muted = muted
+    audio.volume = if (muted) 0.0 else STUDY_COMPREHEND_BGM_VOLUME
+}
+
 internal data class ComprehendSceneStageKey(
     val sceneId: String,
     val replayCounter: Int,
@@ -68,10 +73,10 @@ internal data class ComprehendSceneStageKey(
 
 internal fun createComprehendSceneMusicAudio(
     musicUrl: String,
-    volume: Double = STUDY_COMPREHEND_BGM_VOLUME,
+    muted: Boolean = true,
 ): Audio = Audio(musicUrl).apply {
     this.loop = true
-    this.volume = volume.coerceIn(0.0, 1.0)
+    applyComprehendSceneMusicMute(this, muted)
     this.preload = "auto"
 }
 
@@ -92,6 +97,7 @@ internal fun StudyComprehendTab(
     var webGpuCheck by remember { mutableStateOf<WebGpuSupportResult?>(null) }
     var stageHostElement by remember { mutableStateOf<HTMLElement?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
+    var musicMuted by remember { mutableStateOf(true) }
 
     // Ephemeral client-only gameplay state (never sent to or persisted on the server)
     var currentSceneIndex by remember(world) { mutableStateOf(0) }
@@ -183,6 +189,12 @@ internal fun StudyComprehendTab(
         } else {
             runCatching { el.requestFullscreen() }
         }
+    }
+
+    fun toggleComprehendMusicMute() {
+        val nextMuted = !musicMuted
+        musicMuted = nextMuted
+        bgmAudioRef[0]?.let { applyComprehendSceneMusicMute(it, nextMuted) }
     }
 
     fun speakLine(characterObjId: String, spokenText: String?, prebuiltUrl: String?) {
@@ -289,7 +301,7 @@ internal fun StudyComprehendTab(
                     }
                 }
 
-                // Loop atmospheric instrumental background music for the current scene at 15% volume
+                // Loop atmospheric instrumental background music for the current scene
                 DisposableEffect(scene.id, scene.musicAudioUrl) {
                     bgmAudioRef[0]?.let { prev ->
                         prev.pause()
@@ -301,7 +313,7 @@ internal fun StudyComprehendTab(
                     if (musicUrl == null) {
                         onDispose { }
                     } else {
-                        val bgm = createComprehendSceneMusicAudio(musicUrl, STUDY_COMPREHEND_BGM_VOLUME)
+                        val bgm = createComprehendSceneMusicAudio(musicUrl, muted = musicMuted)
                         bgmAudioRef[0] = bgm
                         var unlockListenerAttached = false
                         lateinit var unlockListener: (Event) -> Unit
@@ -315,7 +327,6 @@ internal fun StudyComprehendTab(
 
                         unlockListener = {
                             if (bgmAudioRef[0] === bgm && bgm.paused) {
-                                bgm.volume = STUDY_COMPREHEND_BGM_VOLUME
                                 bgm.play().then {
                                     detachUnlockListeners()
                                 }.catch { }
@@ -368,7 +379,7 @@ internal fun StudyComprehendTab(
                     }
                 }
 
-                // Top header: Scene indicator, 3-step pills, environment/time/weather metadata, fullscreen toggle
+                // Top header: Scene indicator, 3-step pills, environment/time/weather metadata, audio and fullscreen toggles
                 Div(attrs = { classes(Styles.studyComprehendHeader) }) {
                     Div(attrs = { classes(Styles.studyComprehendHeaderLeft) }) {
                         H4(attrs = { classes(Styles.studyComprehendTitle) }) {
@@ -418,6 +429,22 @@ internal fun StudyComprehendTab(
                                     )
                                 }
                                 Text("${idx + 1}")
+                            }
+                        }
+
+                        Button(attrs = {
+                            type(ButtonType.Button)
+                            classes(Styles.studyTalkIconButton)
+                            val musicLabel = if (musicMuted) comprehend.unmuteMusic else comprehend.muteMusic
+                            attr("aria-label", musicLabel)
+                            attr("title", musicLabel)
+                            onClick { toggleComprehendMusicMute() }
+                        }) {
+                            Span(attrs = {
+                                classes(Styles.materialSymbols)
+                                attr("aria-hidden", "true")
+                            }) {
+                                Text(if (musicMuted) "volume_off" else "volume_up")
                             }
                         }
 

@@ -136,6 +136,9 @@ class StudyQaStrings(
     val send: String,
     val loading: String,
     val error: String,
+    val overview: String,
+    val totalPhrases: (count: Int) -> String,
+    val totalWords: (count: Int) -> String,
 )
 
 class StudyTranslationStrings(
@@ -289,6 +292,8 @@ data class StudyComprehendStrings(
     val webGpuSafariSteps: String,
     val indoorLabel: String,
     val outdoorLabel: String,
+    val muteMusic: String,
+    val unmuteMusic: String,
 )
 
 data class StudyBubblesStrings(
@@ -1712,6 +1717,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari: Vào Cài đặt Safari → Nâng cao → Feature Flags và bật WebGPU.",
         indoorLabel = "Trong nhà",
         outdoorLabel = "Ngoài trời",
+        muteMusic = "Tắt tiếng nhạc",
+        unmuteMusic = "Bật tiếng nhạc",
     )
     "中文" -> StudyComprehendStrings(
         tab = "理解",
@@ -1750,6 +1757,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari：前往 Safari 设置 → 高级 → Feature Flags，勾选 WebGPU。",
         indoorLabel = "室内",
         outdoorLabel = "室外",
+        muteMusic = "静音音乐",
+        unmuteMusic = "取消静音",
     )
     "日本語" -> StudyComprehendStrings(
         tab = "理解",
@@ -1788,6 +1797,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari: Safari の設定 → 詳細 → Feature Flags から WebGPU をオンにしてください。",
         indoorLabel = "屋内",
         outdoorLabel = "屋外",
+        muteMusic = "音楽をミュート",
+        unmuteMusic = "音楽のミュートを解除",
     )
     "한국어" -> StudyComprehendStrings(
         tab = "이해",
@@ -1826,6 +1837,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari: 설정 → 고급 → Feature Flags 에서 WebGPU를 켜세요.",
         indoorLabel = "실내",
         outdoorLabel = "야외",
+        muteMusic = "음악 음소거",
+        unmuteMusic = "음악 음소거 해제",
     )
     "Русский" -> StudyComprehendStrings(
         tab = "Понимание",
@@ -1864,6 +1877,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari: откройте Настройки Safari → Дополнения → Feature Flags и включите WebGPU.",
         indoorLabel = "В помещении",
         outdoorLabel = "На улице",
+        muteMusic = "Отключить звук музыки",
+        unmuteMusic = "Включить звук музыки",
     )
     "Español" -> StudyComprehendStrings(
         tab = "Comprender",
@@ -1902,6 +1917,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari: abre Ajustes de Safari → Avanzado → Feature Flags y activa WebGPU.",
         indoorLabel = "Interior",
         outdoorLabel = "Exterior",
+        muteMusic = "Silenciar música",
+        unmuteMusic = "Activar sonido de la música",
     )
     "Deutsch" -> StudyComprehendStrings(
         tab = "Verstehen",
@@ -1940,6 +1957,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari: Öffne Safari-Einstellungen → Erweitert → Feature Flags und aktiviere WebGPU.",
         indoorLabel = "Innenraum",
         outdoorLabel = "Im Freien",
+        muteMusic = "Musik stummschalten",
+        unmuteMusic = "Musik wieder einschalten",
     )
     "မြန်မာစာ" -> StudyComprehendStrings(
         tab = "နားလည်မှု",
@@ -1978,6 +1997,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari: Safari Settings → Advanced → Feature Flags တွင် WebGPU ကိုဖွင့်ပါ။",
         indoorLabel = "အခန်းတွင်း",
         outdoorLabel = "ပြင်ပ",
+        muteMusic = "တေးဂီတ အသံပိတ်ရန်",
+        unmuteMusic = "တေးဂီတ အသံဖွင့်ရန်",
     )
     else -> StudyComprehendStrings(
         tab = "Comprehend",
@@ -2016,6 +2037,8 @@ private fun studyComprehendStrings(languageName: String): StudyComprehendStrings
         webGpuSafariSteps = "Safari: Open Safari Settings → Advanced → Feature Flags and turn on WebGPU.",
         indoorLabel = "Indoors",
         outdoorLabel = "Outdoors",
+        muteMusic = "Mute music",
+        unmuteMusic = "Unmute music",
     )
 }
 
@@ -2465,7 +2488,7 @@ private val English = UiStrings(
     ),
     chatAllTab = "All",
     chatStudyTabGroups = StudySessionTabGroupsStrings("Start", "Exposure", "Practice", "Challenge", "Finish", "Tools"),
-    chatQa = StudyQaStrings("Q&A", "Ask about this session", "Answers use the study text and stay short.", "Ask a question…", "Ask", "Thinking…", "Couldn't answer this question. Try again."),
+    chatQa = StudyQaStrings("Q&A", "Ask about this session", "Answers use the study text and stay short.", "Ask a question…", "Ask", "Thinking…", "Couldn't answer this question. Try again.", "Overview", { count -> "$count total phrases" }, { count -> "$count total words" }),
     chatTranslation = StudyTranslationStrings("Translation", "Study text", "Translation", "Tap a sentence to compare word mappings.", "Creating translation…", "Couldn't translate this text. Try again."),
     chatDescribe = StudyDescribeStrings("Describe", "Tap a sentence to reveal its word mappings.", "Translation", "Creating passages…", "Couldn't create these passages. Try again.", "Retry"),
     chatGroups = StudyGroupsStrings("Groups", "Tap any word to hear it spoken. Highlighted words appear in this study session.", "In session", "Sequence", "Finding word groups…", "No clear word groups were found for this session.", "Couldn't load word groups. Try again.", "Retry"),
@@ -3246,7 +3269,7 @@ private val Vietnamese = UiStrings(
     ),
     chatAllTab = "Tất cả",
     chatStudyTabGroups = StudySessionTabGroupsStrings("Bắt đầu", "Tiếp xúc", "Luyện tập", "Thử thách", "Kết thúc", "Công cụ"),
-    chatQa = StudyQaStrings("Hỏi đáp", "Hỏi về bài học này", "Câu trả lời ngắn dựa trên nội dung bài học.", "Đặt câu hỏi…", "Hỏi", "Đang trả lời…", "Không thể trả lời. Hãy thử lại."),
+    chatQa = StudyQaStrings("Hỏi đáp", "Hỏi về bài học này", "Câu trả lời ngắn dựa trên nội dung bài học.", "Đặt câu hỏi…", "Hỏi", "Đang trả lời…", "Không thể trả lời. Hãy thử lại.", "Tổng quan", { count -> "Tổng cộng $count câu" }, { count -> "Tổng cộng $count từ" }),
     chatTranslation = StudyTranslationStrings("Bản dịch", "Văn bản học", "Bản dịch", "Chạm vào câu để so sánh các từ.", "Đang tạo bản dịch…", "Không thể dịch văn bản này. Hãy thử lại."),
     chatDescribe = StudyDescribeStrings("Diễn đạt", "Chạm vào câu để xem ánh xạ từ.", "Bản dịch", "Đang tạo các đoạn văn…", "Không thể tạo các đoạn văn này. Hãy thử lại.", "Thử lại"),
     chatGroups = StudyGroupsStrings("Nhóm từ", "Chạm vào bất kỳ từ nào để nghe phát âm. Các từ nổi bật xuất hiện trong bài học này.", "Trong bài", "Chuỗi thứ tự", "Đang tìm các nhóm từ…", "Chưa tìm thấy nhóm từ rõ ràng nào cho bài học này.", "Không thể tải các nhóm từ. Hãy thử lại.", "Thử lại"),
@@ -4026,7 +4049,7 @@ private val Chinese = UiStrings(
     ),
     chatAllTab = "全部",
     chatStudyTabGroups = StudySessionTabGroupsStrings("开始", "接触", "练习", "挑战", "结束", "工具"),
-    chatQa = StudyQaStrings("问答", "询问本学习内容", "回答简短并以学习文本为依据。", "提出问题…", "提问", "正在回答…", "无法回答，请重试。"),
+    chatQa = StudyQaStrings("问答", "询问本学习内容", "回答简短并以学习文本为依据。", "提出问题…", "提问", "正在回答…", "无法回答，请重试。", "概览", { count -> "共 $count 个短语" }, { count -> "共 $count 个词" }),
     chatTranslation = StudyTranslationStrings("翻译", "学习文本", "翻译", "点按句子以比较词语对应关系。", "正在翻译…", "无法翻译此文本，请重试。"),
     chatDescribe = StudyDescribeStrings("描述", "点按句子查看词语对应关系。", "译文", "正在生成短文…", "无法生成这些短文，请重试。", "重试"),
     chatGroups = StudyGroupsStrings("词群", "点按任意词语即可听发音。高亮词语来自本学习内容。", "本课出现", "顺序序列", "正在整理词语分组…", "本节内容暂无明显的词语分组。", "无法加载词语分组，请重试。", "重试"),
@@ -4806,7 +4829,7 @@ private val Japanese = UiStrings(
     ),
     chatAllTab = "すべて",
     chatStudyTabGroups = StudySessionTabGroupsStrings("開始", "触れる", "練習", "挑戦", "終了", "ツール"),
-    chatQa = StudyQaStrings("Q&A", "この学習内容について質問", "学習テキストに基づく短い回答です。", "質問を入力…", "質問", "回答中…", "回答できませんでした。もう一度お試しください。"),
+    chatQa = StudyQaStrings("Q&A", "この学習内容について質問", "学習テキストに基づく短い回答です。", "質問を入力…", "質問", "回答中…", "回答できませんでした。もう一度お試しください。", "概要", { count -> "フレーズ合計 $count 個" }, { count -> "単語合計 $count 個" }),
     chatTranslation = StudyTranslationStrings("翻訳", "学習テキスト", "翻訳", "文をタップして単語の対応を確認します。", "翻訳を作成中…", "翻訳できませんでした。もう一度お試しください。"),
     chatDescribe = StudyDescribeStrings("説明", "文をタップして単語の対応を確認します。", "訳", "文章を作成中…", "文章を作成できませんでした。もう一度お試しください。", "再試行"),
     chatGroups = StudyGroupsStrings("語群", "単語をタップすると音声が再生されます。強調表示された語はこのセッションに登場します。", "学習中", "順序あり", "語群を分析しています…", "このセッションには明確な語群が見つかりませんでした。", "語群を読み込めませんでした。もう一度お試しください。", "再試行"),
@@ -5586,7 +5609,7 @@ private val Korean = UiStrings(
     ),
     chatAllTab = "전체",
     chatStudyTabGroups = StudySessionTabGroupsStrings("시작", "접하기", "연습", "도전", "마무리", "도구"),
-    chatQa = StudyQaStrings("질문", "이 학습 내용에 질문하기", "학습 텍스트를 바탕으로 짧게 답합니다.", "질문 입력…", "질문", "답변 중…", "답변할 수 없습니다. 다시 시도해 주세요."),
+    chatQa = StudyQaStrings("질문", "이 학습 내용에 질문하기", "학습 텍스트를 바탕으로 짧게 답합니다.", "질문 입력…", "질문", "답변 중…", "답변할 수 없습니다. 다시 시도해 주세요.", "개요", { count -> "총 문구 ${count}개" }, { count -> "총 단어 ${count}개" }),
     chatTranslation = StudyTranslationStrings("번역", "학습 텍스트", "번역", "문장을 눌러 단어 대응을 비교하세요.", "번역 만드는 중…", "번역할 수 없습니다. 다시 시도해 주세요."),
     chatDescribe = StudyDescribeStrings("묘사", "문장을 눌러 단어 대응을 확인하세요.", "번역", "문단을 만드는 중…", "문단을 만들지 못했습니다. 다시 시도해 주세요.", "다시 시도"),
     chatGroups = StudyGroupsStrings("단어군", "단어를 탭하면 발음을 들을 수 있습니다. 강조된 단어는 이번 학습에 등장합니다.", "학습 포함", "순서 있음", "단어 묶음을 찾는 중…", "이번 학습에서 뚜렷한 단어 묶음을 찾지 못했습니다.", "단어 묶음을 불러오지 못했습니다. 다시 시도해 주세요.", "다시 시도"),
@@ -6366,7 +6389,7 @@ private val Russian = UiStrings(
     ),
     chatAllTab = "Все",
     chatStudyTabGroups = StudySessionTabGroupsStrings("Начало", "Знакомство", "Практика", "Испытание", "Завершение", "Инструменты"),
-    chatQa = StudyQaStrings("Вопросы", "Спросить об этом материале", "Короткие ответы по тексту занятия.", "Задайте вопрос…", "Спросить", "Готовлю ответ…", "Не удалось ответить. Попробуйте ещё раз."),
+    chatQa = StudyQaStrings("Вопросы", "Спросить об этом материале", "Короткие ответы по тексту занятия.", "Задайте вопрос…", "Спросить", "Готовлю ответ…", "Не удалось ответить. Попробуйте ещё раз.", "Обзор", { count -> "Всего фраз: $count" }, { count -> "Всего слов: $count" }),
     chatTranslation = StudyTranslationStrings("Перевод", "Текст для изучения", "Перевод", "Нажмите на предложение, чтобы сравнить слова.", "Создаю перевод…", "Не удалось перевести текст. Попробуйте ещё раз."),
     chatDescribe = StudyDescribeStrings("Описание", "Нажмите на предложение, чтобы увидеть соответствия слов.", "Перевод", "Создаю тексты…", "Не удалось создать тексты. Попробуйте ещё раз.", "Повторить"),
     chatGroups = StudyGroupsStrings("Группы", "Нажмите на любое слово, чтобы прослушать его. Выделенные слова встречаются в этом занятии.", "В уроке", "По порядку", "Подбираем группы слов…", "Для этого занятия не найдено явных групп слов.", "Не удалось загрузить группы слов. Попробуйте ещё раз.", "Повторить"),
@@ -7147,7 +7170,7 @@ private val Spanish = UiStrings(
     ),
     chatAllTab = "Todo",
     chatStudyTabGroups = StudySessionTabGroupsStrings("Inicio", "Exposición", "Práctica", "Desafío", "Final", "Herramientas"),
-    chatQa = StudyQaStrings("Preguntas", "Pregunta sobre esta sesión", "Respuestas breves basadas en el texto de estudio.", "Escribe una pregunta…", "Preguntar", "Pensando…", "No se pudo responder. Inténtalo de nuevo."),
+    chatQa = StudyQaStrings("Preguntas", "Pregunta sobre esta sesión", "Respuestas breves basadas en el texto de estudio.", "Escribe una pregunta…", "Preguntar", "Pensando…", "No se pudo responder. Inténtalo de nuevo.", "Resumen", { count -> "$count frases en total" }, { count -> "$count palabras en total" }),
     chatTranslation = StudyTranslationStrings("Traducción", "Texto de estudio", "Traducción", "Toca una oración para comparar las palabras.", "Creando traducción…", "No se pudo traducir este texto. Inténtalo de nuevo."),
     chatDescribe = StudyDescribeStrings("Describe", "Toca una oración para ver la correspondencia de palabras.", "Traducción", "Creando los pasajes…", "No se pudieron crear los pasajes. Inténtalo de nuevo.", "Reintentar"),
     chatGroups = StudyGroupsStrings("Grupos", "Toca cualquier palabra para escucharla. Las palabras destacadas aparecen en esta sesión.", "En la sesión", "Secuencia", "Buscando grupos de palabras…", "No se encontraron grupos claros de palabras para esta sesión.", "No se pudieron cargar los grupos de palabras. Inténtalo de nuevo.", "Reintentar"),
@@ -7928,7 +7951,7 @@ private val German = UiStrings(
     ),
     chatAllTab = "Alle",
     chatStudyTabGroups = StudySessionTabGroupsStrings("Start", "Entdecken", "Übung", "Herausforderung", "Abschluss", "Tools"),
-    chatQa = StudyQaStrings("Fragen", "Frage zu dieser Lerneinheit", "Kurze Antworten auf Grundlage des Lerntexts.", "Frage eingeben…", "Fragen", "Antwort wird erstellt…", "Frage konnte nicht beantwortet werden. Bitte erneut versuchen."),
+    chatQa = StudyQaStrings("Fragen", "Frage zu dieser Lerneinheit", "Kurze Antworten auf Grundlage des Lerntexts.", "Frage eingeben…", "Fragen", "Antwort wird erstellt…", "Frage konnte nicht beantwortet werden. Bitte erneut versuchen.", "Überblick", { count -> "Insgesamt $count Phrasen" }, { count -> "Insgesamt $count Wörter" }),
     chatTranslation = StudyTranslationStrings("Übersetzung", "Lerntext", "Übersetzung", "Tippe auf einen Satz, um Wortzuordnungen zu vergleichen.", "Übersetzung wird erstellt…", "Text konnte nicht übersetzt werden. Bitte erneut versuchen."),
     chatDescribe = StudyDescribeStrings("Beschreiben", "Tippe auf einen Satz, um Wortzuordnungen zu sehen.", "Übersetzung", "Passagen werden erstellt…", "Passagen konnten nicht erstellt werden. Bitte erneut versuchen.", "Erneut versuchen"),
     chatGroups = StudyGroupsStrings("Gruppen", "Tippe auf ein beliebiges Wort, um es anzuhören. Hervorgehobene Wörter stammen aus dieser Lerneinheit.", "Im Text", "Reihenfolge", "Wortgruppen werden gesucht…", "Für diese Lerneinheit wurden keine eindeutigen Wortgruppen gefunden.", "Wortgruppen konnten nicht geladen werden. Bitte erneut versuchen.", "Erneut versuchen"),
@@ -8709,7 +8732,7 @@ private val Burmese = UiStrings(
     ),
     chatAllTab = "အားလုံး",
     chatStudyTabGroups = StudySessionTabGroupsStrings("စတင်ရန်", "ထိတွေ့လေ့လာရန်", "လေ့ကျင့်ရန်", "စိန်ခေါ်ရန်", "အဆုံးသတ်ရန်", "ကိရိယာများ"),
-    chatQa = StudyQaStrings("မေးဖြေ", "ဤသင်ခန်းစာအကြောင်း မေးပါ", "သင်ခန်းစာစာသားအပေါ် အခြေခံပြီး တိုတိုဖြေပါမည်။", "မေးခွန်းရေးပါ…", "မေးရန်", "စဉ်းစားနေသည်…", "မဖြေနိုင်ပါ။ ထပ်ကြိုးစားပါ။"),
+    chatQa = StudyQaStrings("မေးဖြေ", "ဤသင်ခန်းစာအကြောင်း မေးပါ", "သင်ခန်းစာစာသားအပေါ် အခြေခံပြီး တိုတိုဖြေပါမည်။", "မေးခွန်းရေးပါ…", "မေးရန်", "စဉ်းစားနေသည်…", "မဖြေနိုင်ပါ။ ထပ်ကြိုးစားပါ။", "ခြုံငုံသုံးသပ်ချက်", { count -> "စုစုပေါင်း စကားစု $count ခု" }, { count -> "စုစုပေါင်း စကားလုံး $count လုံး" }),
     chatTranslation = StudyTranslationStrings("ဘာသာပြန်", "လေ့လာမည့်စာသား", "ဘာသာပြန်", "စကားလုံးများကို နှိုင်းယှဉ်ရန် ဝါကျကိုနှိပ်ပါ။", "ဘာသာပြန်နေသည်…", "ဤစာသားကို ဘာသာမပြန်နိုင်ပါ။ ထပ်ကြိုးစားပါ။"),
     chatDescribe = StudyDescribeStrings("ဖော်ပြရန်", "စကားလုံးတွဲဖက်မှုများကိုကြည့်ရန် ဝါကျကိုနှိပ်ပါ။", "ဘာသာပြန်", "စာပိုဒ်များဖန်တီးနေသည်…", "စာပိုဒ်များဖန်တီး၍မရပါ။ ထပ်ကြိုးစားပါ။", "ထပ်ကြိုးစားရန်"),
     chatGroups = StudyGroupsStrings("အုပ်စုများ", "အသံထွက်နားထောင်ရန် စကားလုံးတစ်လုံးချင်းစီကို နှိပ်ပါ။ အသားပေးပြထားသော စကားလုံးများသည် ဤသင်ခန်းစာမှ ဖြစ်သည်။", "သင်ခန်းစာပါ", "အစဉ်လိုက်", "စကားလုံးအုပ်စုများ ရှာဖွေနေသည်…", "ဤသင်ခန်းစာအတွက် ရှင်းလင်းသော စကားလုံးအုပ်စုများ မတွေ့ပါ။", "စကားလုံးအုပ်စုများကို ဖွင့်၍မရပါ။ ထပ်ကြိုးစားပါ။", "ထပ်ကြိုးစားရန်"),
