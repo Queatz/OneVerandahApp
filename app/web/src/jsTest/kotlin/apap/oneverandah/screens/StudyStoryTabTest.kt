@@ -37,6 +37,7 @@ class StudyStoryTabTest {
                 StudySessionMode.ADVENTURE,
                 StudySessionMode.WORDS,
                 StudySessionMode.GROUPS,
+                StudySessionMode.STRUCTURES,
                 StudySessionMode.READ,
                 StudySessionMode.IDENTIFY,
                 StudySessionMode.SCENES,

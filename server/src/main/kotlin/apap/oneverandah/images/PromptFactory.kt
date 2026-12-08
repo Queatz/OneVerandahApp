@@ -121,12 +121,13 @@ object PromptFactory {
         }
     }
 
-    fun forStudySceneBackground(title: String, description: String): String = buildString {
-        append("Create a wide, richly detailed isometric environment illustration for an interactive language-learning scene. ")
-        append("Scene title: ${title.trim()}. Scene setting and action: ${description.trim()}. ")
-        append("Use a warm, inviting palette, clear spatial layers, readable interactive areas, and consistent polished isometric perspective. ")
-        append("Show the environment and natural scene participants as needed; do not depict dialogue or imply written content. ")
-        append("No speech bubbles, dialogue balloons, labels, signs, captions, UI, interface elements, or overlays. ")
+    fun forStudySceneBackground(description: String): String = buildString {
+        append("Create a full-bleed, richly detailed isometric illustration of one cohesive physical environment. ")
+        append("Use a strict 16:9 landscape composition, filling the entire frame edge to edge. ")
+        append("Depict only this place and its natural scene participants or activity: ${description.trim()}. ")
+        append("Use a warm, inviting palette, clear spatial layers, and a consistent polished isometric perspective. ")
+        append("This is environment artwork only, not a designed screen, poster, infographic, comic, collage, screenshot, or mockup. ")
+        append("Do not include a title, text, lettering, labels, signs, speech bubbles, dialogue balloons, icons, buttons, HUD, UI, interface chrome, or overlays. ")
         append(NO_TEXT)
     }
 

@@ -180,7 +180,15 @@ class ChatSystem(
                 }
                 object : StudyPlaygroundImageGenerator {
                     override suspend fun generate(prompt: String, referenceImageUrls: List<String>): String {
-                        val generated = qwen.generate(prompt, referenceImageUrls)
+                        return generate(prompt, referenceImageUrls, null)
+                    }
+
+                    override suspend fun generate(
+                        prompt: String,
+                        referenceImageUrls: List<String>,
+                        size: String?,
+                    ): String {
+                        val generated = qwen.generate(prompt, referenceImageUrls, size)
                         val folder = if (referenceImageUrls.isEmpty()) "study/playground" else "study/story"
                         val objectKey = "$folder/${UUID.randomUUID()}.${generated.extension}"
                         return storage.upload(objectKey, generated)

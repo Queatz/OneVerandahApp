@@ -5,6 +5,7 @@ import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyStructuresRequest
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyExampleToken
@@ -801,6 +802,66 @@ class QwenStudyClientTest {
         assertEquals(1, groups.size)
         assertEquals("Relative Days", groups.single().name)
         assertEquals(listOf(false, true, true), groups.single().items.map { it.inSession })
+        client.close()
+    }
+
+    @Test
+    fun `Structures parser skips simple patterns accepts empty results and keeps five variations`() {
+        val variations = (1..6).joinToString(",") { index ->
+            """{"text":"句子$index。","pronunciation":"reading $index","translation":"Phrase $index."}"""
+        }
+        val parsed = QwenStudyStructuresParser.parse(
+            """{"structures":[
+                {"pattern":"[Verb] + ます","examplesFromText":[{"text":"走ります。","translation":"I run."}],"explanation":"Simple ending.","variations":[]},
+                {"pattern":"[Subject] + [Object] + [Verb]","examplesFromText":[{"text":"彼は本を読む。","translation":"He reads a book."}],"explanation":"The subject acts on an object with a verb.","variations":[$variations]}
+            ]}""",
+        )
+
+        assertEquals(1, parsed.size)
+        assertEquals("[Subject] + [Object] + [Verb]", parsed.single().pattern)
+        assertEquals(listOf("彼は本を読む。"), parsed.single().examplesFromText.map { it.text })
+        assertEquals(5, parsed.single().variations.size)
+        assertEquals(emptyList(), QwenStudyStructuresParser.parse("""{"structures":[]}"""))
+        assertFailsWith<IllegalArgumentException> {
+            QwenStudyStructuresParser.parse("""{"unexpected":true}""")
+        }
+    }
+
+    @Test
+    fun `generateStudyStructures sends text and language-neutral prompt`() = runBlocking {
+        val requestBodies = mutableListOf<String>()
+        val variations = (1..5).joinToString(",") { index ->
+            """{"text":"彼は本を読みます$index。","pronunciation":"hon o yomimasu $index","translation":"Il lit le livre $index."}"""
+        }
+        val engine = MockEngine { request ->
+            requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            respond(
+                content = qwenChatResponse(
+                    """{"structures":[{"pattern":"[Subject] + [Object] + [Verb]","examplesFromText":[{"text":"彼は本を読む。","translation":"Il lit un livre."}],"explanation":"Le sujet agit sur un objet avec un verbe.","variations":[$variations]}]}""",
+                ),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        val structures = ai.generateStudyStructures(
+            StudyStructuresRequest(
+                text = "彼は本を読む。",
+                textLanguageTag = "ja",
+                languageTag = "fr",
+            ),
+        )
+
+        val body = requestBodies.single()
+        assertContains(body, "Japanese")
+        assertContains(body, "French")
+        assertContains(body, "彼は本を読む。")
+        assertContains(body, "do not assume any particular language pair")
+        assertFalse(body.contains("Burmese linguistics expert"))
+        assertEquals(1, structures.size)
+        assertEquals(5, structures.single().variations.size)
         client.close()
     }
 

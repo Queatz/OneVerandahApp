@@ -31,6 +31,9 @@ object StudySessionMerge {
                 groups = null,
                 groupsAttempted = false,
                 groupsFailed = false,
+                structures = null,
+                structuresAttempted = false,
+                structuresFailed = false,
                 wordEmojis = null,
                 wordEmojisAttempted = false,
                 wordEmojisFailed = false,
@@ -45,6 +48,9 @@ object StudySessionMerge {
                 groups = null,
                 groupsAttempted = false,
                 groupsFailed = false,
+                structures = null,
+                structuresAttempted = false,
+                structuresFailed = false,
                 wordEmojis = null,
                 wordEmojisAttempted = false,
                 wordEmojisFailed = false,
@@ -133,6 +139,11 @@ object StudySessionMerge {
                     stored.groups != null || incoming.groups != null,
             groupsFailed = (stored.groups == null && incoming.groups == null) &&
                     (stored.groupsFailed || incoming.groupsFailed),
+            structures = stored.structures ?: incoming.structures,
+            structuresAttempted = stored.structuresAttempted || incoming.structuresAttempted ||
+                    stored.structures != null || incoming.structures != null,
+            structuresFailed = (stored.structures == null && incoming.structures == null) &&
+                    (stored.structuresFailed || incoming.structuresFailed),
             wordEmojis = stored.wordEmojis ?: incoming.wordEmojis,
             wordEmojisAttempted = stored.wordEmojisAttempted || incoming.wordEmojisAttempted ||
                     stored.wordEmojis != null || incoming.wordEmojis != null,

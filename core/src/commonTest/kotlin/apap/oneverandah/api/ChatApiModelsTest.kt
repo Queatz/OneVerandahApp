@@ -99,6 +99,16 @@ class ChatApiModelsTest {
         assertEquals("en", groups?.languageTag)
         assertEquals(listOf(StudyExampleSentence("ဒီနေ့ အလုပ်ရှိတယ်။", "Today I have work.")), groups?.examples)
         assertNull(StudyGroupsRequest(" ", "my", "en").normalizedOrNull())
+
+        val structures = StudyStructuresRequest(
+            text = "  Bonjour.  ",
+            textLanguageTag = "fr-FR",
+            languageTag = "English",
+        ).normalizedOrNull()
+        assertEquals("Bonjour.", structures?.text)
+        assertEquals("fr", structures?.textLanguageTag)
+        assertEquals("en", structures?.languageTag)
+        assertNull(StudyStructuresRequest(" ", "fr", "en").normalizedOrNull())
     }
 
     @Test
@@ -146,6 +156,21 @@ class ChatApiModelsTest {
                 ),
             ),
             groupsAttempted = true,
+            structures = listOf(
+                StudyStructure(
+                    pattern = "[Subject] + [Verb] + [Particle]",
+                    examplesFromText = listOf(StudyStructureExample("Hello there.", "Bonjour.")),
+                    explanation = "This pattern marks the subject and completes the statement.",
+                    variations = (1..5).map { index ->
+                        StudyStructureVariation(
+                            text = "Sentence $index.",
+                            pronunciation = "pronunciation $index",
+                            translation = "Phrase $index.",
+                        )
+                    },
+                ),
+            ),
+            structuresAttempted = true,
         )
 
         val decoded = json.decodeFromString<StudySessionResponse>(json.encodeToString(original))
@@ -155,6 +180,8 @@ class ChatApiModelsTest {
         assertTrue(decoded.describeAttempted)
         assertEquals(original.groups, decoded.groups)
         assertTrue(decoded.groupsAttempted)
+        assertEquals(original.structures, decoded.structures)
+        assertTrue(decoded.structuresAttempted)
         val oldSession = json.decodeFromString<StudySessionResponse>(
             """{"text":"Hello.","textLanguageTag":"en","sentences":[{"text":"Hello.","tokens":[]}]}""",
         )
@@ -164,6 +191,9 @@ class ChatApiModelsTest {
         assertEquals(false, oldSession.describeAttempted)
         assertNull(oldSession.groups)
         assertEquals(false, oldSession.groupsAttempted)
+        assertNull(oldSession.structures)
+        assertEquals(false, oldSession.structuresAttempted)
+        assertEquals(false, oldSession.structuresFailed)
     }
 
     @Test

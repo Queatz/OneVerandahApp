@@ -8,6 +8,10 @@ import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyStructuresRequest
+import apap.oneverandah.api.StudyStructure
+import apap.oneverandah.api.StudyStructureExample
+import apap.oneverandah.api.StudyStructureVariation
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyWordEmojiTarget
@@ -164,6 +168,70 @@ class StudyBuildTasksTest {
         assertEquals("Times of Day", saved.groups?.single()?.name)
         assertEquals(true, saved.groupsAttempted)
         assertEquals(false, saved.groupsFailed)
+    }
+
+    @Test
+    fun `structures task passes active text and persists its generated result once`() = runBlocking {
+        val repository = InMemoryStudySessionsRepository()
+        val store = StudySessionStore(repository)
+        val requests = mutableListOf<StudyStructuresRequest>()
+        val ai = object : StudyAiClient by FakeStudyAiClient() {
+            override suspend fun generateStudyStructures(request: StudyStructuresRequest): List<StudyStructure> {
+                requests += request
+                return listOf(
+                    StudyStructure(
+                        pattern = "[Subject] + [Object] + [Verb]",
+                        examplesFromText = listOf(StudyStructureExample("I read the book.", "Je lis le livre.")),
+                        explanation = "The subject acts on an object with a verb.",
+                        variations = (1..5).map { index ->
+                            StudyStructureVariation(
+                                text = "I read item $index.",
+                                pronunciation = "reading $index",
+                                translation = "Je lis l’élément $index.",
+                            )
+                        },
+                    ),
+                )
+            }
+        }
+        val deviceService = DeviceService(
+            repository = InMemoryDeviceRepository(),
+            tokenGenerator = { "structures-build-token-abcdefghijkl" },
+        )
+        val sessions = StudySessionsService(repository, deviceService)
+        val tasks = StudyBuildTasks(store, StudyService(ai), sessions)
+        val session = StudySessionResponse(
+            text = "I read the book.",
+            textLanguageTag = "en",
+            sentences = listOf(StudySentence("I read the book.", emptyList())),
+        )
+        store.create(
+            SavedStudySessionRecord(
+                id = "structures-once",
+                deviceTokenHash = "device-hash",
+                languageTag = "fr",
+                text = session.text,
+                textLanguageTag = session.textLanguageTag,
+                session = session,
+                createdAt = 1,
+                updatedAt = 1,
+                build = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            ),
+        )
+        val task = StudyBuildTask("structures-once", StudyBuildElement(StudyBuildElementKind.STRUCTURES))
+
+        tasks.execute(task)
+        tasks.execute(task)
+
+        assertEquals(1, requests.size)
+        assertEquals("I read the book.", requests.single().text)
+        assertEquals("en", requests.single().textLanguageTag)
+        assertEquals("fr", requests.single().languageTag)
+        val saved = assertNotNull(store.findById("structures-once")).session
+        assertEquals(1, saved.structures?.size)
+        assertEquals(5, saved.structures?.single()?.variations?.size)
+        assertEquals(true, saved.structuresAttempted)
+        assertEquals(false, saved.structuresFailed)
     }
 
     @Test

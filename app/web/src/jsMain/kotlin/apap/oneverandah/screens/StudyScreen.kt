@@ -704,6 +704,7 @@ fun StudyScreen(
                 StudyBuildElementKind.INSPECTION,
                 StudyBuildElementKind.DESCRIBE,
                 StudyBuildElementKind.GROUPS,
+                StudyBuildElementKind.STRUCTURES,
                 StudyBuildElementKind.WORD_EMOJIS,
                 StudyBuildElementKind.GARDEN_PLAN,
                 StudyBuildElementKind.GARDEN_EMOJIS,
@@ -752,6 +753,7 @@ fun StudyScreen(
                 StudyBuildElementKind.INSPECTION,
                 StudyBuildElementKind.DESCRIBE,
                 StudyBuildElementKind.GROUPS,
+                StudyBuildElementKind.STRUCTURES,
                 StudyBuildElementKind.WORD_EMOJIS,
                 StudyBuildElementKind.GARDEN_PLAN,
                 StudyBuildElementKind.GARDEN_EMOJIS,
@@ -999,6 +1001,7 @@ fun StudyScreen(
     ) {
         val retryingDescribe = elements.any { it.kind == StudyBuildElementKind.DESCRIBE }
         val retryingGroups = elements.any { it.kind == StudyBuildElementKind.GROUPS }
+        val retryingStructures = elements.any { it.kind == StudyBuildElementKind.STRUCTURES }
         val retryingWordEmojis = elements.any { it.kind == StudyBuildElementKind.WORD_EMOJIS }
         val retryingGarden = elements.any { it.kind.isStudyGardenKind() }
         val persistedSessionId = resolveStudyBuildSessionId(
@@ -1019,6 +1022,13 @@ fun StudyScreen(
                     ?: studySession?.takeIf { studyTarget?.id == messageId }
                 current?.let {
                     replaceStudySession(messageId, it.copy(groupsAttempted = true, groupsFailed = true))
+                }
+            }
+            if (retryingStructures) {
+                val current = studyCache[messageId]
+                    ?: studySession?.takeIf { studyTarget?.id == messageId }
+                current?.let {
+                    replaceStudySession(messageId, it.copy(structuresAttempted = true, structuresFailed = true))
                 }
             }
             if (retryingWordEmojis) {
@@ -1045,6 +1055,13 @@ fun StudyScreen(
             val current = studyCache[messageId]
                 ?: studySession?.takeIf { studyTarget?.id == messageId }
             current?.let { replaceStudySession(messageId, it.copy(groupsAttempted = true, groupsFailed = false)) }
+        }
+        if (retryingStructures) {
+            val current = studyCache[messageId]
+                ?: studySession?.takeIf { studyTarget?.id == messageId }
+            current?.let {
+                replaceStudySession(messageId, it.copy(structuresAttempted = true, structuresFailed = false))
+            }
         }
         if (retryingWordEmojis) {
             val current = studyCache[messageId]
@@ -1078,6 +1095,11 @@ fun StudyScreen(
                     val current = studyCache[messageId]
                         ?: studySession?.takeIf { studyTarget?.id == messageId }
                     current?.let { replaceStudySession(messageId, it.copy(groupsFailed = true)) }
+                }
+                if (retryingStructures) {
+                    val current = studyCache[messageId]
+                        ?: studySession?.takeIf { studyTarget?.id == messageId }
+                    current?.let { replaceStudySession(messageId, it.copy(structuresFailed = true)) }
                 }
                 if (retryingWordEmojis) {
                     val current = studyCache[messageId]
@@ -1619,6 +1641,31 @@ fun StudyScreen(
                         )
                     }
                 },
+                onOpenStructures = {
+                    val target = studyTarget ?: return@StudySessionPane
+                    val current = studyCache[target.id]
+                        ?: studySession?.takeIf { studyTarget?.id == target.id }
+                    if (current?.structures == null &&
+                        (current?.structuresAttempted != true || current.structuresFailed)
+                    ) {
+                        retryStudyBuildElements(
+                            target.id,
+                            listOf(StudyBuildElement(StudyBuildElementKind.STRUCTURES)),
+                        )
+                    }
+                },
+                onRetryStructures = { onComplete ->
+                    val target = studyTarget
+                    if (target == null) {
+                        onComplete()
+                    } else {
+                        retryStudyBuildElements(
+                            target.id,
+                            listOf(StudyBuildElement(StudyBuildElementKind.STRUCTURES)),
+                            onComplete,
+                        )
+                    }
+                },
                 onOpenWordEmojis = {
                     val target = studyTarget ?: return@StudySessionPane
                     val current = studyCache[target.id]
@@ -1758,6 +1805,7 @@ internal fun mergeStudySessionSnapshot(
     val inspection = current.inspection ?: incoming.inspection
     val describe = current.describe ?: incoming.describe
     val groups = current.groups ?: incoming.groups
+    val structures = current.structures ?: incoming.structures
     return incoming.copy(
         qa = mergeStudyQaTurns(current.qa, incoming.qa),
         inspection = inspection,
@@ -1769,6 +1817,9 @@ internal fun mergeStudySessionSnapshot(
         groups = groups,
         groupsAttempted = current.groupsAttempted || incoming.groupsAttempted || groups != null,
         groupsFailed = groups == null && incoming.groupsFailed,
+        structures = structures,
+        structuresAttempted = current.structuresAttempted || incoming.structuresAttempted || structures != null,
+        structuresFailed = structures == null && incoming.structuresFailed,
         wordEmojis = current.wordEmojis ?: incoming.wordEmojis,
         wordEmojisAttempted = current.wordEmojisAttempted || incoming.wordEmojisAttempted ||
                 current.wordEmojis != null || incoming.wordEmojis != null,
@@ -1789,6 +1840,9 @@ internal fun shouldShowDescribeLoading(session: StudySessionResponse, retrying: 
 
 internal fun shouldShowGroupsLoading(session: StudySessionResponse, retrying: Boolean): Boolean =
     session.groups == null && (retrying || !session.groupsFailed)
+
+internal fun shouldShowStructuresLoading(session: StudySessionResponse, retrying: Boolean): Boolean =
+    session.structures == null && (retrying || !session.structuresFailed)
 
 
 @Composable
@@ -2314,6 +2368,8 @@ private fun StudySessionPane(
     onRetryDescribe: ((() -> Unit) -> Unit),
     onOpenGroups: () -> Unit,
     onRetryGroups: ((() -> Unit) -> Unit),
+    onOpenStructures: () -> Unit,
+    onRetryStructures: ((() -> Unit) -> Unit),
     onOpenWordEmojis: () -> Unit,
     onRetryWordEmojis: ((() -> Unit) -> Unit),
     onOpenGarden: () -> Unit,
@@ -2385,6 +2441,8 @@ private fun StudySessionPane(
                         onRetryDescribe = onRetryDescribe,
                         onOpenGroups = onOpenGroups,
                         onRetryGroups = onRetryGroups,
+                        onOpenStructures = onOpenStructures,
+                        onRetryStructures = onRetryStructures,
                         onOpenWordEmojis = onOpenWordEmojis,
                         onRetryWordEmojis = onRetryWordEmojis,
                         onOpenGarden = onOpenGarden,
@@ -2524,6 +2582,8 @@ private fun StudySessionContent(
     onRetryDescribe: ((() -> Unit) -> Unit),
     onOpenGroups: () -> Unit,
     onRetryGroups: ((() -> Unit) -> Unit),
+    onOpenStructures: () -> Unit,
+    onRetryStructures: ((() -> Unit) -> Unit),
     onOpenWordEmojis: () -> Unit,
     onRetryWordEmojis: ((() -> Unit) -> Unit),
     onOpenGarden: () -> Unit,
@@ -2766,6 +2826,7 @@ private fun StudySessionContent(
                                 if (tabMode == StudySessionMode.TALK) onOpenTalk()
                                 if (tabMode == StudySessionMode.DESCRIBE) onOpenDescribe()
                                 if (tabMode == StudySessionMode.GROUPS) onOpenGroups()
+                                if (tabMode == StudySessionMode.STRUCTURES) onOpenStructures()
                                 if (tabMode == StudySessionMode.WALK || tabMode == StudySessionMode.RECALL ||
                                     tabMode == StudySessionMode.CUES || tabMode == StudySessionMode.VISUALIZE ||
                                     tabMode == StudySessionMode.IDENTIFY || tabMode == StudySessionMode.WORDS ||
@@ -2861,6 +2922,7 @@ private fun StudySessionContent(
         tabGroups.flatMap { it.modes }.filter { tabMode ->
             tabMode != StudySessionMode.ALL &&
                 (tabMode != StudySessionMode.GROUPS || session.groups != null || session.groupsAttempted) &&
+                (tabMode != StudySessionMode.STRUCTURES || session.structures != null || session.structuresAttempted) &&
                 (tabMode != StudySessionMode.GARDEN || session.gardenWorld != null || session.gardenAttempted)
         }
     } else {
@@ -3184,6 +3246,12 @@ private fun StudySessionContent(
                 opened = mode == StudySessionMode.GROUPS,
                 onRetry = onRetryGroups,
             )
+            StudySessionMode.STRUCTURES -> StudyStructuresTab(
+                session = session,
+                strings = strings,
+                opened = mode == StudySessionMode.STRUCTURES,
+                onRetry = onRetryStructures,
+            )
             StudySessionMode.WALK -> StudyWalkTab(
                 words = studyVocabularyRows(session.sentences).mapNotNull { row ->
                     val emojis = session.wordEmojisFor(row.word)
@@ -3453,7 +3521,7 @@ internal fun StudySentenceVisual(
 }
 
 internal enum class StudySessionMode {
-    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, GARDEN, SCENES, READ, IDENTIFY,
+    ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, STRUCTURES, GARDEN, SCENES, READ, IDENTIFY,
     LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
     WALK,
 }
@@ -3524,6 +3592,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.ADVENTURE,
             StudySessionMode.WORDS,
             StudySessionMode.GROUPS,
+            StudySessionMode.STRUCTURES,
             StudySessionMode.READ,
             StudySessionMode.IDENTIFY,
             StudySessionMode.SCENES,
@@ -4179,6 +4248,158 @@ internal fun StudyGroupsTab(
 }
 
 @Composable
+internal fun StudyStructuresTab(
+    session: StudySessionResponse,
+    strings: UiStrings,
+    opened: Boolean,
+    onRetry: ((() -> Unit) -> Unit),
+) {
+    var retrying by remember(session.text) { mutableStateOf(false) }
+    val structures = session.structures
+    if (structures == null && !session.structuresAttempted && !opened) return
+
+    Div(attrs = { classes(Styles.studyGroupsWrap) }) {
+        Span(attrs = { classes(Styles.studySessionHint) }) {
+            Text(strings.chatStructures.tapHint)
+        }
+        when {
+            structures != null && structures.isEmpty() -> {
+                Div(attrs = { classes(Styles.studyGroupsEmpty) }) {
+                    Text(strings.chatStructures.empty)
+                }
+            }
+            structures != null -> {
+                Div(attrs = {
+                    classes(Styles.studyGroupsList)
+                    attr("role", "list")
+                    attr("aria-label", strings.chatStructures.tab)
+                }) {
+                    structures.forEach { structure ->
+                        Div(attrs = {
+                            classes(Styles.studyGroupsCard)
+                            attr("role", "listitem")
+                        }) {
+                            Div(attrs = { classes(Styles.studyGroupsHeader) }) {
+                                Span(attrs = { classes(Styles.studyGroupsBadge) }) {
+                                    Text(structure.pattern)
+                                }
+                            }
+                            Div {
+                                P(attrs = {
+                                    style {
+                                        property("margin", "0 0 8px")
+                                        property("font-size", "13px")
+                                        property("font-weight", "700")
+                                        property("color", "var(--md-sys-color-on-surface-variant)")
+                                    }
+                                }) { Text(strings.chatStructures.sourceExamples) }
+                                structure.examplesFromText.forEach { example ->
+                                    Div(attrs = {
+                                        classes(Styles.studyStructuresExample)
+                                        style {
+                                            property("display", "flex")
+                                            property("flex-direction", "column")
+                                            property("gap", "4px")
+                                            property("margin-bottom", "10px")
+                                        }
+                                    }) {
+                                        P(attrs = { style { property("margin", "0") } }) { Text(example.text) }
+                                        P(attrs = {
+                                            style {
+                                                property("margin", "0")
+                                                property("color", "var(--md-sys-color-on-surface-variant)")
+                                            }
+                                        }) { Text(example.translation) }
+                                    }
+                                }
+                            }
+                            Div(attrs = { classes(Styles.studyGroupsNote) }) {
+                                MaterialSymbol("lightbulb")
+                                Span { Text(structure.explanation) }
+                            }
+                            Div {
+                                P(attrs = {
+                                    style {
+                                        property("margin", "0 0 8px")
+                                        property("font-size", "13px")
+                                        property("font-weight", "700")
+                                        property("color", "var(--md-sys-color-on-surface-variant)")
+                                    }
+                                }) { Text(strings.chatStructures.variations) }
+                                Ol(attrs = {
+                                    style {
+                                        property("display", "flex")
+                                        property("flex-direction", "column")
+                                        property("gap", "10px")
+                                        property("margin", "0")
+                                        property("padding-left", "24px")
+                                    }
+                                }) {
+                                    structure.variations.forEach { variation ->
+                                        Li(attrs = {
+                                            classes(Styles.studyStructuresVariation)
+                                            style {
+                                                property("padding-left", "4px")
+                                            }
+                                        }) {
+                                            P(attrs = { style { property("margin", "0") } }) {
+                                                Text(variation.text)
+                                            }
+                                            if (variation.pronunciation.isNotBlank()) {
+                                                P(attrs = {
+                                                    style {
+                                                        property("margin", "2px 0 0")
+                                                        property("font-size", "13px")
+                                                        property("color", "var(--md-sys-color-on-surface-variant)")
+                                                    }
+                                                }) {
+                                                    Text("${strings.chatStructures.pronunciation}: ${variation.pronunciation}")
+                                                }
+                                            }
+                                            P(attrs = {
+                                                style {
+                                                    property("margin", "3px 0 0")
+                                                    property("color", "var(--md-sys-color-on-surface-variant)")
+                                                }
+                                            }) { Text(variation.translation) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            shouldShowStructuresLoading(session, retrying) -> {
+                Div(attrs = { classes(Styles.chatStatus) }) {
+                    MaterialSymbol("progress_activity")
+                    Text(strings.chatStructures.loading)
+                }
+            }
+            else -> {
+                Div(attrs = { classes(Styles.studySessionError) }) {
+                    P { Text(strings.chatStructures.error) }
+                    Button(attrs = {
+                        classes(Styles.savedItemAction)
+                        attr("type", "button")
+                        if (retrying) attr("disabled", "")
+                        onClick {
+                            if (!retrying) {
+                                retrying = true
+                                onRetry { retrying = false }
+                            }
+                        }
+                    }) {
+                        MaterialSymbol("refresh")
+                        Text(strings.chatStructures.retry)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StudyGroupWordTile(
     item: StudyWordGroupItem,
     ordered: Boolean,
@@ -4762,6 +4983,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.STUDY -> "📚"
     StudySessionMode.WORDS -> "🔤"
     StudySessionMode.GROUPS -> "🧩"
+    StudySessionMode.STRUCTURES -> "🧱"
     StudySessionMode.LISTEN -> "🎧"
     StudySessionMode.SPEAK -> "🗣️"
     StudySessionMode.FLUENCY -> "⚡"
@@ -4796,6 +5018,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.STUDY -> strings.chatStudyTab
         StudySessionMode.WORDS -> strings.chatWordsTab
         StudySessionMode.GROUPS -> strings.chatGroups.tab
+        StudySessionMode.STRUCTURES -> strings.chatStructures.tab
         StudySessionMode.LISTEN -> strings.chatListenTab
         StudySessionMode.SPEAK -> strings.chatSpeakTab
         StudySessionMode.FLUENCY -> strings.chatFluency.tab
@@ -4831,6 +5054,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.STUDY -> strings.chatStudySkill
     StudySessionMode.WORDS -> strings.chatWordsSkill
     StudySessionMode.GROUPS -> strings.chatWordsSkill
+    StudySessionMode.STRUCTURES -> strings.chatReadSkill
     StudySessionMode.LISTEN -> strings.chatListenSkill
     StudySessionMode.SPEAK -> strings.chatSpeakSkill
     StudySessionMode.FLUENCY -> strings.chatSpeakSkill

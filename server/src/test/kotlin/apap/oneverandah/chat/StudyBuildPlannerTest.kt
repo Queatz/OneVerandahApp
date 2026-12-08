@@ -473,6 +473,37 @@ class StudyBuildPlannerTest {
     }
 
     @Test
+    fun `structures are planned only after request and settled sentence dissections`() {
+        val source = session(
+            sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.PENDING)))),
+            structuresAttempted = true,
+        )
+        val building = record(
+            state = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            currentSession = source,
+            name = "Greeting",
+        )
+
+        assertTrue(planner.plan(building).none { it.element.kind == StudyBuildElementKind.STRUCTURES })
+        val structuresTask = planner.plan(
+            building.copy(
+                session = source.copy(
+                    sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.READY)))),
+                ),
+            ),
+        ).single { it.element.kind == StudyBuildElementKind.STRUCTURES }
+        assertEquals(StudyBuildTaskPriority.URGENT, structuresTask.priority)
+        assertTrue(
+            planner.plan(building.copy(session = source.copy(structures = emptyList())))
+                .none { it.element.kind == StudyBuildElementKind.STRUCTURES },
+        )
+        assertTrue(
+            planner.plan(building.copy(session = source.copy(structuresAttempted = false)))
+                .none { it.element.kind == StudyBuildElementKind.STRUCTURES },
+        )
+    }
+
+    @Test
     fun `word emojis are planned only after request and settled dissection`() {
         val source = session(
             sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.PENDING)))),
@@ -644,6 +675,7 @@ class StudyBuildPlannerTest {
         inspectionAttempted: Boolean = true,
         describeAttempted: Boolean = false,
         groupsAttempted: Boolean = false,
+        structuresAttempted: Boolean = false,
         characters: List<StudyStoryCharacter> = emptyList(),
         playScenarios: List<apap.oneverandah.api.StudyPlayScenario> = emptyList(),
         examScene: StudyExamScene? = null,
@@ -656,6 +688,7 @@ class StudyBuildPlannerTest {
         inspectionAttempted = inspectionAttempted,
         describeAttempted = describeAttempted,
         groupsAttempted = groupsAttempted,
+        structuresAttempted = structuresAttempted,
         characters = characters,
         playScenarios = playScenarios,
         examScene = examScene,

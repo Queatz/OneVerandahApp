@@ -21,6 +21,10 @@ import apap.oneverandah.api.StudyInspectionToken
 import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyStructuresRequest
+import apap.oneverandah.api.StudyStructure
+import apap.oneverandah.api.StudyStructureExample
+import apap.oneverandah.api.StudyStructureVariation
 import apap.oneverandah.api.StudyWordEmojis
 import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.StudyGarden
@@ -798,6 +802,89 @@ object QwenStudyGroupsParser {
     }
 }
 
+object QwenStudyStructuresParser {
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; isLenient = true }
+
+    fun parse(content: String): List<StudyStructure> {
+        val rootElement = parseRootElement(content)
+        val rawStructures = when (rootElement) {
+            is JsonArray -> rootElement
+            is JsonObject -> {
+                val unwrapped = unwrapStructuresRoot(rootElement)
+                unwrapped["structures"] as? JsonArray
+                    ?: throw IllegalArgumentException(
+                        "Qwen Study Structures is missing structures array; response preview: ${responsePreview(content)}",
+                    )
+            }
+            else -> throw IllegalArgumentException(
+                "Qwen Study Structures root must be a JSON object; response preview: ${responsePreview(content)}",
+            )
+        }
+        return rawStructures.mapNotNull { parseStructure(it) }
+    }
+
+    private fun parseRootElement(content: String): JsonElement {
+        val normalized = stripJsonFences(content)
+        val initialParse = runCatching { json.parseToJsonElement(normalized) }
+        if (initialParse.isSuccess) return initialParse.getOrThrow()
+        for (start in normalized.indices) {
+            if (normalized[start] != '{' && normalized[start] != '[') continue
+            val candidate = extractJsonCandidate(normalized, start) ?: continue
+            val parsed = runCatching { json.parseToJsonElement(candidate) }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        throw IllegalArgumentException(
+            "Qwen Study Structures is not valid JSON; response preview: ${responsePreview(content)}",
+            initialParse.exceptionOrNull(),
+        )
+    }
+
+    private fun unwrapStructuresRoot(root: JsonObject): JsonObject {
+        if (root.containsKey("structures")) return root
+        return sequenceOf("result", "data", "output")
+            .mapNotNull { key -> root[key] as? JsonObject }
+            .firstOrNull()
+            ?: root
+    }
+
+    private fun parseStructure(element: JsonElement): StudyStructure? {
+        val obj = element as? JsonObject ?: return null
+        val pattern = obj.string("pattern")?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        if (pattern.split('+').count { it.trim().isNotEmpty() } < 3) return null
+        val explanation = obj.string("explanation")?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val examples = (obj["examplesFromText"] as? JsonArray)
+            ?.mapNotNull { exampleElement ->
+                val example = exampleElement as? JsonObject ?: return@mapNotNull null
+                val text = example.string("text")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                val translation = example.string("translation")?.trim()?.takeIf(String::isNotEmpty)
+                    ?: return@mapNotNull null
+                StudyStructureExample(text = text, translation = translation)
+            }
+            .orEmpty()
+        if (examples.isEmpty()) return null
+        val variations = (obj["variations"] as? JsonArray)
+            ?.mapNotNull { variationElement ->
+                val variation = variationElement as? JsonObject ?: return@mapNotNull null
+                val text = variation.string("text")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                val translation = variation.string("translation")?.trim()?.takeIf(String::isNotEmpty)
+                    ?: return@mapNotNull null
+                StudyStructureVariation(
+                    text = text,
+                    pronunciation = variation.string("pronunciation")?.trim().orEmpty(),
+                    translation = translation,
+                )
+            }
+            .orEmpty()
+            .take(5)
+        return StudyStructure(
+            pattern = pattern,
+            examplesFromText = examples,
+            explanation = explanation,
+            variations = variations,
+        )
+    }
+}
+
 object QwenStudyWordEmojisParser {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; isLenient = true }
 
@@ -1440,6 +1527,27 @@ class DashScopeStudyAiClient(
             includeThinkingFlag = true,
         )
         return QwenStudyGroupsParser.parse(content)
+    }
+
+    override suspend fun generateStudyStructures(request: StudyStructuresRequest): List<StudyStructure> {
+        val content = complete(
+            systemPrompt = """
+                Analyze the supplied study text for its core grammatical sentence-complex structures. Support the study language and learner language given in the request; do not assume any particular language pair or import examples from outside the text. Return only structured JSON with exactly this shape: {"structures":[{"pattern":"[Noun / Object] + [Verb] + [particle]","examplesFromText":[{"text":"verbatim sentence from the study text","translation":"meaning in the learner language"}],"explanation":"One or two concise sentences in the learner language explaining how the pattern works.","variations":[{"text":"new sentence in the study language","pronunciation":"pronunciation in the study language","translation":"meaning in the learner language"}]}]}. Include only useful sentence structures with at least three meaningful parts separated by + in the formula; omit simple patterns such as [Verb] + a tense marker. Pull source examples verbatim from the supplied text and translate them into the learner language. For every structure, create exactly five natural, distinct practice variations that keep the same grammatical pattern while changing the content. Use the actual study language for patterns, sentences, and pronunciation, and the learner language for translations and explanations. If no qualifying structures occur, return {"structures":[]}.
+            """.trimIndent(),
+            userContent = buildString {
+                appendLine("Study language: ${languageName(request.textLanguageTag)} (${request.textLanguageTag})")
+                appendLine("Learner language: ${languageName(request.languageTag)} (${request.languageTag})")
+                appendLine()
+                appendLine("Study text:")
+                append(request.text)
+            },
+            label = "study structures",
+            model = config.chatHeavyModel,
+            temperature = 0.4,
+            enableThinking = true,
+            includeThinkingFlag = true,
+        )
+        return QwenStudyStructuresParser.parse(content)
     }
 
     override suspend fun generateStudyWordEmojis(request: StudyWordEmojisRequest): List<StudyWordEmojis> {

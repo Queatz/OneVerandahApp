@@ -105,10 +105,7 @@ private fun StudySceneCard(
             P(attrs = { classes(Styles.studyScenesSceneTitle) }) { Text(scene.title.ifBlank { strings.sceneLabel(sceneIndex + 1) }) }
             Span(attrs = { classes(Styles.studyScenesSceneCount) }) { Text(strings.sceneLabel(sceneIndex + 1)) }
         }
-        Div(attrs = {
-            classes(Styles.studyScenesStage)
-            if (missingImage) style { property("aspect-ratio", "16 / 9") }
-        }) {
+        Div(attrs = { classes(Styles.studyScenesStage) }) {
             if (!missingImage) {
                 Img(src = scene.backgroundImageUrl.orEmpty(), attrs = {
                     classes(Styles.studyScenesImage)

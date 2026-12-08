@@ -168,6 +168,7 @@ class StudyBuildService(
                         it.element.kind == StudyBuildElementKind.INSPECTION ||
                         it.element.kind == StudyBuildElementKind.DESCRIBE ||
                         it.element.kind == StudyBuildElementKind.GROUPS ||
+                        it.element.kind == StudyBuildElementKind.STRUCTURES ||
                         it.element.kind.isStudyGardenKind() ||
                         it.element.kind.isStudyScenesKind()
             })
@@ -190,6 +191,7 @@ class StudyBuildService(
                             it == StudyBuildElementKind.INSPECTION ||
                             it == StudyBuildElementKind.DESCRIBE ||
                             it == StudyBuildElementKind.GROUPS ||
+                            it == StudyBuildElementKind.STRUCTURES ||
                             it.isStudyGardenKind() ||
                             it.isStudyScenesKind()
                 }
@@ -222,6 +224,8 @@ class StudyBuildService(
         val record = store.findById(key) ?: return null
         val lazyGroupsOnly = request.elements.isNotEmpty() &&
                 request.elements.all { it.kind == StudyBuildElementKind.GROUPS }
+        val lazyStructuresOnly = request.elements.isNotEmpty() &&
+                request.elements.all { it.kind == StudyBuildElementKind.STRUCTURES }
         val lazyWordEmojisOnly = request.elements.isNotEmpty() &&
                 request.elements.all { it.kind == StudyBuildElementKind.WORD_EMOJIS }
         val lazyGardenOnly = request.elements.isNotEmpty() &&
@@ -230,13 +234,15 @@ class StudyBuildService(
                 request.elements.all { it.kind.isStudyScenesKind() }
         val scenesPlanRequested = request.elements.any { it.kind == StudyBuildElementKind.SCENES_PLAN }
         val gardenRequested = request.elements.any { it.kind.isStudyGardenKind() }
-        if (!lazyGroupsOnly && !lazyWordEmojisOnly && !lazyGardenOnly && !lazyScenesOnly &&
+        if (!lazyGroupsOnly && !lazyStructuresOnly && !lazyWordEmojisOnly && !lazyGardenOnly && !lazyScenesOnly &&
             record.deviceTokenHash != device.tokenHash
         ) return null
         var shouldPlan = false
         val retried = planningLocks.computeIfAbsent(key) { Mutex() }.withLock {
             var current = store.findById(key) ?: return@withLock null
-            if (current.build == null && (lazyGroupsOnly || lazyWordEmojisOnly || lazyGardenOnly || lazyScenesOnly)) {
+            if (current.build == null &&
+                (lazyGroupsOnly || lazyStructuresOnly || lazyWordEmojisOnly || lazyGardenOnly || lazyScenesOnly)
+            ) {
                 current = store.update(key, immediate = true) { latest ->
                     if (latest.build != null) return@update latest
                     latest.copy(
@@ -274,6 +280,16 @@ class StudyBuildService(
                 store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
                 shouldPlan = true
             }
+            if (StudyBuildElementKind.STRUCTURES.name in requestedKeys && current.session.structures == null) {
+                current = store.update(key, immediate = true) { latest ->
+                    if (latest.session.structures != null) return@update latest
+                    latest.copy(
+                        session = latest.session.copy(structuresAttempted = true, structuresFailed = false),
+                    )
+                } ?: return@withLock null
+                store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
+                shouldPlan = true
+            }
             if (StudyBuildElementKind.WORD_EMOJIS.name in requestedKeys && current.session.wordEmojis == null) {
                 current = store.update(key, immediate = true) { latest ->
                     if (latest.session.wordEmojis != null) return@update latest
@@ -296,6 +312,8 @@ class StudyBuildService(
                         planner.incompleteDescribeElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteGroupsElements(current)
+                            .filter { request.elements.isEmpty() || it.key in requestedKeys } +
+                        planner.incompleteStructuresElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteWordEmojiElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +

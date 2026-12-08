@@ -1071,6 +1071,8 @@ object Styles {
     const val studyGroupsGloss = "study-groups-gloss"
     const val studyGroupsNote = "study-groups-note"
     const val studyGroupsEmpty = "study-groups-empty"
+    const val studyStructuresExample = "study-structures-example"
+    const val studyStructuresVariation = "study-structures-variation"
     const val studyWalkWrap = "study-walk-wrap"
     const val studyWalkStart = "study-walk-start"
     const val studyWalkIcon = "study-walk-icon"
@@ -9589,6 +9591,18 @@ object Styles {
             background: var(--study-groups-card-bg);
             border: 1px solid var(--study-groups-card-border);
         }
+        .${studyStructuresExample} {
+            padding: 11px 13px;
+            border-left: 3px solid var(--md-sys-color-primary);
+            border-radius: 0 12px 12px 0;
+            background: var(--study-groups-item-bg);
+        }
+        .${studyStructuresVariation} {
+            padding: 11px 12px;
+            border: 1px solid var(--study-groups-item-border);
+            border-radius: 12px;
+            background: var(--study-groups-item-bg);
+        }
         .${studyGroupsHeader} {
             display: flex;
             flex-wrap: wrap;
@@ -9964,6 +9978,7 @@ object Styles {
         .${studyScenesStage} {
             position: relative;
             width: 100%;
+            aspect-ratio: 16 / 9;
             overflow: hidden;
             border: 1px solid rgba(246, 221, 183, .28);
             border-radius: 18px;
@@ -9971,7 +9986,7 @@ object Styles {
             box-shadow: 0 12px 30px rgba(11, 8, 6, .3);
             isolation: isolate;
         }
-        .${studyScenesImage} { display: block; width: 100%; height: auto; }
+        .${studyScenesImage} { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
         .${studyScenesOverlay} { position: absolute; inset: 0; }
         .${studyScenesBubble} {
             position: absolute;
@@ -10031,7 +10046,7 @@ object Styles {
             color: #f0dfc5;
             text-align: center;
         }
-        .${studyScenesPlaceholder} { background: radial-gradient(ellipse at 50% 30%, rgba(201, 157, 101, .25), transparent 70%); }
+        .${studyScenesPlaceholder} { position: absolute; inset: 0; min-height: 0; background: radial-gradient(ellipse at 50% 30%, rgba(201, 157, 101, .25), transparent 70%); }
         .${studyScenesPlaceholder} > span, .${studyScenesStatus} > span { font-size: 36px; }
         .${studyScenesStatus} { min-height: 260px; border: 1px solid rgba(246, 221, 183, .16); border-radius: 18px; }
         .${studyScenesStatus} > p { max-width: 560px; margin: 0; line-height: 1.55; }

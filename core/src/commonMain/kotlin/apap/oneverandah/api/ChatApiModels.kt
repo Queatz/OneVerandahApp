@@ -368,6 +368,43 @@ data class StudyGroupsRequest(
 }
 
 @Serializable
+data class StudyStructuresRequest(
+    val text: String,
+    val textLanguageTag: String,
+    val languageTag: String,
+) {
+    fun normalizedOrNull(): StudyStructuresRequest? {
+        val normalizedText = text.trim().takeIf(String::isNotEmpty) ?: return null
+        return copy(
+            text = normalizedText,
+            textLanguageTag = Language.normalizeContentTag(textLanguageTag),
+            languageTag = Language.normalizeLearnerLanguageTag(languageTag),
+        )
+    }
+}
+
+@Serializable
+data class StudyStructureExample(
+    val text: String,
+    val translation: String,
+)
+
+@Serializable
+data class StudyStructureVariation(
+    val text: String,
+    val pronunciation: String = "",
+    val translation: String,
+)
+
+@Serializable
+data class StudyStructure(
+    val pattern: String,
+    val examplesFromText: List<StudyStructureExample> = emptyList(),
+    val explanation: String,
+    val variations: List<StudyStructureVariation> = emptyList(),
+)
+
+@Serializable
 data class StudyWordGroupItem(
     val text: String,
     val gloss: String,
@@ -491,6 +528,11 @@ data class StudySessionResponse(
     /** True once Groups was opened and generation was requested. */
     val groupsAttempted: Boolean = false,
     val groupsFailed: Boolean = false,
+    /** Core grammatical sentence structures, created lazily when Structures is opened. */
+    val structures: List<StudyStructure>? = null,
+    /** True once Structures generation has been requested. */
+    val structuresAttempted: Boolean = false,
+    val structuresFailed: Boolean = false,
     /** Mnemonic emoji cues for target-language words, generated lazily and stored with the session. */
     val wordEmojis: List<StudyWordEmojis>? = null,
     val wordEmojisAttempted: Boolean = false,
@@ -1499,6 +1541,7 @@ enum class StudyBuildElementKind {
     INSPECTION,
     DESCRIBE,
     GROUPS,
+    STRUCTURES,
     WORD_EMOJIS,
     GARDEN_PLAN,
     GARDEN_EMOJIS,

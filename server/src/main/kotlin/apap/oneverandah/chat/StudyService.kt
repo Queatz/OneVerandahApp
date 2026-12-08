@@ -60,6 +60,8 @@ import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.STUDY_DESCRIBE_PASSAGE_COUNT
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyStructuresRequest
+import apap.oneverandah.api.StudyStructure
 import apap.oneverandah.api.StudyWordEmojiTarget
 import apap.oneverandah.api.StudyWordEmojis
 import apap.oneverandah.api.StudyWordEmojisRequest
@@ -125,6 +127,7 @@ import org.slf4j.LoggerFactory
 
 private const val playScenarioCount = 4
 private const val STUDY_TALK_GENERATION_ATTEMPTS = 3
+private const val STUDY_SCENE_IMAGE_SIZE = "1664*928"
 private const val DEFAULT_COMPREHEND_MAX_ATTEMPTS = 3
 private val DEFAULT_COMPREHEND_RETRY_BACKOFF_MILLIS = listOf(2_000L, 5_000L, 10_000L)
 private val studyTalkWordSeparator = Regex("[\\p{P}\\p{S}]+")
@@ -371,6 +374,9 @@ data class StudyCharacterDesign(
 fun interface StudyPlaygroundImageGenerator {
     suspend fun generate(prompt: String, referenceImageUrls: List<String>): String
 
+    suspend fun generate(prompt: String, referenceImageUrls: List<String>, size: String?): String =
+        generate(prompt, referenceImageUrls)
+
     suspend fun generateMaskedPortrait(
         prompt: String,
         referenceImageUrls: List<String>,
@@ -408,6 +414,8 @@ interface StudyAiClient {
         throw UnsupportedOperationException("Study Describe generation is not implemented by this AI client")
     suspend fun generateStudyGroups(request: StudyGroupsRequest): List<StudyWordGroup> =
         throw UnsupportedOperationException("Study Groups generation is not implemented by this AI client")
+    suspend fun generateStudyStructures(request: StudyStructuresRequest): List<StudyStructure> =
+        throw UnsupportedOperationException("Study Structures generation is not implemented by this AI client")
     suspend fun generateStudyWordEmojis(request: StudyWordEmojisRequest): List<StudyWordEmojis> =
         throw UnsupportedOperationException("Study word emoji generation is not implemented by this AI client")
     suspend fun generateStudyGardenThemes(
@@ -684,6 +692,42 @@ class StudyService(
             "Study Groups must contain valid groupings when non-empty"
         }
         return normalized
+    }
+
+    suspend fun generateStudyStructures(rawRequest: StudyStructuresRequest): List<StudyStructure> {
+        val request = requireNotNull(rawRequest.normalizedOrNull()) {
+            "Study Structures requires non-blank study text"
+        }
+        val generated = aiClient.generateStudyStructures(request)
+        if (generated.isEmpty()) return emptyList()
+        return generated.mapNotNull { structure ->
+            val pattern = structure.pattern.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            if (pattern.split('+').count { it.trim().isNotEmpty() } < 3) return@mapNotNull null
+            val explanation = structure.explanation.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val examples = structure.examplesFromText.mapNotNull { example ->
+                val text = example.text.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                val translation = example.translation.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                if (!request.text.contains(text, ignoreCase = true)) return@mapNotNull null
+                example.copy(text = text, translation = translation)
+            }.distinctBy { it.text }
+            if (examples.isEmpty()) return@mapNotNull null
+            val variations = structure.variations.mapNotNull { variation ->
+                val text = variation.text.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                val translation = variation.translation.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                variation.copy(
+                    text = text,
+                    pronunciation = variation.pronunciation.trim(),
+                    translation = translation,
+                )
+            }.take(5)
+            if (variations.size < 5) return@mapNotNull null
+            structure.copy(
+                pattern = pattern,
+                examplesFromText = examples,
+                explanation = explanation,
+                variations = variations,
+            )
+        }
     }
 
     suspend fun generateStudyWordEmojis(rawRequest: StudyWordEmojisRequest): List<StudyWordEmojis> {
@@ -1331,9 +1375,10 @@ class StudyService(
 
     suspend fun renderStudySceneBackground(scene: StudyScene, styleReferenceUrl: String?): String =
         renderStudyImage(
-            prompt = PromptFactory.forStudySceneBackground(scene.title, scene.description),
+            prompt = PromptFactory.forStudySceneBackground(scene.description),
             referenceImageUrls = listOfNotNull(styleReferenceUrl?.takeIf(String::isNotBlank)),
             label = "Study scene background (${scene.title})",
+            size = STUDY_SCENE_IMAGE_SIZE,
         )
 
     suspend fun sceneBubbleLayout(
@@ -2537,11 +2582,12 @@ class StudyService(
         prompt: String,
         referenceImageUrls: List<String>,
         label: String,
+        size: String? = null,
     ): String {
         val generator = imageGenerator ?: throw IllegalStateException("Study image generator is not configured")
         val references = referenceImageUrls.map { it.trim() }.filter { it.isNotEmpty() }
         val startedAt = System.currentTimeMillis()
-        val url = runCatching { generator.generate(prompt, references) }
+        val url = runCatching { generator.generate(prompt, references, size) }
             .recoverCatching { error ->
                 if (references.isEmpty()) throw error
                 log.warn(
@@ -2550,7 +2596,7 @@ class StudyService(
                     references.size,
                     error.message,
                 )
-                generator.generate(prompt, emptyList())
+                generator.generate(prompt, emptyList(), size)
             }
             .getOrThrow()
         log.info(

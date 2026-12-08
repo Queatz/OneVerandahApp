@@ -7,6 +7,7 @@ import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyDissectSentenceRequest
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyStructuresRequest
 import apap.oneverandah.api.StudyWordEmojiTarget
 import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.StudyGardenWorld
@@ -69,6 +70,7 @@ class StudyBuildTasks(
             StudyBuildElementKind.INSPECTION -> inspectTranslation(record)
             StudyBuildElementKind.DESCRIBE -> generateDescribe(record)
             StudyBuildElementKind.GROUPS -> generateGroups(record)
+            StudyBuildElementKind.STRUCTURES -> generateStructures(record)
             StudyBuildElementKind.WORD_EMOJIS -> generateWordEmojis(record)
             StudyBuildElementKind.GARDEN_PLAN -> planGardens(record)
             StudyBuildElementKind.GARDEN_EMOJIS -> generateGardenEmojis(record, task)
@@ -356,6 +358,47 @@ class StudyBuildTasks(
                     groups = groups,
                     groupsAttempted = true,
                     groupsFailed = false,
+                ),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
+    }
+
+    private suspend fun generateStructures(record: SavedStudySessionRecord) {
+        val current = store.findById(record.id) ?: return
+        if (current.session.structures != null) return
+        val started = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.structures != null) return@update null
+            latest.copy(
+                session = latest.session.copy(structuresAttempted = true, structuresFailed = false),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(started.toApi()))
+        val structures = try {
+            studyService.generateStudyStructures(
+                StudyStructuresRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val failed = store.update(record.id, immediate = true) { latest ->
+                if (latest.session.structures != null) return@update latest
+                latest.copy(session = latest.session.copy(structuresAttempted = true, structuresFailed = true))
+            }
+            failed?.let { store.publish(record.id, StudyBuildEvent.Snapshot(it.toApi())) }
+            throw failure
+        }
+        val updated = store.update(record.id, immediate = true) { latest ->
+            if (latest.session.structures != null) return@update latest
+            latest.copy(
+                session = latest.session.copy(
+                    structures = structures,
+                    structuresAttempted = true,
+                    structuresFailed = false,
                 ),
             )
         } ?: return
@@ -1100,6 +1143,7 @@ class StudyBuildTasks(
         StudyBuildElementKind.INSPECTION -> record.session.inspection != null || record.session.inspectionAttempted
         StudyBuildElementKind.DESCRIBE -> record.session.describe != null
         StudyBuildElementKind.GROUPS -> record.session.groups != null
+        StudyBuildElementKind.STRUCTURES -> record.session.structures != null
         StudyBuildElementKind.WORD_EMOJIS -> record.session.wordEmojis != null
         StudyBuildElementKind.GARDEN_PLAN -> record.session.gardenWorld?.gardens.orEmpty().isNotEmpty()
         StudyBuildElementKind.GARDEN_EMOJIS -> record.session.gardenWorld?.gardens

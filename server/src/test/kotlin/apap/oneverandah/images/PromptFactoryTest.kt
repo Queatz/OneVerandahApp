@@ -36,6 +36,22 @@ class PromptFactoryTest {
     }
 
     @Test
+    fun forStudySceneBackground_isLandscapeEnvironmentArtWithoutScreenChrome() {
+        val prompt = PromptFactory.forStudySceneBackground(
+            description = "A quiet park path beneath green trees, with two friends sitting on a wooden bench.",
+        )
+
+        assertContains(prompt, "16:9 landscape")
+        assertContains(prompt, "physical environment")
+        assertContains(prompt, "speech bubbles")
+        assertContains(prompt, "title")
+        assertContains(prompt, "HUD")
+        assertContains(prompt, PromptFactory.NO_TEXT)
+        assertTrue(!prompt.contains("language-learning", ignoreCase = true))
+        assertTrue(!prompt.contains("Scene title", ignoreCase = true))
+    }
+
+    @Test
     fun forWord_leadsWithIntendedSceneAndOmitsSourceWord() {
         val prompt = PromptFactory.forWord(
             "A neighbor waves from a sunlit apartment doorway, warm cinematic medium shot",
