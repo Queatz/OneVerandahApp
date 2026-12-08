@@ -5,6 +5,9 @@ This is a Kotlin Multiplatform project targeting Web, Server.
   can add code to the platform-specific folders here too.
 
 * [/app/web](./app/web/src) contains a Compose HTML web application using `routing-compose` for navigation. It depends on the [sharedLogic](./app/sharedLogic) module.
+  The study session's **Mesh** tab (Exposure group) is a language-agnostic, deterministic sentence
+  playground seeded by the study text; see [MESH.md](./MESH.md) for the slot engine, the paradigm-cell
+  morphology and the five-step study-text → lexicon → paradigm build pipeline.
 
 * [/core](./core/src) is for the code that will be shared between all targets in the project.
   The most important subfolder is [commonMain](./core/src/commonMain/kotlin). If preferred, you

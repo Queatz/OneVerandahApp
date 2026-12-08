@@ -4,9 +4,26 @@ import apap.oneverandah.api.StudyBuildEvent
 import apap.oneverandah.api.StudyBuildElementKind
 import apap.oneverandah.api.StudyBuildMode
 import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.STUDY_MESH_SCHEMA_VERSION
 import apap.oneverandah.api.StudyDissectSentenceRequest
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyMeshEngine
+import apap.oneverandah.api.StudyMeshExpandRequest
+import apap.oneverandah.api.StudyMeshExtractRequest
+import apap.oneverandah.api.StudyMeshGlossHints
+import apap.oneverandah.api.StudyMeshGrammarRequest
+import apap.oneverandah.api.StudyMeshParadigm
+import apap.oneverandah.api.StudyMeshParadigmRequest
+import apap.oneverandah.api.StudyMeshRole
+import apap.oneverandah.api.StudyMeshValidateRequest
+import apap.oneverandah.api.StudyMeshWorld
+import apap.oneverandah.api.mergeStudyMeshWorlds
+import apap.oneverandah.api.studyMeshExpansionBatches
+import apap.oneverandah.api.studyMeshGrammarBatches
+import apap.oneverandah.api.studyMeshStateKey
+import apap.oneverandah.api.studyMeshSurfaceKey
+import apap.oneverandah.api.studyMeshWorldStale
 import apap.oneverandah.api.StudyStructuresRequest
 import apap.oneverandah.api.StudyWordEmojiTarget
 import apap.oneverandah.api.StudyWordEmojisRequest
@@ -21,6 +38,7 @@ import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyTalkAudioKind
 import apap.oneverandah.api.hasPhraseEmojis
+import apap.oneverandah.api.isStudyMeshKind
 import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.api.studyPracticePhrases
 import apap.oneverandah.model.Language
@@ -31,6 +49,8 @@ fun interface StudyBuildTaskExecutor {
     suspend fun execute(task: StudyBuildTask)
 }
 
+private const val MAX_MESH_VALIDATE_SENTENCES = 48
+
 class StudyBuildTasks(
     private val store: StudySessionStore,
     private val studyService: StudyService,
@@ -40,11 +60,15 @@ class StudyBuildTasks(
 ) : StudyBuildTaskExecutor {
     private val log = LoggerFactory.getLogger(StudyBuildTasks::class.java)
     override suspend fun execute(task: StudyBuildTask) {
-        val record = store.findById(task.sessionId) ?: return
+        var record = store.findById(task.sessionId) ?: return
+        if (task.element.kind.isStudyMeshKind() && studyMeshWorldStale(record.session.meshWorld)) {
+            record = resetMeshWorld(record) ?: return
+        }
         if (isComplete(record, task)) {
             verifyTalkTaskResult(task)
             verifyGardenTaskResult(task)
             verifyScenesTaskResult(task)
+            verifyMeshTaskResult(task)
             return
         }
 
@@ -79,10 +103,16 @@ class StudyBuildTasks(
             StudyBuildElementKind.SCENES_PLAN -> planScenes(record)
             StudyBuildElementKind.SCENE_IMAGE -> renderSceneImage(record, task)
             StudyBuildElementKind.SCENE_LAYOUT -> generateSceneLayout(record, task)
+            StudyBuildElementKind.MESH_EXTRACT -> extractMesh(record, task)
+            StudyBuildElementKind.MESH_LEXICON -> expandMesh(record, task)
+            StudyBuildElementKind.MESH_PARADIGM -> generateMeshParadigm(record)
+            StudyBuildElementKind.MESH_GRAMMAR -> generateMeshGrammar(record, task)
+            StudyBuildElementKind.MESH_VALIDATE -> validateMesh(record)
         }
         verifyTalkTaskResult(task)
         verifyGardenTaskResult(task)
         verifyScenesTaskResult(task)
+        verifyMeshTaskResult(task)
     }
 
     private suspend fun verifyTalkTaskResult(task: StudyBuildTask) {
@@ -403,6 +433,254 @@ class StudyBuildTasks(
             )
         } ?: return
         store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
+    }
+
+    private suspend fun extractMesh(record: SavedStudySessionRecord, task: StudyBuildTask) {
+        val index = task.element.sentenceIndex ?: return
+        val current = store.findById(record.id) ?: return
+        if (current.session.meshWorld?.seeds?.any { it.sentenceIndex == index } == true) return
+        val sentence = current.session.sentences.getOrNull(index)?.text?.trim()?.takeIf(String::isNotEmpty) ?: return
+        val started = startMeshStep(record) ?: return
+        val result = try {
+            studyService.extractStudyMesh(
+                StudyMeshExtractRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                    sentence = sentence,
+                    sentenceIndex = index,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            failMeshStep(record, failure)
+        }
+        checkpointMesh(record) { world ->
+            mergeStudyMeshWorlds(
+                world,
+                StudyMeshWorld(
+                    schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+                    seeds = listOf(result.seed),
+                    lexicon = result.words,
+                    paradigm = StudyMeshParadigm(realizations = result.realizations),
+                    glossHints = result.glossHints ?: StudyMeshGlossHints(),
+                    inflecting = result.inflects,
+                ),
+            )
+        }
+    }
+
+    private suspend fun expandMesh(record: SavedStudySessionRecord, task: StudyBuildTask) {
+        val index = task.element.batchIndex ?: return
+        val world = store.findById(record.id)?.session?.meshWorld ?: return
+        if (index in world.expandedBatches) return
+        val batch = studyMeshExpansionBatches(world).getOrNull(index) ?: return
+        val started = startMeshStep(record) ?: return
+        val words = try {
+            studyService.expandStudyMeshLexicon(
+                StudyMeshExpandRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                    words = batch,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            failMeshStep(record, failure)
+        }
+        checkpointMesh(record) { latest ->
+            val merged = mergeStudyMeshWorlds(latest, StudyMeshWorld(lexicon = words))
+            merged.copy(
+                expandedBatches = (merged.expandedBatches + index).distinct().sorted(),
+                expanded = true,
+            )
+        }
+    }
+
+    /** One language-level call: how mood, polarity and politeness attach to any verb. */
+    private suspend fun generateMeshParadigm(record: SavedStudySessionRecord) {
+        val world = store.findById(record.id)?.session?.meshWorld ?: return
+        if (world.paradigmReady || world.seeds.isEmpty()) return
+        val started = startMeshStep(record) ?: return
+        val result = try {
+            studyService.generateStudyMeshParadigm(
+                StudyMeshParadigmRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                    seeds = started.session.meshWorld?.seeds.orEmpty(),
+                    words = started.session.meshWorld?.lexicon.orEmpty(),
+                    realizations = world.paradigm.realizations,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            failMeshStep(record, failure)
+        }
+        checkpointMesh(record) { latest ->
+            val merged = mergeStudyMeshWorlds(
+                latest,
+                StudyMeshWorld(
+                    paradigm = result.paradigm,
+                    glossHints = result.glossHints ?: StudyMeshGlossHints(),
+                ),
+            )
+            merged.copy(paradigmReady = true)
+        }
+    }
+
+    private suspend fun generateMeshGrammar(record: SavedStudySessionRecord, task: StudyBuildTask) {
+        val index = task.element.batchIndex ?: return
+        val world = store.findById(record.id)?.session?.meshWorld ?: return
+        if (index in world.grammarBatches) return
+        val batch = studyMeshGrammarBatches(world).getOrNull(index) ?: return
+        val started = startMeshStep(record) ?: return
+        val cards = try {
+            studyService.generateStudyMeshGrammar(
+                StudyMeshGrammarRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                    words = batch,
+                    subjects = world.lexicon.filter { it.role == StudyMeshRole.SUBJECT },
+                    paradigm = world.paradigm,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            failMeshStep(record, failure)
+        }
+        checkpointMesh(record) { latest ->
+            val merged = mergeStudyMeshWorlds(latest, StudyMeshWorld(grammar = cards))
+            val batches = (merged.grammarBatches + index).distinct().sorted()
+            merged.copy(
+                grammarBatches = batches,
+                grammarReady = batches.size >= studyMeshGrammarBatches(merged).size,
+            )
+        }
+    }
+
+    /** Naturalness is only ever asked about computed states; study-text seeds are never sent. */
+    private suspend fun validateMesh(record: SavedStudySessionRecord) {
+        val current = store.findById(record.id) ?: return
+        val world = current.session.meshWorld ?: return
+        if (world.validated) return
+        val engine = StudyMeshEngine(world)
+        val seedKeys = world.seeds.mapTo(mutableSetOf()) { studyMeshStateKey(it.slots) }
+        val seedSurfaces = world.seeds.mapTo(mutableSetOf()) { studyMeshSurfaceKey(it.raw) }
+        val candidates = linkedMapOf<String, String>()
+        world.seeds.sortedBy { it.sentenceIndex }.forEach { seed ->
+            engine.getTweaks(seed.slots).forEach { group ->
+                group.tweaks.forEach tweak@{ tweak ->
+                    if (tweak.selected) return@tweak
+                    if (candidates.size >= MAX_MESH_VALIDATE_SENTENCES) return@tweak
+                    val state = engine.normalize(tweak.apply(seed.slots))
+                    val key = engine.stateKey(state)
+                    if (key in seedKeys || key in candidates) return@tweak
+                    val surface = engine.surface(state)
+                    // Inflected languages can spell a computed state exactly like the study text.
+                    if (studyMeshSurfaceKey(surface) in seedSurfaces) return@tweak
+                    candidates[key] = surface
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            checkpointMesh(record) { it.copy(validated = true) }
+            return
+        }
+        val started = startMeshStep(record) ?: return
+        val natural = try {
+            studyService.validateStudyMeshSentences(
+                StudyMeshValidateRequest(
+                    text = started.text,
+                    textLanguageTag = started.textLanguageTag,
+                    languageTag = started.languageTag,
+                    sentences = candidates.values.toList(),
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            failMeshStep(record, failure)
+        }.toSet()
+        checkpointMesh(record) { latest ->
+            latest.copy(
+                validated = true,
+                naturalKeys = (latest.naturalKeys + candidates.filterValues { it in natural }.keys).distinct(),
+            )
+        }
+    }
+
+    /** Mesh content is derived AI output, so an older-schema world is discarded rather than migrated. */
+    private suspend fun resetMeshWorld(record: SavedStudySessionRecord): SavedStudySessionRecord? {
+        val updated = store.update(record.id, immediate = true) { latest ->
+            if (!studyMeshWorldStale(latest.session.meshWorld)) return@update null
+            latest.copy(
+                session = latest.session.copy(
+                    meshWorld = StudyMeshWorld(schemaVersion = STUDY_MESH_SCHEMA_VERSION),
+                    meshAttempted = false,
+                    meshFailed = false,
+                ),
+            )
+        } ?: return store.findById(record.id)
+        store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
+        updated.session.meshWorld?.let { store.publish(record.id, StudyBuildEvent.MeshWorld(it)) }
+        return updated
+    }
+
+    private suspend fun startMeshStep(record: SavedStudySessionRecord): SavedStudySessionRecord? {
+        val started = store.update(record.id, immediate = true) { latest ->
+            latest.copy(session = latest.session.copy(meshAttempted = true, meshFailed = false))
+        } ?: return null
+        store.publish(record.id, StudyBuildEvent.Snapshot(started.toApi()))
+        return started
+    }
+
+    private suspend fun failMeshStep(record: SavedStudySessionRecord, failure: Exception): Nothing {
+        val failed = store.update(record.id, immediate = true) { latest ->
+            latest.copy(
+                session = latest.session.copy(
+                    meshAttempted = true,
+                    meshFailed = latest.session.meshWorld == null,
+                ),
+            )
+        }
+        failed?.let { store.publish(record.id, StudyBuildEvent.Snapshot(it.toApi())) }
+        throw failure
+    }
+
+    /** Every successful mesh call is persisted before the queue may start the next step. */
+    private suspend fun checkpointMesh(
+        record: SavedStudySessionRecord,
+        merge: (StudyMeshWorld) -> StudyMeshWorld,
+    ) {
+        val updated = store.update(record.id, immediate = true) { latest ->
+            latest.copy(
+                session = latest.session.copy(
+                    meshWorld = merge(
+                        latest.session.meshWorld ?: StudyMeshWorld(schemaVersion = STUDY_MESH_SCHEMA_VERSION),
+                    ),
+                    meshAttempted = true,
+                    meshFailed = false,
+                ),
+            )
+        } ?: return
+        store.publish(record.id, StudyBuildEvent.Snapshot(updated.toApi()))
+        updated.session.meshWorld?.let { store.publish(record.id, StudyBuildEvent.MeshWorld(it)) }
+    }
+
+    private suspend fun verifyMeshTaskResult(task: StudyBuildTask) {
+        if (!task.element.kind.isStudyMeshKind()) return
+        val record = store.findById(task.sessionId) ?: return
+        if (isComplete(record, task)) return
+        throw IllegalStateException(
+            "Study Mesh step ${task.element.kind.name.lowercase()} finished without checkpointing its result.",
+        )
     }
 
     private suspend fun generateWordEmojis(record: SavedStudySessionRecord) {
@@ -1154,5 +1432,22 @@ class StudyBuildTasks(
             ?.getOrNull(task.element.sceneIndex ?: -1)?.backgroundImageUrl.isNullOrBlank()
         StudyBuildElementKind.SCENE_LAYOUT -> record.session.scenesWorld?.scenes
             ?.getOrNull(task.element.sceneIndex ?: -1)?.bubbles?.isNotEmpty() == true
+        StudyBuildElementKind.MESH_EXTRACT -> {
+            val index = task.element.sentenceIndex ?: -1
+            record.session.sentences.getOrNull(index)?.text.isNullOrBlank() ||
+                    record.session.meshWorld?.seeds?.any { it.sentenceIndex == index } == true
+        }
+        StudyBuildElementKind.MESH_LEXICON -> {
+            val world = record.session.meshWorld
+            val index = task.element.batchIndex ?: -1
+            world != null && (index in world.expandedBatches || index >= studyMeshExpansionBatches(world).size)
+        }
+        StudyBuildElementKind.MESH_PARADIGM -> record.session.meshWorld?.paradigmReady == true
+        StudyBuildElementKind.MESH_GRAMMAR -> {
+            val world = record.session.meshWorld
+            val index = task.element.batchIndex ?: -1
+            world != null && (index in world.grammarBatches || index >= studyMeshGrammarBatches(world).size)
+        }
+        StudyBuildElementKind.MESH_VALIDATE -> record.session.meshWorld?.validated != false
     }
 }

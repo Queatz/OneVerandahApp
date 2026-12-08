@@ -1,0 +1,509 @@
+package apap.oneverandah.screens
+
+import apap.oneverandah.Styles
+import apap.oneverandah.api.StudyBuildElement
+import apap.oneverandah.api.StudyBuildElementKind
+import apap.oneverandah.api.StudyBuildState
+import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.StudyMeshWordSource
+import apap.oneverandah.api.StudyMeshWorld
+import apap.oneverandah.api.StudySessionResponse
+import apap.oneverandah.i18n.stringsFor
+import apap.oneverandah.model.Language
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.promise
+import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLButtonElement
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class StudyMeshTabTest {
+
+    private val strings = stringsFor(Language.ENGLISH)
+
+    private fun session(
+        world: StudyMeshWorld? = studyMeshTestWorld(),
+        text: String = "I eat rice. She eats rice. I ate rice.",
+        failed: Boolean = false,
+    ) = StudySessionResponse(
+        text = text,
+        textLanguageTag = "en",
+        sentences = emptyList(),
+        meshWorld = world,
+        meshAttempted = true,
+        meshFailed = failed,
+    )
+
+    private fun host(): HTMLElement {
+        Styles.install()
+        val element = document.createElement("div") as HTMLElement
+        document.body?.appendChild(element)
+        return element
+    }
+
+    private fun HTMLElement.button(label: String): HTMLButtonElement {
+        val buttons = querySelectorAll(".${Styles.studyMeshControl}")
+        for (index in 0 until buttons.length) {
+            val button = buttons.item(index) as HTMLButtonElement
+            if (button.textContent.orEmpty() == label) return button
+        }
+        error("No mesh control labelled \"$label\"")
+    }
+
+    private fun HTMLElement.specimen(): String =
+        querySelector(".${Styles.studyMeshXray}")?.textContent.orEmpty()
+
+    private fun HTMLElement.trail(): List<String> =
+        querySelectorAll(".${Styles.studyMeshTrailStep}").let { steps ->
+            (0 until steps.length).map { steps.item(it)?.textContent.orEmpty() }
+        }
+
+    /** Lets the Compose frame clock apply pending state changes to the DOM. */
+    private suspend fun settle() = delay(120)
+
+    @Test
+    fun `mesh is registered once inside the exposure tab group`() {
+        val groups = studySessionModeGroups()
+        val exposure = groups.single { it.group == StudySessionTabGroup.EXPOSURE }
+        assertEquals(1, exposure.modes.count { it == StudySessionMode.MESH })
+        assertTrue(groups.filter { it.group != StudySessionTabGroup.EXPOSURE }.none { StudySessionMode.MESH in it.modes })
+        assertEquals("Mesh", strings.chatMesh.tab)
+    }
+
+    @Test
+    fun `opens on the first study text sentence with one chip per seed`() {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val chips = element.querySelectorAll(".${Styles.studyMeshSeedChip}")
+            assertEquals(3, chips.length)
+            assertEquals("I eat rice.", chips.item(0)?.textContent)
+            assertEquals("She eats rice.", chips.item(1)?.textContent)
+            val active = element.querySelectorAll(".${Styles.studyMeshSeedChipActive}")
+            assertEquals(1, active.length)
+            assertEquals("I eat rice.", active.item(0)?.textContent)
+            assertEquals("I eat rice.", element.specimen())
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshCanvas}").length)
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshXray}").length)
+            assertTrue(element.querySelectorAll(".${Styles.studyMeshChunk}").length >= 4)
+            assertTrue(element.querySelectorAll(".${Styles.studyMeshDeckGroup}").length >= 4)
+            assertEquals(listOf("I eat rice."), element.trail())
+            assertContains(element.textContent.orEmpty(), "3 / 5 words touched")
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshPartial}").length)
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `seed chips load another study text sentence verbatim`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            (element.querySelectorAll(".${Styles.studyMeshSeedChip}").item(1) as HTMLButtonElement).click()
+            settle()
+            assertEquals("She eats rice.", element.specimen())
+            assertEquals(listOf("She eats rice."), element.trail())
+            assertEquals(
+                "She eats rice.",
+                element.querySelectorAll(".${Styles.studyMeshSeedChipActive}").item(0)?.textContent,
+            )
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `tapping a tweak changes one slot and undo redo walk the trail`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val chip = assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:bread']") as? HTMLButtonElement,
+            )
+            assertTrue(chip.classList.contains(Styles.studyMeshChipReplace))
+            assertTrue(element.button(strings.chatMesh.undo).disabled)
+            assertTrue(element.button(strings.chatMesh.redo).disabled)
+
+            chip.click()
+            settle()
+            assertEquals("I eat bread.", element.specimen())
+            assertEquals(listOf("I eat rice.", "I eat bread."), element.trail())
+            assertEquals(
+                1,
+                element.querySelectorAll(".${Styles.studyMeshTrailStepCurrent}").length,
+            )
+            assertEquals(
+                "I eat bread.",
+                element.querySelector(".${Styles.studyMeshTrailStepCurrent}")?.textContent,
+            )
+            assertFalse(element.button(strings.chatMesh.undo).disabled)
+
+            element.button(strings.chatMesh.undo).click()
+            settle()
+            assertEquals("I eat rice.", element.specimen())
+            assertEquals(listOf("I eat rice."), element.trail())
+            assertFalse(element.button(strings.chatMesh.redo).disabled)
+
+            element.button(strings.chatMesh.redo).click()
+            settle()
+            assertEquals("I eat bread.", element.specimen())
+            assertTrue(element.button(strings.chatMesh.redo).disabled)
+
+            element.button(strings.chatMesh.reset).click()
+            settle()
+            assertEquals("I eat rice.", element.specimen())
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `long press previews a tweak without applying it`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val chip = assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code='negation:add']") as? HTMLButtonElement,
+            )
+            chip.dispatchEvent(Event("pointerdown"))
+            delay(STUDY_MESH_LONG_PRESS_MS.toLong() + 120)
+            assertTrue(chip.classList.contains(Styles.studyMeshChipPreview))
+            assertEquals("I do not eat rice.", element.specimen())
+            assertContains(element.textContent.orEmpty(), strings.chatMesh.previewHint)
+            assertEquals(listOf("I eat rice."), element.trail())
+
+            // The click that ends a long press must not also apply the tweak.
+            chip.click()
+            chip.dispatchEvent(Event("pointerup"))
+            settle()
+            assertEquals("I eat rice.", element.specimen())
+            assertEquals(listOf("I eat rice."), element.trail())
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshChipPreview}").length)
+
+            chip.click()
+            settle()
+            assertEquals("I do not eat rice.", element.specimen())
+            assertEquals(listOf("I eat rice.", "I do not eat rice."), element.trail())
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `every sentence change is spoken and previews stay silent`() = MainScope().promise {
+        val element = host()
+        val spoken = mutableListOf<String>()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { spoken += it },
+                onRetry = { },
+            )
+        }
+        try {
+            settle()
+            assertEquals(emptyList(), spoken, "opening the tab must not speak over the learner")
+
+            (element.querySelector(".${Styles.studyMeshControl}[aria-label='${strings.chatMesh.speak}']") as HTMLButtonElement).click()
+            assertEquals(listOf("I eat rice."), spoken)
+
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:bread']") as HTMLButtonElement).click()
+            settle()
+            assertEquals(listOf("I eat rice.", "I eat bread."), spoken)
+
+            element.button(strings.chatMesh.undo).click()
+            settle()
+            assertEquals(listOf("I eat rice.", "I eat bread.", "I eat rice."), spoken)
+
+            val chip = assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code='negation:add']") as? HTMLButtonElement,
+            )
+            chip.dispatchEvent(Event("pointerdown"))
+            delay(STUDY_MESH_LONG_PRESS_MS.toLong() + 120)
+            assertEquals("I do not eat rice.", element.specimen())
+            chip.dispatchEvent(Event("pointerup"))
+            settle()
+            assertEquals(3, spoken.size, "a preview is not a sentence change")
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `the option in use stays visible and highlighted`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val rice = assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:rice']") as? HTMLButtonElement,
+            )
+            assertEquals("true", rice.getAttribute("data-selected"))
+            assertEquals("true", rice.getAttribute("aria-pressed"))
+            assertTrue(rice.classList.contains(Styles.studyMeshChipSelected))
+
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:bread']") as HTMLButtonElement).click()
+            settle()
+            val bread = assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:bread']") as? HTMLButtonElement,
+            )
+            assertTrue(bread.classList.contains(Styles.studyMeshChipSelected))
+            val stillThere = assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:rice']") as? HTMLButtonElement,
+            )
+            assertEquals("false", stillThere.getAttribute("data-selected"))
+            assertFalse(stillThere.classList.contains(Styles.studyMeshChipSelected))
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `the specimen is pinned and the deck speaks the learner language`() {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val specimen = assertNotNull(element.querySelector(".${Styles.studyMeshSpecimen}") as? HTMLElement)
+            assertEquals("sticky", window.getComputedStyle(specimen).position)
+            assertEquals(0, element.querySelectorAll(".study-mesh-note").length)
+            val headings = element.querySelectorAll(".${Styles.studyMeshDeckLabel}").let { labels ->
+                (0 until labels.length).map { labels.item(it)?.textContent.orEmpty() }
+            }
+            assertContains(headings, strings.chatMesh.groupObject)
+            assertContains(headings, strings.chatMesh.groupNegation)
+            val negation = assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code='negation:add'] .${Styles.studyMeshChipSublabel}"),
+            )
+            assertEquals(strings.chatMesh.makeNegative, negation.textContent)
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `the dissected sentence leads the specimen and only punctuation is unshaded`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val specimen = assertNotNull(element.querySelector(".${Styles.studyMeshSpecimen}") as? HTMLElement)
+            assertTrue(assertNotNull(specimen.firstElementChild).classList.contains(Styles.studyMeshXray))
+
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='negation:add']") as HTMLButtonElement).click()
+            settle()
+            fun background(className: String): String {
+                val node = assertNotNull(element.querySelector(".$className") as? HTMLElement)
+                return window.getComputedStyle(node).backgroundColor
+            }
+            listOf(Styles.studyMeshRoleSubject, Styles.studyMeshRoleVerb, Styles.studyMeshRoleParticle)
+                .forEach { assertTrue(background(it) != "rgba(0, 0, 0, 0)", "$it must stay shaded") }
+            assertEquals("rgba(0, 0, 0, 0)", background(Styles.studyMeshRolePunct))
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `reading and gloss toggles hide their lines`() = MainScope().promise {
+        val world = studyMeshTestWorld().let { base ->
+            base.copy(
+                seeds = base.seeds.map { seed ->
+                    seed.copy(
+                        reading = "reading line",
+                        chunks = seed.chunks.map { chunk -> chunk.copy(reading = "read") },
+                    )
+                },
+            )
+        }
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(world = world),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshReading}").length)
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshGloss}").length)
+            element.button(strings.chatMesh.toggleReading).click()
+            element.button(strings.chatMesh.toggleGloss).click()
+            settle()
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshReading}").length)
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshGloss}").length)
+            assertEquals("false", element.button(strings.chatMesh.toggleReading).getAttribute("aria-pressed"))
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `failed extraction offers a retry instead of a dead end`() {
+        val element = host()
+        val retries = mutableListOf<StudyBuildElement>()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(world = null, failed = true),
+                buildState = StudyBuildState(
+                    status = StudyBuildStatus.PARTIAL,
+                    failed = listOf(StudyBuildElement(StudyBuildElementKind.MESH_EXTRACT, sentenceIndex = 0)),
+                ),
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { retries += it },
+            )
+        }
+        try {
+            assertContains(element.textContent.orEmpty(), strings.chatMesh.failed)
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshSeedChip}").length)
+            val retry = assertNotNull(element.querySelector(".${Styles.studyMeshRetry}") as? HTMLButtonElement)
+            retry.click()
+            assertEquals(listOf(StudyBuildElementKind.MESH_EXTRACT), retries.map { it.kind })
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `optional step failure keeps the study text mesh playable`() {
+        val element = host()
+        val retries = mutableListOf<StudyBuildElement>()
+        val studyTextOnly = studyMeshTestWorld().let { base ->
+            base.copy(
+                lexicon = base.lexicon.filter { it.source == StudyMeshWordSource.STUDY_TEXT },
+                grammar = emptyList(),
+                expanded = false,
+                grammarReady = false,
+            )
+        }
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(world = studyTextOnly),
+                buildState = StudyBuildState(
+                    status = StudyBuildStatus.PARTIAL,
+                    failed = listOf(
+                        StudyBuildElement(StudyBuildElementKind.MESH_LEXICON, sentenceIndex = 0),
+                        StudyBuildElement(StudyBuildElementKind.MESH_GRAMMAR, sentenceIndex = 0),
+                    ),
+                ),
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { retries += it },
+            )
+        }
+        try {
+            assertContains(element.textContent.orEmpty(), strings.chatMesh.partial)
+            assertEquals(3, element.querySelectorAll(".${Styles.studyMeshSeedChip}").length)
+            assertEquals("I eat rice.", element.specimen())
+            assertTrue(element.querySelectorAll(".${Styles.studyMeshChip}").length > 0)
+            (element.querySelector(".${Styles.studyMeshPartial} .${Styles.studyMeshRetry}") as HTMLButtonElement).click()
+            assertEquals(
+                listOf(StudyBuildElementKind.MESH_LEXICON, StudyBuildElementKind.MESH_GRAMMAR),
+                retries.map { it.kind },
+            )
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `missing study text explains why the mesh is unavailable`() {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(world = null, text = ""),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            assertContains(element.textContent.orEmpty(), strings.chatMesh.noText)
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshSeedChip}").length)
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshRetry}").length)
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+}

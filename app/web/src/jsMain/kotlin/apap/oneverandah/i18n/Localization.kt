@@ -363,6 +363,40 @@ data class StudyScenesStrings(
     val sceneLabel: (index: Int) -> String,
 )
 
+data class StudyMeshStrings(
+    val tab: String,
+    val title: String,
+    val hint: String,
+    val preparing: String,
+    val failed: String,
+    val retry: String,
+    val noText: String,
+    val partial: String,
+    val groupTime: String,
+    val groupSubject: String,
+    val groupVerb: String,
+    val groupObject: String,
+    val groupMood: String,
+    val groupNegation: String,
+    val groupSoft: String,
+    val removeSlot: String,
+    val makePositive: String,
+    val makeNegative: String,
+    val dropSoftener: String,
+    val softenRequest: String,
+    val undo: String,
+    val redo: String,
+    val surprise: String,
+    val reset: String,
+    val trail: String,
+    val previewHint: String,
+    val speak: String,
+    val toggleReading: String,
+    val toggleGloss: String,
+    val seedLabel: (index: Int) -> String,
+    val coverage: (touched: Int, total: Int) -> String,
+)
+
 /**
  * Bundle of every user-facing UI string (i.e. app "chrome": titles, buttons,
  * section headers). Catalog content (category/service names) is localized on
@@ -1070,6 +1104,7 @@ data class UiStrings(
     val chatBubbles: StudyBubblesStrings get() = studyBubblesStrings(languageName)
     val chatGarden: StudyGardenStrings get() = studyGardenStrings(languageName)
     val chatScenes: StudyScenesStrings get() = studyScenesStrings(languageName)
+    val chatMesh: StudyMeshStrings get() = studyMeshStrings(languageName)
     val chatWatchSpeed: String get() = if (languageName == "Tiếng Việt") "Tốc độ phát" else "Playback speed"
     val chatComprehendSkill: String get() = chatSkillListening
     val chatAllSkill: String get() = chatSkillEverything
@@ -1411,6 +1446,149 @@ private fun studyScenesStrings(languageName: String): StudyScenesStrings = when 
         failed = "This scene could not be generated.", retry = "Retry", empty = "No scenes yet.",
         tapHint = "Hover over or tap a bubble to hear its sentence.", replay = "Replay sentence",
         sceneLabel = { index -> "Scene $index" },
+    )
+}
+
+private fun studyMeshStrings(languageName: String): StudyMeshStrings = when (languageName) {
+    "Tiếng Việt" -> StudyMeshStrings(
+        tab = "Lưới câu", title = "Lưới câu", hint = "Chạm một thẻ để đổi một ô. Giữ thẻ để xem trước.",
+        preparing = "Đang tách lưới câu từ văn bản học…", failed = "Không thể tách lưới câu từ văn bản này.",
+        retry = "Thử lại", noText = "Hãy thêm văn bản học trước — lưới câu được tạo từ các câu của bạn.",
+        partial = "Một số bước tùy chọn thất bại. Lưới câu từ văn bản học vẫn hoạt động.",
+        groupTime = "Thời gian", groupSubject = "Chủ ngữ", groupVerb = "Động từ", groupObject = "Tân ngữ",
+        groupMood = "Thức", groupNegation = "Phủ định", groupSoft = "Nhẹ nhàng", removeSlot = "Bỏ ô này",
+        makePositive = "Chuyển sang khẳng định", makeNegative = "Chuyển sang phủ định", dropSoftener = "Bỏ từ làm nhẹ", softenRequest = "Làm nhẹ câu",
+        undo = "Hoàn tác", redo = "Làm lại", surprise = "Ngẫu nhiên", reset = "Đặt lại",
+        trail = "Dấu vết",
+        previewHint = "Xem trước", speak = "Phát câu", toggleReading = "Cách đọc", toggleGloss = "Nghĩa",
+        seedLabel = { index -> "Câu $index" },
+        coverage = { touched, total -> "Đã dùng $touched / $total từ" },
+    )
+    "中文" -> StudyMeshStrings(
+        tab = "句网", title = "句子网格", hint = "点一个卡片改一个槽位，长按可预览。",
+        preparing = "正在从学习文本提取句网…", failed = "无法从这段文本提取句网。",
+        retry = "重试", noText = "请先添加学习文本——句网由你的句子生成。",
+        partial = "部分可选步骤失败，学习文本网格仍可使用。",
+        groupTime = "时间", groupSubject = "主语", groupVerb = "动词", groupObject = "宾语",
+        groupMood = "语气", groupNegation = "否定", groupSoft = "委婉", removeSlot = "去掉这一格",
+        makePositive = "改为肯定", makeNegative = "改为否定", dropSoftener = "去掉委婉语", softenRequest = "让语气更委婉",
+        undo = "撤销", redo = "重做", surprise = "随机", reset = "重置",
+        trail = "轨迹",
+        previewHint = "预览", speak = "朗读句子", toggleReading = "读音", toggleGloss = "释义",
+        seedLabel = { index -> "第 $index 句" },
+        coverage = { touched, total -> "已用 $touched / $total 词" },
+    )
+    "日本語" -> StudyMeshStrings(
+        tab = "メッシュ", title = "文のメッシュ", hint = "チップをタップすると1つのスロットが変わります。長押しでプレビュー。",
+        preparing = "学習テキストからメッシュを抽出しています…", failed = "このテキストからメッシュを抽出できませんでした。",
+        retry = "再試行", noText = "まず学習テキストを追加してください。メッシュはあなたの文から作られます。",
+        partial = "一部の任意ステップが失敗しました。学習テキストのメッシュは使えます。",
+        groupTime = "時", groupSubject = "主語", groupVerb = "動詞", groupObject = "目的語",
+        groupMood = "ムード", groupNegation = "否定", groupSoft = "やわらげ", removeSlot = "この枠を外す",
+        makePositive = "肯定にする", makeNegative = "否定にする", dropSoftener = "やわらげを外す", softenRequest = "表現をやわらげる",
+        undo = "元に戻す", redo = "やり直す", surprise = "おまかせ", reset = "リセット",
+        trail = "足あと",
+        previewHint = "プレビュー", speak = "文を再生", toggleReading = "読み", toggleGloss = "意味",
+        seedLabel = { index -> "文 $index" },
+        coverage = { touched, total -> "$touched / $total 語を使用" },
+    )
+    "한국어" -> StudyMeshStrings(
+        tab = "메시", title = "문장 메시", hint = "칩을 누르면 한 칸만 바뀝니다. 길게 누르면 미리 봅니다.",
+        preparing = "학습 텍스트에서 메시를 추출하는 중…", failed = "이 텍스트에서 메시를 추출하지 못했습니다.",
+        retry = "다시 시도", noText = "먼저 학습 텍스트를 추가하세요. 메시는 당신의 문장에서 만들어집니다.",
+        partial = "일부 선택 단계가 실패했습니다. 학습 텍스트 메시는 계속 사용할 수 있습니다.",
+        groupTime = "시간", groupSubject = "주어", groupVerb = "동사", groupObject = "목적어",
+        groupMood = "법", groupNegation = "부정", groupSoft = "완곡", removeSlot = "이 칸 비우기",
+        makePositive = "긍정으로", makeNegative = "부정으로", dropSoftener = "완곡 표현 빼기", softenRequest = "완곡하게 말하기",
+        undo = "되돌리기", redo = "다시 실행", surprise = "무작위", reset = "초기화",
+        trail = "발자취",
+        previewHint = "미리 보기", speak = "문장 재생", toggleReading = "읽기", toggleGloss = "뜻",
+        seedLabel = { index -> "문장 $index" },
+        coverage = { touched, total -> "$touched / $total 단어 사용" },
+    )
+    "Русский" -> StudyMeshStrings(
+        tab = "Сетка", title = "Сетка предложений", hint = "Нажмите фишку, чтобы изменить один слот. Удерживайте для предпросмотра.",
+        preparing = "Извлекаем сетку из учебного текста…", failed = "Не удалось извлечь сетку из этого текста.",
+        retry = "Повторить", noText = "Сначала добавьте учебный текст — сетка строится из ваших предложений.",
+        partial = "Некоторые необязательные шаги не удались. Сетка учебного текста работает.",
+        groupTime = "Время", groupSubject = "Подлежащее", groupVerb = "Глагол", groupObject = "Дополнение",
+        groupMood = "Наклонение", groupNegation = "Отрицание", groupSoft = "Смягчение", removeSlot = "Убрать слот",
+        makePositive = "Сделать утвердительным", makeNegative = "Сделать отрицательным", dropSoftener = "Убрать смягчение", softenRequest = "Смягчить фразу",
+        undo = "Отменить", redo = "Вернуть", surprise = "Случайно", reset = "Сброс",
+        trail = "След",
+        previewHint = "Предпросмотр", speak = "Произнести предложение", toggleReading = "Чтение", toggleGloss = "Перевод",
+        seedLabel = { index -> "Предложение $index" },
+        coverage = { touched, total -> "Использовано $touched / $total слов" },
+    )
+    "Español" -> StudyMeshStrings(
+        tab = "Malla", title = "Malla de frases", hint = "Toca una ficha para cambiar un hueco. Mantén pulsado para previsualizar.",
+        preparing = "Extrayendo la malla de tu texto de estudio…", failed = "No se pudo extraer la malla de este texto.",
+        retry = "Reintentar", noText = "Añade primero texto de estudio: la malla se construye con tus frases.",
+        partial = "Algunos pasos opcionales fallaron. La malla del texto de estudio sigue funcionando.",
+        groupTime = "Tiempo", groupSubject = "Sujeto", groupVerb = "Verbo", groupObject = "Objeto",
+        groupMood = "Modo", groupNegation = "Negación", groupSoft = "Suavizado", removeSlot = "Quitar el hueco",
+        makePositive = "Poner en afirmativo", makeNegative = "Poner en negativo", dropSoftener = "Quitar el suavizado", softenRequest = "Suavizar la frase",
+        undo = "Deshacer", redo = "Rehacer", surprise = "Sorpresa", reset = "Reiniciar",
+        trail = "Recorrido",
+        previewHint = "Vista previa", speak = "Reproducir frase", toggleReading = "Lectura", toggleGloss = "Traducción",
+        seedLabel = { index -> "Frase $index" },
+        coverage = { touched, total -> "$touched / $total palabras usadas" },
+    )
+    "Français" -> StudyMeshStrings(
+        tab = "Maillage", title = "Maillage de phrases", hint = "Touchez une pastille pour changer un seul emplacement. Appui long pour prévisualiser.",
+        preparing = "Extraction du maillage depuis votre texte d’étude…", failed = "Impossible d’extraire le maillage de ce texte.",
+        retry = "Réessayer", noText = "Ajoutez d’abord un texte d’étude : le maillage vient de vos phrases.",
+        partial = "Certaines étapes facultatives ont échoué. Le maillage du texte d’étude fonctionne toujours.",
+        groupTime = "Temps", groupSubject = "Sujet", groupVerb = "Verbe", groupObject = "Objet",
+        groupMood = "Mode", groupNegation = "Négation", groupSoft = "Adoucissement", removeSlot = "Retirer la case",
+        makePositive = "Mettre à l’affirmatif", makeNegative = "Mettre au négatif", dropSoftener = "Retirer l’adoucissement", softenRequest = "Adoucir la phrase",
+        undo = "Annuler", redo = "Rétablir", surprise = "Surprise", reset = "Réinitialiser",
+        trail = "Parcours",
+        previewHint = "Aperçu", speak = "Lire la phrase", toggleReading = "Lecture", toggleGloss = "Traduction",
+        seedLabel = { index -> "Phrase $index" },
+        coverage = { touched, total -> "$touched / $total mots utilisés" },
+    )
+    "Deutsch" -> StudyMeshStrings(
+        tab = "Netz", title = "Satznetz", hint = "Tippe eine Karte, um genau einen Slot zu ändern. Halten für Vorschau.",
+        preparing = "Netz wird aus deinem Lerntext extrahiert…", failed = "Das Netz konnte aus diesem Text nicht extrahiert werden.",
+        retry = "Erneut versuchen", noText = "Füge zuerst einen Lerntext hinzu – das Netz entsteht aus deinen Sätzen.",
+        partial = "Einige optionale Schritte sind fehlgeschlagen. Das Lerntext-Netz funktioniert weiter.",
+        groupTime = "Zeit", groupSubject = "Subjekt", groupVerb = "Verb", groupObject = "Objekt",
+        groupMood = "Modus", groupNegation = "Verneinung", groupSoft = "Abschwächung", removeSlot = "Slot entfernen",
+        makePositive = "Bejahend machen", makeNegative = "Verneinen", dropSoftener = "Abschwächung entfernen", softenRequest = "Satz abschwächen",
+        undo = "Zurück", redo = "Vor", surprise = "Überraschung", reset = "Zurücksetzen",
+        trail = "Spur",
+        previewHint = "Vorschau", speak = "Satz abspielen", toggleReading = "Lesung", toggleGloss = "Übersetzung",
+        seedLabel = { index -> "Satz $index" },
+        coverage = { touched, total -> "$touched / $total Wörter benutzt" },
+    )
+    "မြန်မာစာ" -> StudyMeshStrings(
+        tab = "ကွန်ရက်", title = "ဝါကျကွန်ရက်", hint = "ကတ်တစ်ခုကို နှိပ်လျှင် အကွက်တစ်ခုသာ ပြောင်းသည်။ ဖိထားလျှင် အစမ်းကြည့်နိုင်သည်။",
+        preparing = "လေ့လာစာသားမှ ကွန်ရက်ကို ထုတ်ယူနေသည်…", failed = "ဤစာသားမှ ကွန်ရက်ကို မထုတ်ယူနိုင်ပါ။",
+        retry = "ထပ်စမ်းမည်", noText = "ပထမဆုံး လေ့လာစာသား ထည့်ပါ — ကွန်ရက်ကို သင့်ဝါကျများမှ တည်ဆောက်သည်။",
+        partial = "ရွေးချယ်နိုင်သော အဆင့်အချို့ မအောင်မြင်ပါ။ လေ့လာစာသားကွန်ရက် ဆက်လက်အလုပ်လုပ်သည်။",
+        groupTime = "အချိန်", groupSubject = "ကတ္တား", groupVerb = "ကြိယာ", groupObject = "ကံ",
+        groupMood = "အသုံးအနှုန်း", groupNegation = "ငြင်းပယ်", groupSoft = "ပြေပြစ်စေခြင်း", removeSlot = "ဤအကွက်ကို ဖယ်ရှား",
+        makePositive = "အတည်ပြုပုံစံသို့", makeNegative = "ငြင်းပယ်ပုံစံသို့", dropSoftener = "ပြေပြစ်စကားလုံး ဖယ်ရှား", softenRequest = "စကားကို ပြေပြစ်စေ",
+        undo = "ပြန်ဖျက်", redo = "ပြန်လုပ်", surprise = "ကျပန်း", reset = "ပြန်စတင်",
+        trail = "လမ်းကြောင်း",
+        previewHint = "အစမ်းကြည့်", speak = "ဝါကျဖတ်ပြ", toggleReading = "အသံထွက်", toggleGloss = "အဓိပ္ပာယ်",
+        seedLabel = { index -> "ဝါကျ $index" },
+        coverage = { touched, total -> "စကားလုံး $touched / $total သုံးပြီး" },
+    )
+    else -> StudyMeshStrings(
+        tab = "Mesh", title = "Sentence mesh", hint = "Tap a chip to change one slot. Hold a chip to preview.",
+        preparing = "Extracting the mesh from your study text…", failed = "The mesh could not be extracted from this text.",
+        retry = "Retry", noText = "Add study text first — the mesh is built from your sentences.",
+        partial = "Some optional mesh steps failed. Your study-text mesh still works.",
+        groupTime = "Time", groupSubject = "Subject", groupVerb = "Verb", groupObject = "Object",
+        groupMood = "Mood", groupNegation = "Negation", groupSoft = "Softener", removeSlot = "Remove this slot",
+        makePositive = "Make it positive", makeNegative = "Make it negative", dropSoftener = "Drop the softener", softenRequest = "Soften the request",
+        undo = "Undo", redo = "Redo", surprise = "Surprise", reset = "Reset",
+        trail = "Trail",
+        previewHint = "Preview", speak = "Play sentence", toggleReading = "Reading", toggleGloss = "Gloss",
+        seedLabel = { index -> "Sentence $index" },
+        coverage = { touched, total -> "$touched / $total words touched" },
     )
 }
 

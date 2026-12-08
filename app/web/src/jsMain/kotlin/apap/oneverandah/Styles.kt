@@ -669,6 +669,52 @@ object Styles {
     const val studyScenesStatus = "study-scenes-status"
     const val studyScenesRetry = "study-scenes-retry"
     const val studyScenesPreparing = "study-scenes-preparing"
+    const val studyMeshShell = "study-mesh-shell"
+    const val studyMeshHeading = "study-mesh-heading"
+    const val studyMeshEyebrow = "study-mesh-eyebrow"
+    const val studyMeshTitle = "study-mesh-title"
+    const val studyMeshHint = "study-mesh-hint"
+    const val studyMeshCanvas = "study-mesh-canvas"
+    const val studyMeshStudySet = "study-mesh-study-set"
+    const val studyMeshSeedChip = "study-mesh-seed-chip"
+    const val studyMeshSeedChipActive = "study-mesh-seed-chip-active"
+    const val studyMeshSpecimen = "study-mesh-specimen"
+    const val studyMeshReading = "study-mesh-reading"
+    const val studyMeshGloss = "study-mesh-gloss"
+    const val studyMeshTags = "study-mesh-tags"
+    const val studyMeshTag = "study-mesh-tag"
+    const val studyMeshTagNegative = "study-mesh-tag-negative"
+    const val studyMeshXray = "study-mesh-xray"
+    const val studyMeshChunk = "study-mesh-chunk"
+    const val studyMeshRoleTime = "study-mesh-role-time"
+    const val studyMeshRoleSubject = "study-mesh-role-subject"
+    const val studyMeshRoleVerb = "study-mesh-role-verb"
+    const val studyMeshRoleObject = "study-mesh-role-object"
+    const val studyMeshRoleParticle = "study-mesh-role-particle"
+    const val studyMeshRolePunct = "study-mesh-role-punct"
+    const val studyMeshDeck = "study-mesh-deck"
+    const val studyMeshDeckGroup = "study-mesh-deck-group"
+    const val studyMeshDeckLabel = "study-mesh-deck-label"
+    const val studyMeshDeckChips = "study-mesh-deck-chips"
+    const val studyMeshChip = "study-mesh-chip"
+    const val studyMeshChipAdd = "study-mesh-chip-add"
+    const val studyMeshChipRemove = "study-mesh-chip-remove"
+    const val studyMeshChipReplace = "study-mesh-chip-replace"
+    const val studyMeshChipPreview = "study-mesh-chip-preview"
+    const val studyMeshChipSelected = "study-mesh-chip-selected"
+    const val studyMeshMorph = "study-mesh-morph"
+    const val studyMeshChipLabel = "study-mesh-chip-label"
+    const val studyMeshChipSublabel = "study-mesh-chip-sublabel"
+    const val studyMeshControls = "study-mesh-controls"
+    const val studyMeshControl = "study-mesh-control"
+    const val studyMeshControlActive = "study-mesh-control-active"
+    const val studyMeshTrail = "study-mesh-trail"
+    const val studyMeshTrailStep = "study-mesh-trail-step"
+    const val studyMeshTrailStepCurrent = "study-mesh-trail-step-current"
+    const val studyMeshCoverage = "study-mesh-coverage"
+    const val studyMeshStatus = "study-mesh-status"
+    const val studyMeshRetry = "study-mesh-retry"
+    const val studyMeshPartial = "study-mesh-partial"
     const val studyPlayBlock = "study-play-block"
     const val studyPlayDescription = "study-play-description"
     const val studyPlayLine = "study-play-line"
@@ -10063,6 +10109,224 @@ object Styles {
             font: inherit;
             font-weight: 700;
             cursor: pointer;
+        }
+        .${studyMeshShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding: 18px;
+            border: 1px solid rgba(150, 170, 208, .26);
+            border-radius: 24px;
+            background: linear-gradient(155deg, rgba(28, 36, 58, .96), rgba(17, 21, 34, .98));
+            color: #e6ecf8;
+            box-shadow: inset 0 1px 0 rgba(226, 234, 255, .07), 0 18px 48px rgba(6, 9, 20, .26);
+        }
+        .${studyMeshHeading} {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+        }
+        .${studyMeshHeading} > div:first-child { display: flex; flex-direction: column; gap: 4px; }
+        .${studyMeshEyebrow} {
+            color: #a9b8dd;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: .14em;
+            text-transform: uppercase;
+        }
+        .${studyMeshTitle} { color: #eef2ff; font-size: clamp(18px, 3vw, 25px); font-weight: 760; line-height: 1.2; }
+        .${studyMeshHint} { color: #b9c4de; font-size: 13px; line-height: 1.5; }
+        .${studyMeshCanvas} {
+            display: block;
+            width: 100%;
+            height: clamp(150px, 24vh, 230px);
+            border: 1px solid rgba(160, 180, 220, .2);
+            border-radius: 18px;
+            background: radial-gradient(ellipse at 50% 30%, rgba(88, 112, 176, .22), rgba(13, 17, 29, .82));
+        }
+        .${studyMeshStudySet} { display: flex; flex-wrap: wrap; gap: 8px; }
+        .${studyMeshSeedChip} {
+            min-height: 34px;
+            max-width: 100%;
+            padding: 6px 12px;
+            overflow: hidden;
+            border: 1px solid rgba(170, 190, 232, .26);
+            border-radius: 999px;
+            background: rgba(120, 142, 198, .12);
+            color: #d9e2f7;
+            font: inherit;
+            font-size: 13px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background .16s ease, border-color .16s ease;
+        }
+        .${studyMeshSeedChip}:hover { background: rgba(140, 164, 220, .22); }
+        .${studyMeshSeedChipActive} {
+            border-color: rgba(214, 228, 255, .72);
+            background: rgba(168, 190, 246, .3);
+            color: #f4f7ff;
+            font-weight: 720;
+        }
+        .${studyMeshSpecimen} {
+            position: sticky;
+            top: 0;
+            z-index: 3;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 16px;
+            border: 1px solid rgba(168, 188, 230, .22);
+            border-radius: 18px;
+            background: linear-gradient(160deg, rgba(30, 39, 63, .98), rgba(20, 26, 44, .98));
+            box-shadow: 0 10px 26px rgba(6, 9, 20, .34);
+        }
+        @keyframes study-mesh-morph {
+            from { opacity: .35; transform: translateY(5px) scale(.985); }
+            to { opacity: 1; transform: none; }
+        }
+        .${studyMeshMorph} { animation: study-mesh-morph .26s cubic-bezier(.22, .9, .3, 1); }
+        .${studyMeshReading} { color: #b9c6e6; font-size: 14px; }
+        .${studyMeshGloss} { color: #cfd8ee; font-size: 14px; font-style: italic; }
+        .${studyMeshTags} { display: flex; flex-wrap: wrap; gap: 6px; }
+        .${studyMeshTag} {
+            padding: 3px 9px;
+            border: 1px solid rgba(178, 196, 236, .3);
+            border-radius: 999px;
+            color: #c6d2ee;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: .05em;
+            text-transform: uppercase;
+        }
+        .${studyMeshTagNegative} { border-color: rgba(238, 158, 158, .5); color: #f0bcbc; }
+        .${studyMeshXray} { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px; }
+        .${studyMeshChunk} {
+            padding: 2px 5px;
+            border-radius: 7px;
+            font-size: clamp(15px, 2.2vw, 20px);
+            font-weight: 680;
+        }
+        .${studyMeshRoleTime} { background: rgba(148, 190, 226, .16); color: #a9d3f0; }
+        .${studyMeshRoleSubject} { background: rgba(150, 214, 176, .16); color: #a9e0be; }
+        .${studyMeshRoleVerb} { background: rgba(238, 186, 130, .18); color: #f2c795; }
+        .${studyMeshRoleObject} { background: rgba(206, 166, 232, .16); color: #d9b7f0; }
+        .${studyMeshRoleParticle} { background: rgba(176, 190, 216, .16); color: #c3cee2; }
+        .${studyMeshRolePunct} { color: #9aa6c0; }
+        .${studyMeshDeck} { display: flex; flex-direction: column; gap: 10px; }
+        .${studyMeshDeckGroup} { display: flex; flex-direction: column; gap: 5px; }
+        .${studyMeshDeckLabel} {
+            color: #9dabd0;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: .13em;
+            text-transform: uppercase;
+        }
+        .${studyMeshDeckChips} { display: flex; flex-wrap: wrap; gap: 7px; }
+        .${studyMeshChip} {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 1px;
+            min-height: 40px;
+            padding: 6px 13px;
+            border: 1px solid rgba(170, 190, 232, .28);
+            border-radius: 14px;
+            background: rgba(118, 140, 196, .14);
+            color: #e2e9fa;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            touch-action: manipulation;
+            transition: transform .14s ease, background .14s ease;
+        }
+        .${studyMeshChip}:hover { background: rgba(142, 166, 222, .24); transform: translateY(-1px); }
+        .${studyMeshChipAdd} { border-color: rgba(150, 214, 176, .44); }
+        .${studyMeshChipRemove} { border-color: rgba(238, 158, 158, .44); }
+        .${studyMeshChipReplace} { border-color: rgba(238, 200, 140, .44); }
+        .${studyMeshChipPreview} { background: rgba(168, 190, 246, .34); transform: translateY(-2px); }
+        .${studyMeshChipSelected} {
+            border-color: rgba(226, 236, 255, .82);
+            background: rgba(176, 198, 250, .34);
+            color: #f6f9ff;
+            box-shadow: inset 0 0 0 1px rgba(226, 236, 255, .28);
+        }
+        .${studyMeshChipSelected} .${studyMeshChipSublabel} { color: #d3ddf6; }
+        .${studyMeshChipLabel} { font-size: 14px; font-weight: 700; }
+        .${studyMeshChipSublabel} { color: #a8b5d6; font-size: 11px; }
+        .${studyMeshControls} { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .${studyMeshControl} {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-height: 36px;
+            padding: 7px 13px;
+            border: 1px solid rgba(174, 194, 236, .34);
+            border-radius: 999px;
+            background: rgba(122, 144, 200, .16);
+            color: #e4eafb;
+            font: inherit;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .${studyMeshControl}:disabled { opacity: .42; cursor: default; }
+        .${studyMeshControlActive} { border-color: rgba(214, 228, 255, .7); background: rgba(168, 190, 246, .3); }
+        .${studyMeshTrail} { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+        .${studyMeshTrailStep} {
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(120, 142, 198, .14);
+            color: #b6c2e0;
+            font-size: 12px;
+        }
+        .${studyMeshTrailStepCurrent} { background: rgba(168, 190, 246, .3); color: #f2f6ff; font-weight: 720; }
+        .${studyMeshCoverage} { color: #a9b6d8; font-size: 12px; }
+        .${studyMeshPartial} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 14px;
+            border: 1px solid rgba(240, 196, 116, .4);
+            border-radius: 14px;
+            background: rgba(226, 172, 74, .12);
+            color: #f4d59a;
+            font-size: 13px;
+        }
+        .${studyMeshStatus} {
+            display: flex;
+            min-height: 240px;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            padding: 28px;
+            border: 1px solid rgba(170, 190, 232, .18);
+            border-radius: 20px;
+            background: radial-gradient(ellipse at 50% 20%, rgba(96, 120, 184, .2), rgba(18, 23, 38, .62));
+            color: #cbd6ef;
+            text-align: center;
+        }
+        .${studyMeshStatus} > span { font-size: 40px; }
+        .${studyMeshStatus} > p { max-width: 560px; margin: 0; line-height: 1.55; }
+        .${studyMeshRetry} {
+            min-height: 38px;
+            padding: 8px 14px;
+            border: 1px solid rgba(198, 214, 250, .44);
+            border-radius: 999px;
+            background: rgba(150, 174, 232, .2);
+            color: #eef3ff;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyMeshChip}, .${studyMeshSeedChip} { transition: none; }
+            .${studyMeshChip}:hover, .${studyMeshChipPreview} { transform: none; }
+            .${studyMeshMorph} { animation: none; }
         }
         .${studyGardenShell} {
             display: flex;

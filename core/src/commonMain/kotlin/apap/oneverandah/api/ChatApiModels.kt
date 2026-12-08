@@ -543,6 +543,11 @@ data class StudySessionResponse(
     val gardenAttempted: Boolean = false,
     /** AI-generated illustrated scenes, with separately persisted image and bubble-layout steps. */
     val scenesWorld: StudyScenesWorld? = null,
+    /** Mesh lexicon, seeds, and grammar cards extracted from the study text; learner progress is never stored. */
+    val meshWorld: StudyMeshWorld? = null,
+    /** True once Mesh generation has been requested, including after a failed attempt. */
+    val meshAttempted: Boolean = false,
+    val meshFailed: Boolean = false,
 )
 
 @Serializable
@@ -1550,6 +1555,11 @@ enum class StudyBuildElementKind {
     SCENES_PLAN,
     SCENE_IMAGE,
     SCENE_LAYOUT,
+    MESH_EXTRACT,
+    MESH_LEXICON,
+    MESH_PARADIGM,
+    MESH_GRAMMAR,
+    MESH_VALIDATE,
 }
 
 @Serializable
@@ -1564,6 +1574,7 @@ data class StudyBuildElement(
     val expressionId: String? = null,
     val audioKind: StudyTalkAudioKind? = null,
     val gardenIndex: Int? = null,
+    val batchIndex: Int? = null,
 ) {
     val key: String
         get() = when (kind) {
@@ -1582,6 +1593,9 @@ data class StudyBuildElement(
             StudyBuildElementKind.TALK_AUDIO -> "${kind.name}:${sceneIndex ?: -1}:${turnIndex ?: -1}:${audioKind?.name.orEmpty()}"
             StudyBuildElementKind.GARDEN_EMOJIS,
             StudyBuildElementKind.GARDEN_LAYOUT -> "${kind.name}:${gardenIndex ?: -1}"
+            StudyBuildElementKind.MESH_EXTRACT -> "${kind.name}:${sentenceIndex ?: -1}"
+            StudyBuildElementKind.MESH_LEXICON,
+            StudyBuildElementKind.MESH_GRAMMAR -> "${kind.name}:${batchIndex ?: -1}"
             else -> kind.name
         }
 }
@@ -1598,6 +1612,15 @@ fun StudyBuildElementKind.isStudyScenesKind(): Boolean = when (this) {
     StudyBuildElementKind.SCENES_PLAN,
     StudyBuildElementKind.SCENE_IMAGE,
     StudyBuildElementKind.SCENE_LAYOUT -> true
+    else -> false
+}
+
+fun StudyBuildElementKind.isStudyMeshKind(): Boolean = when (this) {
+    StudyBuildElementKind.MESH_EXTRACT,
+    StudyBuildElementKind.MESH_LEXICON,
+    StudyBuildElementKind.MESH_PARADIGM,
+    StudyBuildElementKind.MESH_GRAMMAR,
+    StudyBuildElementKind.MESH_VALIDATE -> true
     else -> false
 }
 
@@ -1666,6 +1689,9 @@ sealed interface StudyBuildEvent {
 
     @Serializable
     data class ScenesWorld(val world: StudyScenesWorld) : StudyBuildEvent
+
+    @Serializable
+    data class MeshWorld(val world: StudyMeshWorld) : StudyBuildEvent
 
     @Serializable
     data class Renamed(val name: String) : StudyBuildEvent

@@ -7,6 +7,7 @@ import apap.oneverandah.api.StudyBuildJournalEntry
 import apap.oneverandah.api.StudyBuildJournalOutcome
 import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.isStudyGardenKind
+import apap.oneverandah.api.isStudyMeshKind
 import apap.oneverandah.images.qwen.QwenException
 import apap.oneverandah.logging.SafeFailureDiagnostics
 import kotlinx.coroutines.CancellationException
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.random.Random
 import org.slf4j.LoggerFactory
 
 internal object StudyBuildFailureReason {
@@ -289,8 +291,14 @@ class StudyBuildQueue(
     private suspend fun handleFailure(task: StudyBuildTask, attempt: Int, elapsedMs: Long, error: Exception): Long? {
         val taskAttemptLimit = if (task.element.kind.isStudyGardenKind()) 1 else attemptLimit
         if (attempt < taskAttemptLimit) {
-            val delayMillis = retryBackoffMillis.getOrElse(attempt - 1) {
+            val baseDelayMillis = retryBackoffMillis.getOrElse(attempt - 1) {
                 retryBackoffMillis.lastOrNull() ?: 0L
+            }
+            // Mesh batches retry in parallel across sessions; jitter keeps them from stampeding the provider.
+            val delayMillis = if (task.element.kind.isStudyMeshKind() && baseDelayMillis > 0L) {
+                baseDelayMillis + Random.nextLong(baseDelayMillis / 4 + 1)
+            } else {
+                baseDelayMillis
             }
             log.warn(
                 "Study build element {} ({}) for {} failed on attempt {}/{}; elapsedMs={}; retrying in {}ms; failure={}; diagnostics={}",

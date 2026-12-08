@@ -13,6 +13,7 @@ import apap.oneverandah.api.StudyBuildState
 import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.isStudyGardenKind
+import apap.oneverandah.api.isStudyMeshKind
 import apap.oneverandah.api.isStudyScenesKind
 import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.config.AppConfig
@@ -170,7 +171,8 @@ class StudyBuildService(
                         it.element.kind == StudyBuildElementKind.GROUPS ||
                         it.element.kind == StudyBuildElementKind.STRUCTURES ||
                         it.element.kind.isStudyGardenKind() ||
-                        it.element.kind.isStudyScenesKind()
+                        it.element.kind.isStudyScenesKind() ||
+                        it.element.kind.isStudyMeshKind()
             })
         ) {
             record = store.update(key, immediate = true) { current ->
@@ -193,7 +195,8 @@ class StudyBuildService(
                             it == StudyBuildElementKind.GROUPS ||
                             it == StudyBuildElementKind.STRUCTURES ||
                             it.isStudyGardenKind() ||
-                            it.isStudyScenesKind()
+                            it.isStudyScenesKind() ||
+                            it.isStudyMeshKind()
                 }
                 if (!currentMissingExam && !hasOtherPendingBuilds) return@update current
                 val examKey = StudyBuildElement(StudyBuildElementKind.EXAM).key
@@ -232,16 +235,19 @@ class StudyBuildService(
                 request.elements.all { it.kind.isStudyGardenKind() }
         val lazyScenesOnly = request.elements.isNotEmpty() &&
                 request.elements.all { it.kind.isStudyScenesKind() }
+        val lazyMeshOnly = request.elements.isNotEmpty() &&
+                request.elements.all { it.kind.isStudyMeshKind() }
         val scenesPlanRequested = request.elements.any { it.kind == StudyBuildElementKind.SCENES_PLAN }
         val gardenRequested = request.elements.any { it.kind.isStudyGardenKind() }
-        if (!lazyGroupsOnly && !lazyStructuresOnly && !lazyWordEmojisOnly && !lazyGardenOnly && !lazyScenesOnly &&
+        val meshRequested = request.elements.any { it.kind.isStudyMeshKind() }
+        if (!lazyGroupsOnly && !lazyStructuresOnly && !lazyWordEmojisOnly && !lazyGardenOnly && !lazyScenesOnly && !lazyMeshOnly &&
             record.deviceTokenHash != device.tokenHash
         ) return null
         var shouldPlan = false
         val retried = planningLocks.computeIfAbsent(key) { Mutex() }.withLock {
             var current = store.findById(key) ?: return@withLock null
             if (current.build == null &&
-                (lazyGroupsOnly || lazyStructuresOnly || lazyWordEmojisOnly || lazyGardenOnly || lazyScenesOnly)
+                (lazyGroupsOnly || lazyStructuresOnly || lazyWordEmojisOnly || lazyGardenOnly || lazyScenesOnly || lazyMeshOnly)
             ) {
                 current = store.update(key, immediate = true) { latest ->
                     if (latest.build != null) return@update latest
@@ -255,6 +261,14 @@ class StudyBuildService(
                 current = store.update(key, immediate = true) { latest ->
                     if (latest.session.gardenAttempted) return@update latest
                     latest.copy(session = latest.session.copy(gardenAttempted = true))
+                } ?: return@withLock null
+                store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
+                shouldPlan = true
+            }
+            if (meshRequested && !current.session.meshAttempted) {
+                current = store.update(key, immediate = true) { latest ->
+                    if (latest.session.meshAttempted) return@update latest
+                    latest.copy(session = latest.session.copy(meshAttempted = true, meshFailed = false))
                 } ?: return@withLock null
                 store.publish(key, StudyBuildEvent.Snapshot(current.toApi()))
                 shouldPlan = true
@@ -305,7 +319,8 @@ class StudyBuildService(
                 currentBuild.failed.filter {
                     request.elements.isEmpty() || it.key in requestedKeys ||
                             (gardenRequested && it.kind.isStudyGardenKind()) ||
-                            (scenesPlanRequested && it.kind.isStudyScenesKind())
+                            (scenesPlanRequested && it.kind.isStudyScenesKind()) ||
+                            (meshRequested && it.kind.isStudyMeshKind())
                 } +
                         planner.incompleteTalkElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
@@ -320,7 +335,9 @@ class StudyBuildService(
                         planner.incompleteGardenElements(current)
                             .filter { request.elements.isEmpty() || gardenRequested || it.key in requestedKeys } +
                         planner.incompleteScenesElements(current)
-                            .filter { request.elements.isEmpty() || scenesPlanRequested || it.key in requestedKeys }
+                            .filter { request.elements.isEmpty() || scenesPlanRequested || it.key in requestedKeys } +
+                        planner.incompleteMeshElements(current)
+                            .filter { request.elements.isEmpty() || meshRequested || it.key in requestedKeys }
                 ).distinctBy { it.key }
             if (candidates.isEmpty()) {
                 return@withLock currentBuild.copy(inFlight = queue.activeElements(key))

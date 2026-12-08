@@ -60,6 +60,26 @@ import apap.oneverandah.api.StudyDescribePassage
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.STUDY_DESCRIBE_PASSAGE_COUNT
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.STUDY_MESH_SCHEMA_VERSION
+import apap.oneverandah.api.StudyMeshEngine
+import apap.oneverandah.api.StudyMeshExpandRequest
+import apap.oneverandah.api.StudyMeshExtractRequest
+import apap.oneverandah.api.StudyMeshExtractResult
+import apap.oneverandah.api.StudyMeshGrammarCard
+import apap.oneverandah.api.StudyMeshGrammarRequest
+import apap.oneverandah.api.StudyMeshParadigm
+import apap.oneverandah.api.StudyMeshParadigmRequest
+import apap.oneverandah.api.StudyMeshParadigmResult
+import apap.oneverandah.api.StudyMeshRealization
+import apap.oneverandah.api.StudyMeshRole
+import apap.oneverandah.api.StudyMeshValidateRequest
+import apap.oneverandah.api.StudyMeshWord
+import apap.oneverandah.api.StudyMeshWordSource
+import apap.oneverandah.api.StudyMeshWorld
+import apap.oneverandah.api.studyMeshAlignChunks
+import apap.oneverandah.api.studyMeshHoleOf
+import apap.oneverandah.api.studyMeshSurfaceKey
+import apap.oneverandah.api.studyMeshTemplateValid
 import apap.oneverandah.api.StudyStructuresRequest
 import apap.oneverandah.api.StudyStructure
 import apap.oneverandah.api.StudyWordEmojiTarget
@@ -123,12 +143,14 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 
 private const val playScenarioCount = 4
 private const val STUDY_TALK_GENERATION_ATTEMPTS = 3
 private const val STUDY_SCENE_IMAGE_SIZE = "1664*928"
 private const val DEFAULT_COMPREHEND_MAX_ATTEMPTS = 3
+private const val MAX_MESH_EXPANSION_WORDS_PER_BATCH = 24
 private val DEFAULT_COMPREHEND_RETRY_BACKOFF_MILLIS = listOf(2_000L, 5_000L, 10_000L)
 private val studyTalkWordSeparator = Regex("[\\p{P}\\p{S}]+")
 private val studyTalkBackgroundForbiddenWords = setOf(
@@ -416,6 +438,20 @@ interface StudyAiClient {
         throw UnsupportedOperationException("Study Groups generation is not implemented by this AI client")
     suspend fun generateStudyStructures(request: StudyStructuresRequest): List<StudyStructure> =
         throw UnsupportedOperationException("Study Structures generation is not implemented by this AI client")
+    /** Decomposes one study-text sentence into mesh slots, surface chunks, and lexicon words. */
+    suspend fun extractStudyMesh(request: StudyMeshExtractRequest): StudyMeshExtractResult =
+        throw UnsupportedOperationException("Study Mesh extraction is not implemented by this AI client")
+    /** Adds compatible partner words for the supplied lexicon batch; never replaces study-text words. */
+    suspend fun expandStudyMeshLexicon(request: StudyMeshExpandRequest): List<StudyMeshWord> =
+        throw UnsupportedOperationException("Study Mesh expansion is not implemented by this AI client")
+    /** Declares how mood, polarity and politeness attach to the verb, once per language. */
+    suspend fun generateStudyMeshParadigm(request: StudyMeshParadigmRequest): StudyMeshParadigmResult =
+        throw UnsupportedOperationException("Study Mesh paradigm generation is not implemented by this AI client")
+    suspend fun generateStudyMeshGrammar(request: StudyMeshGrammarRequest): List<StudyMeshGrammarCard> =
+        throw UnsupportedOperationException("Study Mesh grammar generation is not implemented by this AI client")
+    /** Returns the subset of generated sentences that read naturally; study-text sentences are never sent. */
+    suspend fun validateStudyMeshSentences(request: StudyMeshValidateRequest): List<String> =
+        throw UnsupportedOperationException("Study Mesh validation is not implemented by this AI client")
     suspend fun generateStudyWordEmojis(request: StudyWordEmojisRequest): List<StudyWordEmojis> =
         throw UnsupportedOperationException("Study word emoji generation is not implemented by this AI client")
     suspend fun generateStudyGardenThemes(
@@ -528,6 +564,13 @@ class StudyService(
     private val gardenMusicGenerator: StudyGardenMusicGenerator? = null,
 ) {
     private val log = LoggerFactory.getLogger(StudyService::class.java)
+
+    /**
+     * Mesh answers are cached here, around validation, never around the bare provider call:
+     * a rejected answer must not be replayed to the queue's next attempt.
+     */
+    private val meshCache = StudyMeshCache()
+    private val meshJson = Json { encodeDefaults = true }
 
     val supportsTalkImages: Boolean get() = imageGenerator != null
     val supportsGardenMusic: Boolean get() = gardenMusicGenerator != null
@@ -727,6 +770,238 @@ class StudyService(
                 explanation = explanation,
                 variations = variations,
             )
+        }
+    }
+
+    /** Extraction is the one mandatory mesh step: its output must round-trip the study sentence verbatim. */
+    suspend fun extractStudyMesh(rawRequest: StudyMeshExtractRequest): StudyMeshExtractResult {
+        val sentence = rawRequest.sentence.trim()
+        require(sentence.isNotEmpty()) { "Study Mesh extraction requires a non-blank study sentence" }
+        val request = rawRequest.copy(text = rawRequest.text.trim(), sentence = sentence)
+        val key = StudyMeshCacheKey(
+            "extract",
+            request.textLanguageTag,
+            request.languageTag,
+            meshJson.encodeToString(StudyMeshExtractRequest.serializer(), request),
+        )
+        return meshCache.getOrPut(key) { extractStudyMeshUncached(request) }
+    }
+
+    private suspend fun extractStudyMeshUncached(request: StudyMeshExtractRequest): StudyMeshExtractResult {
+        val sentence = request.sentence
+        val result = aiClient.extractStudyMesh(request)
+        val words = result.words.mapNotNull { word ->
+            val id = word.id.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val surface = word.surface.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            word.copy(
+                id = id,
+                surface = surface,
+                reading = word.reading?.trim()?.takeIf(String::isNotEmpty),
+                gloss = word.gloss.trim(),
+                source = StudyMeshWordSource.STUDY_TEXT,
+            )
+        }.distinctBy { it.id }
+        val byId = words.associateBy { it.id }
+        require(byId.values.any { it.role == StudyMeshRole.VERB }) {
+            "Study Mesh extraction must collect at least one verb from the study sentence"
+        }
+        val slots = result.seed.slots
+        require(byId[slots.verb]?.role == StudyMeshRole.VERB) {
+            "Study Mesh seed verb must be a collected verb word"
+        }
+        listOf(
+            slots.time to StudyMeshRole.TIME,
+            slots.subject to StudyMeshRole.SUBJECT,
+            slots.objectSlot to StudyMeshRole.OBJECT,
+        ).forEach { (id, role) ->
+            if (id != null) {
+                require(byId[id]?.role == role) { "Study Mesh seed slot must reference a collected ${role.name.lowercase()} word" }
+            }
+        }
+        val chunks = studyMeshAlignChunks(result.seed.chunks.filter { it.text.isNotBlank() }, sentence)
+        require(chunks.isNotEmpty()) { "Study Mesh extraction must produce surface chunks" }
+        val rebuilt = chunks.joinToString("") { it.text + if (it.spaceAfter) " " else "" }
+        require(studyMeshSurfaceKey(rebuilt) == studyMeshSurfaceKey(sentence)) {
+            "Study Mesh chunks must reproduce the study sentence verbatim; " +
+                "expected ${meshDiagnostic(sentence)}, chunks gave ${meshDiagnostic(rebuilt)}"
+        }
+        chunks.forEach { chunk ->
+            val wordId = chunk.wordId ?: return@forEach
+            require(byId.containsKey(wordId)) { "Study Mesh chunk references an unknown word id" }
+        }
+        val seed = result.seed.copy(
+            id = result.seed.id.trim().takeIf(String::isNotEmpty) ?: "mesh-seed-${request.sentenceIndex}",
+            raw = sentence,
+            reading = result.seed.reading?.trim()?.takeIf(String::isNotEmpty),
+            gloss = result.seed.gloss.trim(),
+            sentenceIndex = request.sentenceIndex,
+            chunks = chunks,
+        )
+        val stem = byId.getValue(slots.verb).surface
+        val verbChunk = chunks.firstOrNull { it.role == StudyMeshRole.VERB && it.wordId == slots.verb }
+        require(verbChunk != null) { "Study Mesh seed verb must have its own surface chunk" }
+        require(verbChunk.text.split(stem).size == 2) {
+            "Study Mesh verb surface must be the bare stem, occurring exactly once in the verb chunk"
+        }
+        val realizations = sanitizeMeshCells(result.realizations, byId)
+        val probe = StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(seed),
+            lexicon = words,
+            paradigm = StudyMeshParadigm(realizations = realizations),
+            inflecting = result.inflects,
+        )
+        val composed = StudyMeshEngine(probe).surface(seed.slots)
+        require(studyMeshSurfaceKey(composed) == studyMeshSurfaceKey(sentence)) {
+            "Study Mesh realizations must compose the study sentence verbatim; " +
+                "expected ${meshDiagnostic(sentence)}, cells composed ${meshDiagnostic(composed)}"
+        }
+        return result.copy(seed = seed, words = words, realizations = realizations)
+    }
+
+    /** Rejections are logged, so the offending text has to be readable, bounded, and unambiguous. */
+    private fun meshDiagnostic(text: String): String = buildString {
+        append('"')
+        text.take(160).forEach { ch ->
+            when {
+                ch == '\n' -> append("\\n")
+                ch.isISOControl() || ch.category == CharCategory.FORMAT ->
+                    append("\\u").append(ch.code.toString(16).padStart(4, '0'))
+                else -> append(ch)
+            }
+        }
+        append('"')
+        if (text.length > 160) append('…')
+    }
+
+    /**
+     * Cells are sanitized against the words we actually have: an unknown agreement target or
+     * lexeme becomes a wildcard rather than a silently dead variant, and a reading template
+     * must carry the same hole as its surface template.
+     */
+    private fun sanitizeMeshCells(
+        cells: List<StudyMeshRealization>,
+        byId: Map<String, StudyMeshWord>,
+    ): List<StudyMeshRealization> {
+        val subjects = byId.values.filter { it.role == StudyMeshRole.SUBJECT }.mapTo(mutableSetOf()) { it.id }
+        return cells.mapNotNull { cell ->
+            val template = cell.template.trim().takeIf(::studyMeshTemplateValid) ?: return@mapNotNull null
+            val hole = studyMeshHoleOf(template)
+            cell.copy(
+                template = template,
+                reading = cell.reading?.trim()?.takeIf { studyMeshHoleOf(it) == hole },
+                agreesWith = cell.agreesWith?.trim()?.takeIf { it in subjects },
+                wordId = cell.wordId?.trim()?.takeIf { it in byId },
+            )
+        }.distinct()
+    }
+
+    suspend fun expandStudyMeshLexicon(request: StudyMeshExpandRequest): List<StudyMeshWord> {
+        if (request.words.isEmpty()) return emptyList()
+        val key = StudyMeshCacheKey(
+            "expand",
+            request.textLanguageTag,
+            request.languageTag,
+            meshJson.encodeToString(StudyMeshExpandRequest.serializer(), request),
+        )
+        return meshCache.getOrPut(key) {
+            val known = request.words.mapTo(mutableSetOf()) { it.id }
+            val surfaces = request.words.mapTo(mutableSetOf()) { it.surface.lowercase() }
+            aiClient.expandStudyMeshLexicon(request).mapNotNull { word ->
+                val id = word.id.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                val surface = word.surface.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                if (id in known || surface.lowercase() in surfaces) return@mapNotNull null
+                known += id
+                surfaces += surface.lowercase()
+                word.copy(
+                    id = id,
+                    surface = surface,
+                    reading = word.reading?.trim()?.takeIf(String::isNotEmpty),
+                    gloss = word.gloss.trim(),
+                    source = StudyMeshWordSource.GENERATED,
+                )
+            }.take(MAX_MESH_EXPANSION_WORDS_PER_BATCH)
+        }
+    }
+
+    suspend fun generateStudyMeshGrammar(request: StudyMeshGrammarRequest): List<StudyMeshGrammarCard> {
+        if (request.words.isEmpty()) return emptyList()
+        val key = StudyMeshCacheKey(
+            "grammar",
+            request.textLanguageTag,
+            request.languageTag,
+            meshJson.encodeToString(StudyMeshGrammarRequest.serializer(), request),
+        )
+        return meshCache.getOrPut(key) {
+            val requested = request.words.mapTo(mutableSetOf()) { it.id }
+            val known = (request.words + request.subjects).associateBy { it.id }
+            aiClient.generateStudyMeshGrammar(request).mapNotNull { card ->
+                val wordId = card.wordId.trim()
+                if (wordId !in requested) return@mapNotNull null
+                val realizations = sanitizeMeshCells(card.realizations, known).map { it.copy(wordId = null) }.distinct()
+                val glossCells = sanitizeMeshCells(card.glossCells, known).map { it.copy(wordId = null) }.distinct()
+                if (realizations.isEmpty() && glossCells.isEmpty() && card.note.isBlank()) return@mapNotNull null
+                card.copy(
+                    wordId = wordId,
+                    note = card.note.trim(),
+                    realizations = realizations,
+                    glossCells = glossCells,
+                )
+            }.distinctBy { it.wordId }
+        }
+    }
+
+    /**
+     * The paradigm is language-level data. Two cells are the floor: without an affirmative and
+     * a negative form the mesh cannot offer polarity at all, which is a retryable failure.
+     */
+    suspend fun generateStudyMeshParadigm(request: StudyMeshParadigmRequest): StudyMeshParadigmResult {
+        if (request.seeds.isEmpty()) return StudyMeshParadigmResult()
+        val key = StudyMeshCacheKey(
+            "paradigm",
+            request.textLanguageTag,
+            request.languageTag,
+            meshJson.encodeToString(StudyMeshParadigmRequest.serializer(), request),
+        )
+        return meshCache.getOrPut(key) {
+            val byId = request.words.associateBy { it.id }
+            val result = aiClient.generateStudyMeshParadigm(request)
+            val realizations = sanitizeMeshCells(result.paradigm.realizations, byId)
+            require(realizations.any { it.neg != true }) {
+                "Study Mesh paradigm must declare at least one affirmative realization"
+            }
+            require(realizations.any { it.neg == true }) {
+                "Study Mesh paradigm must declare at least one negative realization"
+            }
+            val paradigm = result.paradigm.copy(
+                realizations = realizations,
+                glossCells = sanitizeMeshCells(result.paradigm.glossCells, byId),
+                punctuation = result.paradigm.punctuation.trim(),
+                glossPatterns = result.paradigm.glossPatterns.mapNotNull { pattern ->
+                    pattern.copy(template = pattern.template.trim()).takeIf { it.template.isNotEmpty() }
+                }.distinct(),
+            )
+            result.copy(paradigm = paradigm)
+        }
+    }
+
+    /** Only computed sentences are checked; study-text sentences are never sent or altered. */
+    suspend fun validateStudyMeshSentences(request: StudyMeshValidateRequest): List<String> {
+        val sentences = request.sentences.map(String::trim).filter(String::isNotEmpty).distinct()
+        if (sentences.isEmpty()) return emptyList()
+        val trimmed = request.copy(sentences = sentences)
+        val key = StudyMeshCacheKey(
+            "validate",
+            trimmed.textLanguageTag,
+            trimmed.languageTag,
+            meshJson.encodeToString(StudyMeshValidateRequest.serializer(), trimmed),
+        )
+        return meshCache.getOrPut(key) {
+            val allowed = sentences.toSet()
+            aiClient.validateStudyMeshSentences(trimmed)
+                .map(String::trim)
+                .filter { it in allowed }
+                .distinct()
         }
     }
 

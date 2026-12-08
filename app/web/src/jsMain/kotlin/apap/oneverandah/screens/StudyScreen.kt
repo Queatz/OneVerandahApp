@@ -71,6 +71,7 @@ import apap.oneverandah.api.StudyQaRequest
 import apap.oneverandah.api.StudyTalkWorld
 import apap.oneverandah.api.mergeStudyGardenWorlds
 import apap.oneverandah.api.mergeStudyScenesWorlds
+import apap.oneverandah.api.mergeStudyMeshWorlds
 import apap.oneverandah.api.isStudyGardenKind
 import apap.oneverandah.api.studyPracticeExamples
 import apap.oneverandah.api.sentenceImageUrls
@@ -713,6 +714,11 @@ fun StudyScreen(
                 StudyBuildElementKind.SCENES_PLAN,
                 StudyBuildElementKind.SCENE_IMAGE,
                 StudyBuildElementKind.SCENE_LAYOUT,
+                StudyBuildElementKind.MESH_EXTRACT,
+                StudyBuildElementKind.MESH_LEXICON,
+                StudyBuildElementKind.MESH_PARADIGM,
+                StudyBuildElementKind.MESH_GRAMMAR,
+                StudyBuildElementKind.MESH_VALIDATE,
                 -> Unit
             }
         }
@@ -762,6 +768,11 @@ fun StudyScreen(
                 StudyBuildElementKind.SCENES_PLAN,
                 StudyBuildElementKind.SCENE_IMAGE,
                 StudyBuildElementKind.SCENE_LAYOUT,
+                StudyBuildElementKind.MESH_EXTRACT,
+                StudyBuildElementKind.MESH_LEXICON,
+                StudyBuildElementKind.MESH_PARADIGM,
+                StudyBuildElementKind.MESH_GRAMMAR,
+                StudyBuildElementKind.MESH_VALIDATE,
                 -> Unit
             }
         }
@@ -840,6 +851,11 @@ fun StudyScreen(
                         scenesWorld = session.scenesWorld?.let { incoming ->
                             if (sameBuildContext) mergeStudyScenesWorlds(previous.scenesWorld, incoming) else incoming
                         } ?: previous?.scenesWorld?.takeIf { sameBuildContext },
+                        meshWorld = session.meshWorld?.let { incoming ->
+                            if (sameBuildContext) mergeStudyMeshWorlds(previous.meshWorld, incoming) else incoming
+                        } ?: previous?.meshWorld?.takeIf { sameBuildContext },
+                        meshAttempted = session.meshAttempted || (sameBuildContext && previous.meshAttempted),
+                        meshFailed = session.meshFailed || (sameBuildContext && previous.meshFailed),
                     ),
                 )
                 studyPersistedBySourceId[messageId] = event.session.id
@@ -930,6 +946,18 @@ fun StudyScreen(
                 replaceStudySession(
                     messageId,
                     current.copy(scenesWorld = mergeStudyScenesWorlds(current.scenesWorld, event.world)),
+                )
+            }
+            is StudyBuildEvent.MeshWorld -> {
+                val current = studyCache[messageId]
+                    ?: studySession?.takeIf { studyTarget?.id == messageId }
+                    ?: return
+                replaceStudySession(
+                    messageId,
+                    current.copy(
+                        meshWorld = mergeStudyMeshWorlds(current.meshWorld, event.world),
+                        meshAttempted = true,
+                    ),
                 )
             }
             is StudyBuildEvent.Renamed -> {
@@ -1719,6 +1747,17 @@ fun StudyScreen(
                     val target = studyTarget ?: return@StudySessionPane
                     retryStudyBuildElements(target.id, elements)
                 },
+                onOpenMesh = {
+                    val target = studyTarget ?: return@StudySessionPane
+                    retryStudyBuildElements(
+                        target.id,
+                        listOf(StudyBuildElement(StudyBuildElementKind.MESH_EXTRACT)),
+                    )
+                },
+                onRetryMesh = { elements ->
+                    val target = studyTarget ?: return@StudySessionPane
+                    retryStudyBuildElements(target.id, elements)
+                },
                 onPlayScenarioUpdate = { scenarioId, transform ->
                     val targetId = studyTarget?.id ?: return@StudySessionPane
                     updatePlayScenario(targetId, scenarioId, transform)
@@ -2376,6 +2415,8 @@ private fun StudySessionPane(
     onRetryGarden: ((() -> Unit) -> Unit),
     onOpenScenes: () -> Unit,
     onRetryScenes: (List<StudyBuildElement>) -> Unit,
+    onOpenMesh: () -> Unit,
+    onRetryMesh: (List<StudyBuildElement>) -> Unit,
     onPlayScenarioUpdate: (String, (StudyPlayScenario) -> StudyPlayScenario) -> Unit,
     onPlayMessageImage: (scenarioId: String, imageId: String, imageUrl: String?) -> Unit,
     onPracticeSentences: (List<StudyExampleSentence>) -> Unit,
@@ -2449,6 +2490,8 @@ private fun StudySessionPane(
                         onRetryGarden = onRetryGarden,
                         onOpenScenes = onOpenScenes,
                         onRetryScenes = onRetryScenes,
+                        onOpenMesh = onOpenMesh,
+                        onRetryMesh = onRetryMesh,
                         onRetryExam = onRetryExam,
                         strings = strings,
                         onRetrySentence = onRetrySentence,
@@ -2590,6 +2633,8 @@ private fun StudySessionContent(
     onRetryGarden: ((() -> Unit) -> Unit),
     onOpenScenes: () -> Unit,
     onRetryScenes: (List<StudyBuildElement>) -> Unit,
+    onOpenMesh: () -> Unit,
+    onRetryMesh: (List<StudyBuildElement>) -> Unit,
     strings: UiStrings,
     onRetrySentence: (Int) -> Unit,
     onRetryImage: (Int) -> Unit,
@@ -2835,6 +2880,7 @@ private fun StudySessionContent(
                                 ) onOpenWordEmojis()
                                 if (tabMode == StudySessionMode.GARDEN) onOpenGarden()
                                 if (tabMode == StudySessionMode.SCENES) onOpenScenes()
+                                if (tabMode == StudySessionMode.MESH) onOpenMesh()
                                 if (tabMode != StudySessionMode.ALL &&
                                     tabMode != StudySessionMode.STUDY &&
                                     tabMode != StudySessionMode.VISUALIZE &&
@@ -3049,6 +3095,22 @@ private fun StudySessionContent(
                         }
                     },
                     onRetry = onRetryScenes,
+                )
+            }
+            StudySessionMode.MESH -> {
+                StudyMeshTab(
+                    session = session,
+                    buildState = talkBuildState,
+                    strings = strings.chatMesh,
+                    onSpeak = { phrase ->
+                        scope.launch {
+                            val speech = runCatching {
+                                loadStudySpeech(SpeechRequest(phrase, session.textLanguageTag))
+                            }.getOrNull() ?: return@launch
+                            playAudio(StudyAudioCache.dataUrl(speech))
+                        }
+                    },
+                    onRetry = onRetryMesh,
                 )
             }
             StudySessionMode.STUDY -> {
@@ -3523,7 +3585,7 @@ internal fun StudySentenceVisual(
 internal enum class StudySessionMode {
     ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, STRUCTURES, GARDEN, SCENES, READ, IDENTIFY,
     LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
-    WALK,
+    WALK, MESH,
 }
 
 internal enum class StudySessionTabGroup { START, EXPOSURE, PRACTICE, CHALLENGE, FINISH, TOOLS }
@@ -3596,6 +3658,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.READ,
             StudySessionMode.IDENTIFY,
             StudySessionMode.SCENES,
+            StudySessionMode.MESH,
         ),
     ),
     StudySessionModeGroup(
@@ -4964,6 +5027,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.BUBBLES -> "🫧"
     StudySessionMode.GARDEN -> "🌫️"
     StudySessionMode.SCENES -> "🗺️"
+    StudySessionMode.MESH -> "🕸️"
     StudySessionMode.STUDY -> "📚"
     StudySessionMode.WORDS -> "🔤"
     StudySessionMode.GROUPS -> "🧩"
@@ -4999,6 +5063,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.BUBBLES -> strings.chatBubbles.tab
         StudySessionMode.GARDEN -> strings.chatGarden.tab
         StudySessionMode.SCENES -> strings.chatScenes.tab
+        StudySessionMode.MESH -> strings.chatMesh.tab
         StudySessionMode.STUDY -> strings.chatStudyTab
         StudySessionMode.WORDS -> strings.chatWordsTab
         StudySessionMode.GROUPS -> strings.chatGroups.tab
@@ -5035,6 +5100,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.BUBBLES -> strings.chatBubblesSkill
     StudySessionMode.GARDEN -> strings.chatGardenSkill
     StudySessionMode.SCENES -> strings.chatReadSkill
+    StudySessionMode.MESH -> strings.chatReadSkill
     StudySessionMode.STUDY -> strings.chatStudySkill
     StudySessionMode.WORDS -> strings.chatWordsSkill
     StudySessionMode.GROUPS -> strings.chatWordsSkill

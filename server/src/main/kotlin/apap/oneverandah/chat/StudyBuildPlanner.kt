@@ -8,7 +8,11 @@ import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.api.StudyTalkAudioKind
 import apap.oneverandah.api.hasPhraseEmojis
 import apap.oneverandah.api.isStudyGardenKind
+import apap.oneverandah.api.isStudyMeshKind
 import apap.oneverandah.api.isStudyScenesKind
+import apap.oneverandah.api.studyMeshExpansionBatches
+import apap.oneverandah.api.studyMeshGrammarBatches
+import apap.oneverandah.api.studyMeshWorldStale
 import apap.oneverandah.api.studyPracticePhrases
 
 enum class StudyBuildTaskPool { TEXT, IMAGE }
@@ -43,6 +47,7 @@ data class StudyBuildTask(
             StudyBuildElementKind.GARDEN_PLAN,
             StudyBuildElementKind.GARDEN_MUSIC,
             StudyBuildElementKind.SCENES_PLAN,
+            StudyBuildElementKind.MESH_EXTRACT,
                 -> StudyBuildTaskPriority.URGENT
             StudyBuildElementKind.GARDEN_EMOJIS,
             StudyBuildElementKind.GARDEN_LAYOUT ->
@@ -59,7 +64,8 @@ internal fun StudyBuildTask.withRecoveryPriority(lowPriority: Boolean): StudyBui
         element.kind == StudyBuildElementKind.STRUCTURES ||
         element.kind == StudyBuildElementKind.WORD_EMOJIS ||
         element.kind.isStudyGardenKind() ||
-        element.kind.isStudyScenesKind() -> this
+        element.kind.isStudyScenesKind() ||
+        element.kind.isStudyMeshKind() -> this
     else -> copy(priorityOverride = StudyBuildTaskPriority.LOW)
 }
 
@@ -98,6 +104,7 @@ class StudyBuildPlanner(
                 addAll(this@StudyBuildPlanner.pendingWordEmojiBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingGardenBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingScenesBuilds(record))
+                addAll(this@StudyBuildPlanner.pendingMeshBuilds(record))
                 addAll(
                     if (record.session.examScene?.isTenRoundExam() != true) {
                         listOf(StudyBuildElement(StudyBuildElementKind.EXAM))
@@ -221,6 +228,7 @@ class StudyBuildPlanner(
         elements += pendingWordEmojiBuilds(record)
         elements += pendingGardenBuilds(record)
         elements += pendingScenesBuilds(record)
+        elements += pendingMeshBuilds(record)
 
         return elements
     }
@@ -242,6 +250,65 @@ class StudyBuildPlanner(
 
     fun incompleteScenesElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
         pendingScenesBuilds(record, includeFailed = true)
+
+    fun incompleteMeshElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
+        pendingMeshBuilds(record, includeFailed = true)
+
+    /** Mesh steps run in spec order: extraction, lexicon batches, paradigm, grammar batches, validation. */
+    private fun pendingMeshBuilds(
+        record: SavedStudySessionRecord,
+        includeFailed: Boolean = false,
+    ): List<StudyBuildElement> {
+        val session = record.session
+        if (!session.meshAttempted || session.sentences.isEmpty()) return emptyList()
+        val world = session.meshWorld?.takeUnless { studyMeshWorldStale(it) }
+        val elements = mutableListOf<StudyBuildElement>()
+        var extractionSettled = true
+        session.sentences.forEachIndexed { index, sentence ->
+            if (sentence.text.isBlank() || world?.seeds?.any { it.sentenceIndex == index } == true) {
+                return@forEachIndexed
+            }
+            val element = StudyBuildElement(StudyBuildElementKind.MESH_EXTRACT, sentenceIndex = index)
+            val failed = isFailed(record, element)
+            if (failed && !includeFailed) return@forEachIndexed
+            if (!failed) extractionSettled = false
+            elements += element
+        }
+        if (!extractionSettled || world == null || world.seeds.isEmpty()) return elements
+
+        var expansionSettled = true
+        studyMeshExpansionBatches(world).forEachIndexed { batchIndex, _ ->
+            if (batchIndex in world.expandedBatches) return@forEachIndexed
+            val element = StudyBuildElement(StudyBuildElementKind.MESH_LEXICON, batchIndex = batchIndex)
+            val failed = isFailed(record, element)
+            if (failed && !includeFailed) return@forEachIndexed
+            if (!failed) expansionSettled = false
+            elements += element
+        }
+        if (!expansionSettled) return elements
+
+        if (!world.paradigmReady) {
+            val element = StudyBuildElement(StudyBuildElementKind.MESH_PARADIGM)
+            val failed = isFailed(record, element)
+            if (includeFailed || !failed) elements += element
+            if (!failed) return elements
+        }
+
+        var grammarSettled = true
+        studyMeshGrammarBatches(world).forEachIndexed { batchIndex, _ ->
+            if (batchIndex in world.grammarBatches) return@forEachIndexed
+            val element = StudyBuildElement(StudyBuildElementKind.MESH_GRAMMAR, batchIndex = batchIndex)
+            val failed = isFailed(record, element)
+            if (failed && !includeFailed) return@forEachIndexed
+            if (!failed) grammarSettled = false
+            elements += element
+        }
+        if (!grammarSettled || world.validated) return elements
+
+        val validate = StudyBuildElement(StudyBuildElementKind.MESH_VALIDATE)
+        if (includeFailed || !isFailed(record, validate)) elements += validate
+        return elements
+    }
 
     private fun pendingScenesBuilds(
         record: SavedStudySessionRecord,

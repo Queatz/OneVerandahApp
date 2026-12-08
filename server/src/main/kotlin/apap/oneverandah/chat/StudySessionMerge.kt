@@ -11,6 +11,7 @@ import apap.oneverandah.api.mergeStudyComprehendWorlds
 import apap.oneverandah.api.mergeStudyQaTurns
 import apap.oneverandah.api.mergeStudyGardenWorlds
 import apap.oneverandah.api.mergeStudyScenesWorlds
+import apap.oneverandah.api.mergeStudyMeshWorlds
 
 object StudySessionMerge {
     fun mergeClientSave(
@@ -40,6 +41,9 @@ object StudySessionMerge {
                 gardenWorld = null,
                 gardenAttempted = false,
                 scenesWorld = null,
+                meshWorld = null,
+                meshAttempted = false,
+                meshFailed = false,
             )
         } else {
             incoming.session.copy(
@@ -57,6 +61,9 @@ object StudySessionMerge {
                 gardenWorld = null,
                 gardenAttempted = false,
                 scenesWorld = null,
+                meshWorld = null,
+                meshAttempted = false,
+                meshFailed = false,
             )
         }
         return incoming.copy(
@@ -155,6 +162,12 @@ object StudySessionMerge {
                     stored.gardenWorld != null || incoming.gardenWorld != null,
             scenesWorld = incoming.scenesWorld?.let { mergeStudyScenesWorlds(stored.scenesWorld, it) }
                 ?: stored.scenesWorld,
+            meshWorld = incoming.meshWorld?.let { mergeStudyMeshWorlds(stored.meshWorld, it) }
+                ?: stored.meshWorld,
+            meshAttempted = stored.meshAttempted || incoming.meshAttempted ||
+                    stored.meshWorld != null || incoming.meshWorld != null,
+            meshFailed = (stored.meshWorld == null && incoming.meshWorld == null) &&
+                    (stored.meshFailed || incoming.meshFailed),
         )
     }
 

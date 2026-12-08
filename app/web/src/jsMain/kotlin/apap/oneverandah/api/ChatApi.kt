@@ -443,6 +443,9 @@ object ChatApi {
     suspend fun requestStudyStructures(id: String): StudyBuildState =
         retryStudyBuild(id, listOf(StudyBuildElement(StudyBuildElementKind.STRUCTURES)))
 
+    suspend fun requestStudyMesh(id: String): StudyBuildState =
+        retryStudyBuild(id, listOf(StudyBuildElement(StudyBuildElementKind.MESH_EXTRACT)))
+
     suspend fun startStudyComprehend(request: StudyComprehendGenerateRequest): StudyComprehendJobResponse {
         val token = DeviceTokenStore.ensureToken()
         return apiRequest(

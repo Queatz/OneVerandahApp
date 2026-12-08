@@ -1,0 +1,656 @@
+package apap.oneverandah.chat
+
+import apap.oneverandah.api.STUDY_MESH_SCHEMA_VERSION
+import apap.oneverandah.api.StudyBuildElement
+import apap.oneverandah.api.StudyBuildElementKind
+import apap.oneverandah.api.StudyBuildState
+import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.StudyMeshChunk
+import apap.oneverandah.api.StudyMeshEngine
+import apap.oneverandah.api.StudyMeshExpandRequest
+import apap.oneverandah.api.StudyMeshExtractRequest
+import apap.oneverandah.api.StudyMeshExtractResult
+import apap.oneverandah.api.StudyMeshGlossHints
+import apap.oneverandah.api.StudyMeshGlossPattern
+import apap.oneverandah.api.StudyMeshGrammarCard
+import apap.oneverandah.api.StudyMeshGrammarRequest
+import apap.oneverandah.api.StudyMeshMood
+import apap.oneverandah.api.StudyMeshParadigm
+import apap.oneverandah.api.StudyMeshParadigmRequest
+import apap.oneverandah.api.StudyMeshParadigmResult
+import apap.oneverandah.api.StudyMeshRealization
+import apap.oneverandah.api.StudyMeshRole
+import apap.oneverandah.api.StudyMeshSeed
+import apap.oneverandah.api.StudyMeshSlots
+import apap.oneverandah.api.StudyMeshValidateRequest
+import apap.oneverandah.api.StudyMeshWord
+import apap.oneverandah.api.StudyMeshWordSource
+import apap.oneverandah.api.StudyMeshWorld
+import apap.oneverandah.api.StudySentence
+import apap.oneverandah.api.StudySessionResponse
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class StudyMeshBuildTest {
+    private val sentence = "I want the book."
+
+    private val studyWords = listOf(
+        StudyMeshWord("w-i", "I", gloss = "je", role = StudyMeshRole.SUBJECT, source = StudyMeshWordSource.STUDY_TEXT),
+        StudyMeshWord(
+            "w-want",
+            "want",
+            gloss = "vouloir",
+            role = StudyMeshRole.VERB,
+            source = StudyMeshWordSource.STUDY_TEXT,
+            transitive = true,
+        ),
+        StudyMeshWord("w-book", "the book", gloss = "le livre", role = StudyMeshRole.OBJECT, source = StudyMeshWordSource.STUDY_TEXT),
+        StudyMeshWord("w-dot", ".", gloss = ".", role = StudyMeshRole.PUNCT, source = StudyMeshWordSource.STUDY_TEXT),
+    )
+
+    private val seed = StudyMeshSeed(
+        id = "mesh-seed-0",
+        raw = sentence,
+        gloss = "Je veux le livre.",
+        sentenceIndex = 0,
+        slots = StudyMeshSlots(subject = "w-i", verb = "w-want", objectSlot = "w-book"),
+        chunks = listOf(
+            StudyMeshChunk("I", role = StudyMeshRole.SUBJECT, wordId = "w-i", spaceAfter = true),
+            StudyMeshChunk("want", role = StudyMeshRole.VERB, wordId = "w-want", spaceAfter = true),
+            StudyMeshChunk("the book", role = StudyMeshRole.OBJECT, wordId = "w-book"),
+            StudyMeshChunk(".", role = StudyMeshRole.PUNCT, wordId = "w-dot"),
+        ),
+    )
+
+    private val extractCells = listOf(
+        StudyMeshRealization("{v}"),
+        StudyMeshRealization("do not {v}", neg = true),
+    )
+
+    private fun extractResult(inflects: Boolean = true) = StudyMeshExtractResult(
+        seed = seed,
+        words = studyWords,
+        realizations = extractCells,
+        glossHints = StudyMeshGlossHints(moods = mapOf("past" to "au passé"), neg = "ne pas"),
+        inflects = inflects,
+    )
+
+    private val paradigmCells = listOf(
+        StudyMeshRealization("{v}ed", mood = StudyMeshMood.PAST, neg = false),
+        StudyMeshRealization("did not {v}", mood = StudyMeshMood.PAST, neg = true),
+        StudyMeshRealization("will {v}", mood = StudyMeshMood.WILL, neg = false),
+        StudyMeshRealization("will not {v}", mood = StudyMeshMood.WILL, neg = true),
+        StudyMeshRealization("{clause}, please", soft = true),
+    )
+
+    private val paradigmResult = StudyMeshParadigmResult(
+        paradigm = StudyMeshParadigm(
+            realizations = paradigmCells,
+            glossCells = listOf(
+                StudyMeshRealization("{v}"),
+                StudyMeshRealization("ne {v} pas", neg = true),
+            ),
+            punctuation = ".",
+            glossPatterns = listOf(StudyMeshGlossPattern("[{subject} ]{verb}[ {object}].")),
+        ),
+        glossHints = StudyMeshGlossHints(pattern = "[{subject} ]{verb}[ {object}]."),
+    )
+
+    private val generatedWord = StudyMeshWord(
+        "gen-letter",
+        "the letter",
+        gloss = "la lettre",
+        role = StudyMeshRole.OBJECT,
+        source = StudyMeshWordSource.GENERATED,
+    )
+
+    private class Harness(
+        val inflects: Boolean = true,
+        var grammarFailure: (() -> Unit)? = null,
+        var paradigmFailure: (() -> Unit)? = null,
+        var extractOverride: StudyMeshExtractResult? = null,
+        var paradigmOverride: StudyMeshParadigmResult? = null,
+    ) {
+        val extractCalls = mutableListOf<StudyMeshExtractRequest>()
+        val expandCalls = mutableListOf<StudyMeshExpandRequest>()
+        val paradigmCalls = mutableListOf<StudyMeshParadigmRequest>()
+        val grammarCalls = mutableListOf<StudyMeshGrammarRequest>()
+        val validateCalls = mutableListOf<StudyMeshValidateRequest>()
+        lateinit var store: StudySessionStore
+        lateinit var service: StudyService
+        lateinit var tasks: StudyBuildTasks
+        lateinit var planner: StudyBuildPlanner
+    }
+
+    private suspend fun harness(
+        inflects: Boolean = true,
+        grammarFailure: (() -> Unit)? = null,
+        paradigmFailure: (() -> Unit)? = null,
+        extractOverride: StudyMeshExtractResult? = null,
+        paradigmOverride: StudyMeshParadigmResult? = null,
+        initialWorld: StudyMeshWorld? = null,
+        sessionId: String = "mesh-build",
+    ): Harness {
+        val harness = Harness(inflects, grammarFailure, paradigmFailure, extractOverride, paradigmOverride)
+        val repository = InMemoryStudySessionsRepository()
+        val store = StudySessionStore(repository)
+        val ai = object : StudyAiClient by FakeStudyAiClient() {
+            override suspend fun extractStudyMesh(request: StudyMeshExtractRequest): StudyMeshExtractResult {
+                harness.extractCalls += request
+                return harness.extractOverride ?: extractResult(harness.inflects)
+            }
+
+            override suspend fun expandStudyMeshLexicon(request: StudyMeshExpandRequest): List<StudyMeshWord> {
+                harness.expandCalls += request
+                return listOf(generatedWord)
+            }
+
+            override suspend fun generateStudyMeshParadigm(request: StudyMeshParadigmRequest): StudyMeshParadigmResult {
+                harness.paradigmCalls += request
+                harness.paradigmFailure?.invoke()
+                return harness.paradigmOverride ?: paradigmResult
+            }
+
+            override suspend fun generateStudyMeshGrammar(request: StudyMeshGrammarRequest): List<StudyMeshGrammarCard> {
+                harness.grammarCalls += request
+                harness.grammarFailure?.invoke()
+                return request.words.map { word ->
+                    StudyMeshGrammarCard(
+                        wordId = word.id,
+                        note = "Past tense changes the verb form.",
+                        realizations = if (harness.inflects) {
+                            listOf(StudyMeshRealization("wanted", mood = StudyMeshMood.PAST, neg = false))
+                        } else {
+                            emptyList()
+                        },
+                        glossCells = listOf(
+                            StudyMeshRealization("{v}"),
+                            StudyMeshRealization("voulu", mood = StudyMeshMood.PAST),
+                        ),
+                    )
+                }
+            }
+
+            override suspend fun validateStudyMeshSentences(request: StudyMeshValidateRequest): List<String> {
+                harness.validateCalls += request
+                return request.sentences.take(2)
+            }
+        }
+        val deviceService = DeviceService(
+            repository = InMemoryDeviceRepository(),
+            tokenGenerator = { "mesh-build-token-abcdefghijklmnopqrst" },
+        )
+        val sessions = StudySessionsService(repository, deviceService)
+        val session = StudySessionResponse(
+            text = sentence,
+            textLanguageTag = "en",
+            sentences = listOf(StudySentence(sentence, emptyList())),
+            meshAttempted = true,
+            meshWorld = initialWorld,
+        )
+        store.create(
+            SavedStudySessionRecord(
+                id = sessionId,
+                deviceTokenHash = "device-hash",
+                languageTag = "fr",
+                text = sentence,
+                textLanguageTag = "en",
+                session = session,
+                createdAt = 1,
+                updatedAt = 1,
+                build = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            ),
+        )
+        harness.store = store
+        harness.service = StudyService(ai)
+        harness.tasks = StudyBuildTasks(store, harness.service, sessions)
+        harness.planner = StudyBuildPlanner()
+        return harness
+    }
+
+    private fun extractTask(sessionId: String = "mesh-build") =
+        StudyBuildTask(sessionId, StudyBuildElement(StudyBuildElementKind.MESH_EXTRACT, sentenceIndex = 0))
+
+    private fun batchTask(kind: StudyBuildElementKind, index: Int = 0, sessionId: String = "mesh-build") =
+        StudyBuildTask(sessionId, StudyBuildElement(kind, batchIndex = index))
+
+    private fun paradigmTask(sessionId: String = "mesh-build") =
+        StudyBuildTask(sessionId, StudyBuildElement(StudyBuildElementKind.MESH_PARADIGM))
+
+    @Test
+    fun `extraction seeds the study sentence verbatim and calls AI once per sentence`() = runBlocking {
+        val harness = harness()
+
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(extractTask())
+
+        assertEquals(1, harness.extractCalls.size)
+        assertEquals(sentence, harness.extractCalls.single().sentence)
+        assertEquals("en", harness.extractCalls.single().textLanguageTag)
+        assertEquals("fr", harness.extractCalls.single().languageTag)
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals(STUDY_MESH_SCHEMA_VERSION, world.schemaVersion)
+        assertEquals(sentence, world.seeds.single().raw)
+        assertEquals(studyWords.map { it.id }, world.lexicon.map { it.id })
+        assertTrue(world.lexicon.all { it.source == StudyMeshWordSource.STUDY_TEXT })
+        assertEquals(extractCells, world.paradigm.realizations)
+        assertEquals(sentence, StudyMeshEngine(world).surface(world.seeds.single().slots))
+        val saved = assertNotNull(harness.store.findById("mesh-build")).session
+        assertTrue(saved.meshAttempted)
+        assertEquals(false, saved.meshFailed)
+    }
+
+    @Test
+    fun `extraction rejects a verb surface that is not the bare stem`() = runBlocking {
+        val inflected = extractResult().let { result ->
+            result.copy(words = result.words.map { if (it.id == "w-want") it.copy(surface = "wanted") else it })
+        }
+        val harness = harness(extractOverride = inflected)
+
+        val failure = assertFailsWith<IllegalArgumentException> { harness.tasks.execute(extractTask()) }
+
+        assertTrue(failure.message.orEmpty().contains("bare stem"), failure.message.orEmpty())
+        val saved = assertNotNull(harness.store.findById("mesh-build")).session
+        assertEquals(null, saved.meshWorld)
+        assertTrue(saved.meshFailed)
+    }
+
+    @Test
+    fun `extraction rejects realizations that cannot rebuild the study sentence`() = runBlocking {
+        val harness = harness(extractOverride = extractResult().copy(realizations = listOf(StudyMeshRealization("{v}ed"))))
+
+        val failure = assertFailsWith<IllegalArgumentException> { harness.tasks.execute(extractTask()) }
+
+        assertTrue(failure.message.orEmpty().contains("compose the study sentence"), failure.message.orEmpty())
+        assertEquals(null, assertNotNull(harness.store.findById("mesh-build")).session.meshWorld)
+    }
+
+    @Test
+    fun `a rejected extraction is re-asked instead of replayed from the cache`() = runBlocking {
+        val truncated = extractResult().let { result ->
+            result.copy(seed = result.seed.copy(chunks = result.seed.chunks.dropLast(1)))
+        }
+        val harness = harness(extractOverride = truncated)
+        val request = StudyMeshExtractRequest(
+            text = sentence,
+            textLanguageTag = "en",
+            languageTag = "fr",
+            sentence = "I want\u200B the book.",
+            sentenceIndex = 0,
+        )
+
+        val failure = assertFailsWith<IllegalArgumentException> { harness.service.extractStudyMesh(request) }
+        assertTrue(failure.message.orEmpty().contains("reproduce the study sentence verbatim"), failure.message.orEmpty())
+        assertTrue(failure.message.orEmpty().contains("\"I want the book\""), failure.message.orEmpty())
+        assertTrue(failure.message.orEmpty().contains("\\u200b"), failure.message.orEmpty())
+        assertFailsWith<IllegalArgumentException> { harness.service.extractStudyMesh(request) }
+        assertEquals(2, harness.extractCalls.size)
+
+        harness.extractOverride = null
+        harness.service.extractStudyMesh(request)
+        harness.service.extractStudyMesh(request)
+        assertEquals(3, harness.extractCalls.size)
+    }
+
+    @Test
+    fun `extraction tolerates a zero-width space the model dropped`() = runBlocking {
+        val harness = harness()
+        val withGlue = "I want\u200B the book."
+        val request = StudyMeshExtractRequest(
+            text = withGlue,
+            textLanguageTag = "en",
+            languageTag = "fr",
+            sentence = withGlue,
+            sentenceIndex = 0,
+        )
+
+        val result = harness.service.extractStudyMesh(request)
+
+        assertEquals(1, harness.extractCalls.size)
+        assertEquals(withGlue, result.seed.raw)
+        assertEquals(listOf(true, true, false, false), result.seed.chunks.map { it.spaceAfter })
+    }
+
+    @Test
+    fun `a rejected paradigm is re-asked instead of replayed from the cache`() = runBlocking {
+        val harness = harness(
+            paradigmOverride = StudyMeshParadigmResult(
+                paradigm = StudyMeshParadigm(realizations = listOf(StudyMeshRealization("{v}ed", mood = StudyMeshMood.PAST))),
+            ),
+        )
+        val request = StudyMeshParadigmRequest(
+            text = sentence,
+            textLanguageTag = "en",
+            languageTag = "fr",
+            seeds = listOf(seed),
+            words = studyWords,
+        )
+
+        assertFailsWith<IllegalArgumentException> { harness.service.generateStudyMeshParadigm(request) }
+        assertFailsWith<IllegalArgumentException> { harness.service.generateStudyMeshParadigm(request) }
+        assertEquals(2, harness.paradigmCalls.size)
+
+        harness.paradigmOverride = null
+        harness.service.generateStudyMeshParadigm(request)
+        harness.service.generateStudyMeshParadigm(request)
+        assertEquals(3, harness.paradigmCalls.size)
+    }
+
+    @Test
+    fun `planner runs extraction before expansion before paradigm before grammar before validation`() = runBlocking {
+        val harness = harness()
+        val sessionId = "mesh-build"
+
+        suspend fun kinds(): List<StudyBuildElementKind> =
+            harness.planner.plan(harness.store.findById(sessionId)!!)
+                .map { it.element.kind }
+                .filter { it.name.startsWith("MESH") }
+
+        assertEquals(listOf(StudyBuildElementKind.MESH_EXTRACT), kinds())
+        harness.tasks.execute(extractTask())
+        assertEquals(listOf(StudyBuildElementKind.MESH_LEXICON), kinds())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        assertEquals(listOf(StudyBuildElementKind.MESH_PARADIGM), kinds())
+        harness.tasks.execute(paradigmTask())
+        assertEquals(listOf(StudyBuildElementKind.MESH_GRAMMAR), kinds())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+        assertEquals(listOf(StudyBuildElementKind.MESH_VALIDATE), kinds())
+        harness.tasks.execute(StudyBuildTask(sessionId, StudyBuildElement(StudyBuildElementKind.MESH_VALIDATE)))
+        assertEquals(emptyList(), kinds())
+    }
+
+    @Test
+    fun `paradigm is one language-level call that carries every seed and the whole lexicon`() = runBlocking {
+        val harness = harness()
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+
+        harness.tasks.execute(paradigmTask())
+        harness.tasks.execute(paradigmTask())
+
+        val request = harness.paradigmCalls.single()
+        assertEquals(sentence, request.text)
+        assertEquals("fr", request.languageTag)
+        assertEquals(listOf(seed.id), request.seeds.map { it.id })
+        assertEquals(5, request.words.size)
+        assertEquals(extractCells, request.realizations)
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertTrue(world.paradigmReady)
+        assertEquals(extractCells + paradigmCells, world.paradigm.realizations)
+        assertEquals(
+            "au passé",
+            world.glossHints.moods["past"],
+            "the paradigm step must not discard extraction gloss hints",
+        )
+        assertEquals("[{subject} ]{verb}[ {object}].", world.glossHints.pattern)
+        val engine = StudyMeshEngine(world)
+        val slots = world.seeds.single().slots
+        assertEquals("I wanted the book.", engine.surface(slots.copy(mood = StudyMeshMood.PAST)))
+        assertEquals("I did not want the book.", engine.surface(slots.copy(mood = StudyMeshMood.PAST, neg = true)))
+        assertEquals("I want the book, please.", engine.surface(slots.copy(soft = true)))
+    }
+
+    @Test
+    fun `paradigm must declare both polarities`() = runBlocking {
+        val harness = harness(
+            paradigmOverride = StudyMeshParadigmResult(
+                paradigm = StudyMeshParadigm(realizations = listOf(StudyMeshRealization("{v}ed", mood = StudyMeshMood.PAST))),
+            ),
+        )
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+
+        val failure = assertFailsWith<IllegalArgumentException> { harness.tasks.execute(paradigmTask()) }
+
+        assertTrue(failure.message.orEmpty().contains("negative realization"), failure.message.orEmpty())
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals(false, world.paradigmReady)
+        assertEquals(extractCells, world.paradigm.realizations)
+        assertEquals(5, world.lexicon.size)
+        assertEquals(false, harness.store.findById("mesh-build")?.session?.meshFailed)
+    }
+
+    @Test
+    fun `paradigm failure keeps extraction and expansion complete`() = runBlocking {
+        val harness = harness(paradigmFailure = { throw IllegalStateException("paradigm provider unavailable") })
+        val sessionId = "mesh-build"
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+
+        assertFailsWith<IllegalStateException> { harness.tasks.execute(paradigmTask()) }
+
+        val world = assertNotNull(harness.store.findById(sessionId)?.session?.meshWorld)
+        assertEquals(sentence, world.seeds.single().raw)
+        assertEquals(5, world.lexicon.size)
+        assertEquals(false, world.paradigmReady)
+        assertTrue(world.grammar.isEmpty())
+        assertEquals(false, harness.store.findById(sessionId)?.session?.meshFailed)
+
+        harness.paradigmFailure = null
+        harness.tasks.execute(paradigmTask())
+
+        assertEquals(1, harness.extractCalls.size)
+        assertEquals(1, harness.expandCalls.size)
+        assertEquals(2, harness.paradigmCalls.size)
+        assertTrue(assertNotNull(harness.store.findById(sessionId)?.session?.meshWorld).paradigmReady)
+    }
+
+    @Test
+    fun `grammar failure keeps extraction and expansion complete and resume re-calls only grammar`() = runBlocking {
+        val harness = harness(grammarFailure = { throw IllegalStateException("grammar provider unavailable") })
+        val sessionId = "mesh-build"
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        harness.tasks.execute(paradigmTask())
+
+        assertFailsWith<IllegalStateException> {
+            harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+        }
+
+        val world = assertNotNull(harness.store.findById(sessionId)?.session?.meshWorld)
+        assertEquals(sentence, world.seeds.single().raw)
+        assertEquals(5, world.lexicon.size)
+        assertEquals(listOf(0), world.expandedBatches)
+        assertTrue(world.paradigmReady)
+        assertTrue(world.grammar.isEmpty())
+        assertEquals(false, harness.store.findById(sessionId)?.session?.meshFailed)
+        assertEquals(
+            listOf(StudyBuildElementKind.MESH_GRAMMAR),
+            harness.planner.plan(harness.store.findById(sessionId)!!)
+                .map { it.element.kind }
+                .filter { it.name.startsWith("MESH") },
+        )
+
+        val failedElement = StudyBuildElement(StudyBuildElementKind.MESH_GRAMMAR, batchIndex = 0)
+        val failedRecord = harness.store.update(sessionId, immediate = true) { latest ->
+            latest.copy(build = latest.build!!.copy(failed = listOf(failedElement)))
+        }!!
+        assertEquals(
+            listOf(StudyBuildElementKind.MESH_VALIDATE),
+            harness.planner.plan(failedRecord).map { it.element.kind }.filter { it.name.startsWith("MESH") },
+        )
+        val resumable = harness.planner.incompleteMeshElements(failedRecord).filter { it.kind.name.startsWith("MESH") }
+        assertTrue(failedElement in resumable)
+        assertTrue(resumable.none { it.kind == StudyBuildElementKind.MESH_EXTRACT })
+        assertTrue(resumable.none { it.kind == StudyBuildElementKind.MESH_LEXICON })
+        assertTrue(resumable.none { it.kind == StudyBuildElementKind.MESH_PARADIGM })
+
+        harness.grammarFailure = null
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+
+        assertEquals(1, harness.extractCalls.size)
+        assertEquals(1, harness.expandCalls.size)
+        assertEquals(2, harness.grammarCalls.size)
+        val resumed = assertNotNull(harness.store.findById(sessionId)?.session?.meshWorld)
+        assertEquals(5, resumed.lexicon.size)
+        assertEquals(listOf("w-want"), resumed.grammar.map { it.wordId })
+        assertTrue(resumed.grammarReady)
+    }
+
+    @Test
+    fun `cancelling a mesh step preserves earlier checkpoints`() = runBlocking {
+        val harness = harness(grammarFailure = { throw CancellationException("session closed") })
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        harness.tasks.execute(paradigmTask())
+
+        assertFailsWith<CancellationException> {
+            harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+        }
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals(sentence, world.seeds.single().raw)
+        assertEquals(5, world.lexicon.size)
+        assertEquals(listOf(0), world.expandedBatches)
+        assertTrue(world.grammar.isEmpty())
+        assertEquals(false, harness.store.findById("mesh-build")?.session?.meshFailed)
+    }
+
+    @Test
+    fun `isolating languages still receive gloss cards so computed glosses read as sentences`() = runBlocking {
+        val harness = harness(inflects = false)
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        harness.tasks.execute(paradigmTask())
+        assertEquals(
+            listOf(StudyBuildElementKind.MESH_GRAMMAR),
+            harness.planner.plan(harness.store.findById("mesh-build")!!)
+                .map { it.element.kind }
+                .filter { it.name.startsWith("MESH") },
+        )
+
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+
+        assertEquals(1, harness.grammarCalls.size)
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertTrue(world.grammarReady)
+        assertTrue(world.grammar.single().realizations.isEmpty())
+        assertTrue(world.grammar.single().glossCells.isNotEmpty())
+    }
+
+    @Test
+    fun `validation only asks about computed sentences and never rewrites study text`() = runBlocking {
+        val harness = harness()
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        harness.tasks.execute(paradigmTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+
+        harness.tasks.execute(StudyBuildTask("mesh-build", StudyBuildElement(StudyBuildElementKind.MESH_VALIDATE)))
+        harness.tasks.execute(StudyBuildTask("mesh-build", StudyBuildElement(StudyBuildElementKind.MESH_VALIDATE)))
+
+        assertEquals(1, harness.validateCalls.size)
+        val asked = harness.validateCalls.single().sentences
+        assertTrue(asked.isNotEmpty(), "expected computed candidates")
+        assertTrue(sentence !in asked, "study text was sent to the validator: $asked")
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertTrue(world.validated)
+        assertEquals(2, world.naturalKeys.size)
+        assertEquals(sentence, world.seeds.single().raw)
+        assertEquals(sentence, StudyMeshEngine(world).surface(world.seeds.single().slots))
+    }
+
+    @Test
+    fun `study-text-only mesh survives total failure of the optional steps`() = runBlocking {
+        val harness = harness()
+        harness.tasks.execute(extractTask())
+        val record = harness.store.update("mesh-build", immediate = true) { latest ->
+            latest.copy(
+                build = latest.build!!.copy(
+                    failed = listOf(
+                        StudyBuildElement(StudyBuildElementKind.MESH_LEXICON, batchIndex = 0),
+                        StudyBuildElement(StudyBuildElementKind.MESH_PARADIGM),
+                        StudyBuildElement(StudyBuildElementKind.MESH_GRAMMAR, batchIndex = 0),
+                        StudyBuildElement(StudyBuildElementKind.MESH_VALIDATE),
+                    ),
+                ),
+            )
+        }!!
+
+        assertTrue(harness.planner.plan(record).none { it.element.kind.name.startsWith("MESH") })
+        val world = assertNotNull(record.session.meshWorld)
+        val engine = StudyMeshEngine(world)
+        assertEquals(sentence, engine.surface(world.seeds.single().slots))
+        assertTrue(engine.getTweaks(world.seeds.single().slots).isNotEmpty())
+        assertEquals(false, record.session.meshFailed)
+    }
+
+    @Test
+    fun `a world written by an older schema is rebuilt instead of migrated`() = runBlocking {
+        val stale = StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION - 1,
+            seeds = listOf(seed.copy(id = "old-seed", raw = "I wanted the book.")),
+            lexicon = studyWords,
+            grammar = listOf(StudyMeshGrammarCard("w-want", note = "stale card")),
+            expandedBatches = listOf(0),
+            grammarBatches = listOf(0),
+            paradigmReady = true,
+            expanded = true,
+            grammarReady = true,
+            validated = true,
+            naturalKeys = listOf("stale-key"),
+        )
+        val harness = harness(initialWorld = stale)
+
+        assertEquals(
+            listOf(StudyBuildElementKind.MESH_EXTRACT),
+            harness.planner.plan(harness.store.findById("mesh-build")!!)
+                .map { it.element.kind }
+                .filter { it.name.startsWith("MESH") },
+            "a stale world must plan as if it were empty",
+        )
+
+        harness.tasks.execute(extractTask())
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals(STUDY_MESH_SCHEMA_VERSION, world.schemaVersion)
+        assertEquals(listOf(seed.id), world.seeds.map { it.id })
+        assertTrue(world.grammar.isEmpty())
+        assertTrue(world.naturalKeys.isEmpty())
+        assertEquals(false, world.paradigmReady)
+        assertEquals(false, world.validated)
+        assertEquals(sentence, StudyMeshEngine(world).surface(world.seeds.single().slots))
+    }
+
+    @Test
+    fun `mesh AI calls are reachable only from build queue steps`() {
+        val root = listOf(File("src/main/kotlin"), File("server/src/main/kotlin")).first { it.isDirectory }
+        val methods = listOf(
+            "extractStudyMesh",
+            "expandStudyMeshLexicon",
+            "generateStudyMeshParadigm",
+            "generateStudyMeshGrammar",
+            "validateStudyMeshSentences",
+        )
+        val aiCallers = mutableListOf<String>()
+        val serviceCallers = mutableListOf<String>()
+        root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            val source = file.readText()
+            methods.forEach { method ->
+                if (Regex("""aiClient\s*\.\s*$method\s*\(""").containsMatchIn(source)) aiCallers += file.name
+                if (Regex("""studyService\s*\.\s*$method\s*\(""").containsMatchIn(source)) serviceCallers += file.name
+            }
+        }
+        assertEquals(listOf("StudyService.kt"), aiCallers.distinct().sorted())
+        assertEquals(listOf("StudyBuildTasks.kt"), serviceCallers.distinct().sorted())
+    }
+
+    @Test
+    fun `the mesh cache sits above validation so a rejection is never memoized`() {
+        val root = listOf(File("src/main/kotlin"), File("server/src/main/kotlin")).first { it.isDirectory }
+        val owners = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && it.name != "StudyMeshCache.kt" }
+            .filter { it.readText().contains("StudyMeshCache(") }
+            .map { it.name }
+            .distinct()
+            .sorted()
+            .toList()
+        assertEquals(listOf("StudyService.kt"), owners)
+    }
+}
