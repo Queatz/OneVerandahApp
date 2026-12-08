@@ -870,7 +870,6 @@ object QwenStudyStructuresParser {
                     ?: return@mapNotNull null
                 StudyStructureVariation(
                     text = text,
-                    pronunciation = variation.string("pronunciation")?.trim().orEmpty(),
                     translation = translation,
                 )
             }
@@ -1532,7 +1531,7 @@ class DashScopeStudyAiClient(
     override suspend fun generateStudyStructures(request: StudyStructuresRequest): List<StudyStructure> {
         val content = complete(
             systemPrompt = """
-                Analyze the supplied study text for its core grammatical sentence-complex structures. Support the study language and learner language given in the request; do not assume any particular language pair or import examples from outside the text. Return only structured JSON with exactly this shape: {"structures":[{"pattern":"[Noun / Object] + [Verb] + [particle]","examplesFromText":[{"text":"verbatim sentence from the study text","translation":"meaning in the learner language"}],"explanation":"One or two concise sentences in the learner language explaining how the pattern works.","variations":[{"text":"new sentence in the study language","pronunciation":"pronunciation in the study language","translation":"meaning in the learner language"}]}]}. Include only useful sentence structures with at least three meaningful parts separated by + in the formula; omit simple patterns such as [Verb] + a tense marker. Pull source examples verbatim from the supplied text and translate them into the learner language. For every structure, create exactly five natural, distinct practice variations that keep the same grammatical pattern while changing the content. Use the actual study language for patterns, sentences, and pronunciation, and the learner language for translations and explanations. If no qualifying structures occur, return {"structures":[]}.
+                Analyze the supplied study text for its core grammatical sentence-complex structures. Support the study language and learner language given in the request; do not assume any particular language pair or import examples from outside the text. Return only structured JSON with exactly this shape: {"structures":[{"pattern":"[Noun / Object] + [Verb] + [particle]","examplesFromText":[{"text":"verbatim sentence from the study text","translation":"meaning in the learner language"}],"explanation":"One or two concise sentences in the learner language explaining how the pattern works.","variations":[{"text":"new sentence in the study language","translation":"meaning in the learner language"}]}]}. Include only useful sentence structures with at least three meaningful parts separated by + in the formula; omit simple patterns such as [Verb] + a tense marker. Pull source examples verbatim from the supplied text and translate them into the learner language. For every structure, create exactly five natural, distinct practice variations that keep the same grammatical pattern while changing the content. Use the actual study language for patterns and sentences, and the learner language for translations and explanations. If no qualifying structures occur, return {"structures":[]}.
             """.trimIndent(),
             userContent = buildString {
                 appendLine("Study language: ${languageName(request.textLanguageTag)} (${request.textLanguageTag})")
@@ -1658,7 +1657,7 @@ class DashScopeStudyAiClient(
         }
         val content = complete(
             systemPrompt = """
-                Analyze the lesson and divide its activities or conversation into 1 to 4 distinct, visually coherent places. Each scene needs a concise unique title, a concrete English visual description, and every relevant zero-based study sentence index. Cover all sentences; reuse an index only when it genuinely belongs in multiple scenes. Do not copy dialogue into the description. Return only JSON as {"scenes":[{"id":"scene-1","title":"...","description":"...","sentenceIndexes":[0,1]}]}; no more than four scenes.
+                Analyze the lesson and divide its activities or conversation into 1 to 4 distinct, visually coherent physical locations. When multiple scenes are needed, choose wholly different places, not alternate views, corners, or rearrangements of one generic room or venue. Make each scene description identify its own concrete location type, distinctive landmarks, spatial arrangement, and visual character so its illustration cannot be mistaken for another scene. Each scene needs a concise unique title, a concrete English visual description suitable for a warm realistic isometric scene map, and every relevant zero-based study sentence index. Cover all sentences; reuse an index only when it genuinely belongs in multiple scenes. Do not copy dialogue into the description. Return only JSON as {"scenes":[{"id":"scene-1","title":"...","description":"...","sentenceIndexes":[0,1]}]}; no more than four scenes.
             """.trimIndent(),
             userContent = userContent,
             label = "study scenes plan",

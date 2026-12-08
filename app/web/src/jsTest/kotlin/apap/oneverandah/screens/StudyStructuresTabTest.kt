@@ -14,6 +14,7 @@ import org.w3c.dom.HTMLElement
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 
 class StudyStructuresTabTest {
@@ -51,14 +52,16 @@ class StudyStructuresTabTest {
         }
         try {
             assertEquals(1, host.querySelectorAll(".${Styles.studyGroupsCard}").length)
-            assertEquals(5, host.querySelectorAll("ol li").length)
+            assertEquals(1, host.querySelectorAll(".${Styles.studyGroupsTitle}").length)
+            assertEquals(5, host.querySelectorAll(".${Styles.studyStructuresVariation}").length)
+            assertEquals(0, host.querySelectorAll("ol, li").length)
             assertContains(host.textContent.orEmpty(), structure.pattern)
             assertContains(host.textContent.orEmpty(), "彼は本を読む。")
             assertContains(host.textContent.orEmpty(), "He reads a book.")
             assertContains(host.textContent.orEmpty(), structure.explanation)
             assertContains(host.textContent.orEmpty(), "Sentence 5.")
             assertContains(host.textContent.orEmpty(), "Meaning 5.")
-            assertContains(host.textContent.orEmpty(), "reading 5")
+            assertFalse(host.textContent.orEmpty().contains("reading"))
         } finally {
             composition.dispose()
             host.remove()

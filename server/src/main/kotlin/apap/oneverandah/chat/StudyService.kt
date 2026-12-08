@@ -716,7 +716,7 @@ class StudyService(
                 val translation = variation.translation.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
                 variation.copy(
                     text = text,
-                    pronunciation = variation.pronunciation.trim(),
+                    pronunciation = "",
                     translation = translation,
                 )
             }.take(5)
@@ -1373,10 +1373,10 @@ class StudyService(
         return StudyScenesWorld(normalizedScenes)
     }
 
-    suspend fun renderStudySceneBackground(scene: StudyScene, styleReferenceUrl: String?): String =
+    suspend fun renderStudySceneBackground(scene: StudyScene): String =
         renderStudyImage(
             prompt = PromptFactory.forStudySceneBackground(scene.description),
-            referenceImageUrls = listOfNotNull(styleReferenceUrl?.takeIf(String::isNotBlank)),
+            referenceImageUrls = emptyList(),
             label = "Study scene background (${scene.title})",
             size = STUDY_SCENE_IMAGE_SIZE,
         )

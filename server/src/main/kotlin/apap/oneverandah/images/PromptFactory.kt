@@ -122,10 +122,12 @@ object PromptFactory {
     }
 
     fun forStudySceneBackground(description: String): String = buildString {
-        append("Create a full-bleed, richly detailed isometric illustration of one cohesive physical environment. ")
+        append("Create a full-bleed, richly detailed isometric scene-map illustration of one cohesive physical environment. ")
         append("Use a strict 16:9 landscape composition, filling the entire frame edge to edge. ")
-        append("Depict only this place and its natural scene participants or activity: ${description.trim()}. ")
+        append("Faithfully depict the specific physical place and natural scene participants or activity described here: ${description.trim()}. Make the location identifiable through its defining features rather than a generic setting. ")
+        append("Compose it like a readable isometric scene map or miniature architectural diorama: show the whole place from an elevated three-quarter view, with clearly arranged areas, paths, landmarks, and small people naturally engaged in the activity. ")
         append("Use a warm, inviting palette, clear spatial layers, and a consistent polished isometric perspective. ")
+        append("Art style: $ART_STYLE. ")
         append("This is environment artwork only, not a designed screen, poster, infographic, comic, collage, screenshot, or mockup. ")
         append("Do not include a title, text, lettering, labels, signs, speech bubbles, dialogue balloons, icons, buttons, HUD, UI, interface chrome, or overlays. ")
         append(NO_TEXT)

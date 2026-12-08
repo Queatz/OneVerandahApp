@@ -4280,7 +4280,7 @@ internal fun StudyStructuresTab(
                             attr("role", "listitem")
                         }) {
                             Div(attrs = { classes(Styles.studyGroupsHeader) }) {
-                                Span(attrs = { classes(Styles.studyGroupsBadge) }) {
+                                P(attrs = { classes(Styles.studyGroupsTitle) }) {
                                     Text(structure.pattern)
                                 }
                             }
@@ -4326,35 +4326,19 @@ internal fun StudyStructuresTab(
                                         property("color", "var(--md-sys-color-on-surface-variant)")
                                     }
                                 }) { Text(strings.chatStructures.variations) }
-                                Ol(attrs = {
+                                Div(attrs = {
                                     style {
                                         property("display", "flex")
                                         property("flex-direction", "column")
                                         property("gap", "10px")
-                                        property("margin", "0")
-                                        property("padding-left", "24px")
                                     }
                                 }) {
                                     structure.variations.forEach { variation ->
-                                        Li(attrs = {
+                                        Div(attrs = {
                                             classes(Styles.studyStructuresVariation)
-                                            style {
-                                                property("padding-left", "4px")
-                                            }
                                         }) {
                                             P(attrs = { style { property("margin", "0") } }) {
                                                 Text(variation.text)
-                                            }
-                                            if (variation.pronunciation.isNotBlank()) {
-                                                P(attrs = {
-                                                    style {
-                                                        property("margin", "2px 0 0")
-                                                        property("font-size", "13px")
-                                                        property("color", "var(--md-sys-color-on-surface-variant)")
-                                                    }
-                                                }) {
-                                                    Text("${strings.chatStructures.pronunciation}: ${variation.pronunciation}")
-                                                }
                                             }
                                             P(attrs = {
                                                 style {

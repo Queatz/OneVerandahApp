@@ -9992,10 +9992,13 @@ object Styles {
             position: absolute;
             z-index: 1;
             display: flex;
+            box-sizing: border-box;
+            width: max-content;
+            max-width: 46%;
+            height: auto;
             align-items: center;
             justify-content: center;
             gap: 7px;
-            overflow: hidden;
             padding: clamp(3px, .7vw, 9px);
             border: 1px solid rgba(255, 255, 255, .86);
             border-radius: 18px 18px 18px 5px;
@@ -10013,15 +10016,15 @@ object Styles {
         }
         .${studyScenesBubbleMarker} { font-size: clamp(13px, 2.5vw, 25px); line-height: 1; }
         .${studyScenesBubbleText} {
-            display: -webkit-box;
-            flex: 1;
-            overflow: hidden;
+            display: block;
+            flex: 1 1 auto;
+            min-width: 0;
             font-size: clamp(10px, 1.3vw, 16px);
             font-weight: 690;
             line-height: 1.35;
             text-align: left;
-            -webkit-box-orient: vertical;
-            -webkit-line-clamp: 4;
+            overflow-wrap: anywhere;
+            white-space: normal;
         }
         .${studyScenesReplay} {
             display: inline-flex;

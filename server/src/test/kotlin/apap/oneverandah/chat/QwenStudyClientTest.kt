@@ -821,6 +821,7 @@ class QwenStudyClientTest {
         assertEquals("[Subject] + [Object] + [Verb]", parsed.single().pattern)
         assertEquals(listOf("彼は本を読む。"), parsed.single().examplesFromText.map { it.text })
         assertEquals(5, parsed.single().variations.size)
+        assertEquals(List(5) { "" }, parsed.single().variations.map { it.pronunciation })
         assertEquals(emptyList(), QwenStudyStructuresParser.parse("""{"structures":[]}"""))
         assertFailsWith<IllegalArgumentException> {
             QwenStudyStructuresParser.parse("""{"unexpected":true}""")
@@ -859,6 +860,7 @@ class QwenStudyClientTest {
         assertContains(body, "French")
         assertContains(body, "彼は本を読む。")
         assertContains(body, "do not assume any particular language pair")
+        assertFalse(body.contains("pronunciation"))
         assertFalse(body.contains("Burmese linguistics expert"))
         assertEquals(1, structures.size)
         assertEquals(5, structures.single().variations.size)

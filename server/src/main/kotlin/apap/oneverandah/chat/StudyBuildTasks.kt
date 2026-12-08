@@ -557,9 +557,7 @@ class StudyBuildTasks(
         val world = record.session.scenesWorld ?: return
         val scene = world.scenes.getOrNull(sceneIndex) ?: return
         if (!scene.backgroundImageUrl.isNullOrBlank()) return
-        val styleReference = world.scenes.take(sceneIndex)
-            .firstNotNullOfOrNull { it.backgroundImageUrl?.takeIf(String::isNotBlank) }
-        val imageUrl = studyService.renderStudySceneBackground(scene, styleReference)
+        val imageUrl = studyService.renderStudySceneBackground(scene)
         val updated = store.update(record.id) { current ->
             if (!sameSceneGenerationInput(current, record)) return@update current
             val currentWorld = current.session.scenesWorld ?: return@update current

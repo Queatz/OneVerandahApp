@@ -185,12 +185,22 @@ private fun SceneBubble(
             }
         }
         style {
-            val width = bubble.width.coerceIn(0.02f, 0.98f)
-            val height = bubble.height.coerceIn(0.02f, 0.98f)
-            property("left", "${bubble.x.coerceIn(0f, 1f - width) * 100}%")
-            property("top", "${bubble.y.coerceIn(0f, 1f - height) * 100}%")
-            property("width", "${width * 100}%")
-            property("height", "${height * 100}%")
+            val x = bubble.x.coerceIn(0f, 1f)
+            val y = bubble.y.coerceIn(0f, 1f)
+            if (x > 0.56f) {
+                property("left", "auto")
+                property("right", "${(1f - x) * 100}%")
+            } else {
+                property("left", "${x * 100}%")
+                property("right", "auto")
+            }
+            if (y > 0.58f) {
+                property("top", "auto")
+                property("bottom", "${(1f - y) * 100}%")
+            } else {
+                property("top", "${y * 100}%")
+                property("bottom", "auto")
+            }
         }
     }) {
         if (active) {
