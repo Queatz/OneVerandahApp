@@ -66,6 +66,11 @@ import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.StudyGarden
 import apap.oneverandah.api.StudyGardenLayout
 import apap.oneverandah.api.StudyGardenWorld
+import apap.oneverandah.api.STUDY_SCENES_MAX_COUNT
+import apap.oneverandah.api.STUDY_SCENES_MIN_COUNT
+import apap.oneverandah.api.StudyScene
+import apap.oneverandah.api.StudySceneBubble
+import apap.oneverandah.api.StudyScenesWorld
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyQaRequest
@@ -338,6 +343,19 @@ data class StudyTalkGenerationRequest(
     val characters: List<StudyStoryCharacter>,
 )
 
+data class StudyScenesPlanRequest(
+    val text: String,
+    val textLanguageTag: String,
+    val sentences: List<String>,
+)
+
+data class StudySceneDesign(
+    val id: String,
+    val title: String,
+    val description: String,
+    val sentenceIndexes: List<Int>,
+)
+
 /** Designed cast member before portrait jobs are attached. */
 data class StudyCharacterDesign(
     val id: String,
@@ -403,6 +421,29 @@ interface StudyAiClient {
         throw UnsupportedOperationException("Study Garden emoji generation is not implemented by this AI client")
     suspend fun generateStudyGardenLayout(garden: StudyGarden): StudyGardenLayout =
         throw UnsupportedOperationException("Study Garden layout generation is not implemented by this AI client")
+    suspend fun generateStudyScenes(request: StudyScenesPlanRequest): List<StudySceneDesign> =
+        listOf(
+            StudySceneDesign(
+                id = "scene-1",
+                title = "A moment together",
+                description = "A warm everyday place where the study conversation takes place.",
+                sentenceIndexes = request.sentences.indices.toList(),
+            ),
+        )
+    suspend fun generateStudySceneBubbleLayout(
+        scene: StudyScene,
+        sentences: Map<Int, String>,
+        imageUrl: String,
+    ): List<StudySceneBubble> = scene.sentenceIndexes.mapIndexed { index, sentenceIndex ->
+        StudySceneBubble(
+            id = "${scene.id}-bubble-${index + 1}",
+            sentenceIndex = sentenceIndex,
+            x = (0.08f + (index % 3) * 0.3f).coerceAtMost(0.65f),
+            y = (0.12f + (index / 3) * 0.32f).coerceAtMost(0.6f),
+            width = 0.28f,
+            height = 0.18f,
+        )
+    }
 
     /**
      * Turns a learner prompt into the study text they meant (e.g. generate
@@ -1241,6 +1282,90 @@ class StudyService(
             referenceImageUrls = emptyList(),
             label = "Talk scene background (${scene.title})",
         )
+
+    suspend fun planScenesWorld(
+        text: String,
+        textLanguageTag: String,
+        sentences: List<StudySentence>,
+    ): StudyScenesWorld {
+        require(sentences.isNotEmpty()) { "Study Scenes requires at least one sentence." }
+        val sourceSentences = sentences.map { it.text.trim() }
+        val generated = aiClient.generateStudyScenes(
+            StudyScenesPlanRequest(text.trim(), textLanguageTag, sourceSentences),
+        )
+        val designs = generated.ifEmpty {
+            listOf(
+                StudySceneDesign(
+                    id = "scene-1",
+                    title = "A moment together",
+                    description = "A warm everyday place where the study conversation takes place.",
+                    sentenceIndexes = sourceSentences.indices.toList(),
+                ),
+            )
+        }
+        require(designs.size in STUDY_SCENES_MIN_COUNT..STUDY_SCENES_MAX_COUNT) {
+            "Study Scenes requires between $STUDY_SCENES_MIN_COUNT and $STUDY_SCENES_MAX_COUNT scenes."
+        }
+        val usedTitles = mutableSetOf<String>()
+        val scenes = designs.mapIndexed { index, design ->
+            val title = design.title.trim().ifBlank { "Scene ${index + 1}" }
+            require(usedTitles.add(title.lowercase())) { "Study Scenes requires distinct scene titles." }
+            val sentenceIndexes = design.sentenceIndexes.distinct().filter { it in sourceSentences.indices }
+            require(sentenceIndexes.isNotEmpty()) { "Study Scene ${index + 1} must reference a study sentence." }
+            StudyScene(
+                id = "scene-${index + 1}",
+                title = title,
+                description = design.description.trim().ifBlank { title },
+                sentenceIndexes = sentenceIndexes,
+            )
+        }
+        val assigned = scenes.flatMap { it.sentenceIndexes }.toSet()
+        val missing = sourceSentences.indices.filterNot { it in assigned }
+        val normalizedScenes = if (missing.isEmpty()) scenes else {
+            scenes.mapIndexed { index, scene ->
+                if (index == 0) scene.copy(sentenceIndexes = (scene.sentenceIndexes + missing).distinct()) else scene
+            }
+        }
+        return StudyScenesWorld(normalizedScenes)
+    }
+
+    suspend fun renderStudySceneBackground(scene: StudyScene, styleReferenceUrl: String?): String =
+        renderStudyImage(
+            prompt = PromptFactory.forStudySceneBackground(scene.title, scene.description),
+            referenceImageUrls = listOfNotNull(styleReferenceUrl?.takeIf(String::isNotBlank)),
+            label = "Study scene background (${scene.title})",
+        )
+
+    suspend fun sceneBubbleLayout(
+        scene: StudyScene,
+        sentences: List<StudySentence>,
+        imageUrl: String,
+    ): List<StudySceneBubble> {
+        val indexedSentences = scene.sentenceIndexes.mapNotNull { index ->
+            sentences.getOrNull(index)?.text?.trim()?.takeIf(String::isNotEmpty)?.let { index to it }
+        }.toMap()
+        require(indexedSentences.isNotEmpty()) { "Study Scene ${scene.id} has no valid sentence references." }
+        val generated = aiClient.generateStudySceneBubbleLayout(scene, indexedSentences, imageUrl)
+        val bySentence = generated.associateBy { it.sentenceIndex }
+        require(indexedSentences.keys.all { it in bySentence }) {
+            "Study Scene ${scene.id} layout must position every associated sentence."
+        }
+        return indexedSentences.keys.mapIndexed { index, sentenceIndex ->
+            val bubble = bySentence.getValue(sentenceIndex)
+            require(bubble.x.isFinite() && bubble.y.isFinite() && bubble.width.isFinite() && bubble.height.isFinite()) {
+                "Study Scene ${scene.id} layout contains non-finite coordinates."
+            }
+            val width = bubble.width.coerceIn(0.16f, 0.72f)
+            val height = bubble.height.coerceIn(0.1f, 0.4f)
+            bubble.copy(
+                id = "${scene.id}-bubble-${index + 1}",
+                x = bubble.x.coerceIn(0f, 1f - width),
+                y = bubble.y.coerceIn(0f, 1f - height),
+                width = width,
+                height = height,
+            )
+        }
+    }
 
     suspend fun renderTalkExpression(
         expression: StudyTalkExpression,

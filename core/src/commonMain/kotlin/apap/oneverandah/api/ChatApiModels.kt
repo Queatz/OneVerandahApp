@@ -499,6 +499,8 @@ data class StudySessionResponse(
     val gardenWorld: StudyGardenWorld? = null,
     /** True once Garden generation has been requested, including after a failed attempt. */
     val gardenAttempted: Boolean = false,
+    /** AI-generated illustrated scenes, with separately persisted image and bubble-layout steps. */
+    val scenesWorld: StudyScenesWorld? = null,
 )
 
 @Serializable
@@ -1502,6 +1504,9 @@ enum class StudyBuildElementKind {
     GARDEN_EMOJIS,
     GARDEN_LAYOUT,
     GARDEN_MUSIC,
+    SCENES_PLAN,
+    SCENE_IMAGE,
+    SCENE_LAYOUT,
 }
 
 @Serializable
@@ -1528,6 +1533,8 @@ data class StudyBuildElement(
             StudyBuildElementKind.PORTRAIT -> "${kind.name}:${characterId.orEmpty()}"
             StudyBuildElementKind.PLAY_COVER -> "${kind.name}:${scenarioId.orEmpty()}"
             StudyBuildElementKind.TALK_SCENE_IMAGE -> "${kind.name}:${sceneIndex ?: -1}"
+            StudyBuildElementKind.SCENE_IMAGE,
+            StudyBuildElementKind.SCENE_LAYOUT -> "${kind.name}:${sceneIndex ?: -1}"
             StudyBuildElementKind.TALK_EXPRESSION -> "${kind.name}:${expressionId.orEmpty()}"
             StudyBuildElementKind.TALK_AUDIO -> "${kind.name}:${sceneIndex ?: -1}:${turnIndex ?: -1}:${audioKind?.name.orEmpty()}"
             StudyBuildElementKind.GARDEN_EMOJIS,
@@ -1541,6 +1548,13 @@ fun StudyBuildElementKind.isStudyGardenKind(): Boolean = when (this) {
     StudyBuildElementKind.GARDEN_EMOJIS,
     StudyBuildElementKind.GARDEN_LAYOUT,
     StudyBuildElementKind.GARDEN_MUSIC -> true
+    else -> false
+}
+
+fun StudyBuildElementKind.isStudyScenesKind(): Boolean = when (this) {
+    StudyBuildElementKind.SCENES_PLAN,
+    StudyBuildElementKind.SCENE_IMAGE,
+    StudyBuildElementKind.SCENE_LAYOUT -> true
     else -> false
 }
 
@@ -1606,6 +1620,9 @@ sealed interface StudyBuildEvent {
 
     @Serializable
     data class GardenWorld(val world: StudyGardenWorld) : StudyBuildEvent
+
+    @Serializable
+    data class ScenesWorld(val world: StudyScenesWorld) : StudyBuildEvent
 
     @Serializable
     data class Renamed(val name: String) : StudyBuildEvent

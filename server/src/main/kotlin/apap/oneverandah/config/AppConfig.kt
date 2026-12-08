@@ -198,6 +198,7 @@ data class QwenChatConfig(
     val apiKey: String,
     val musicEndpoint: String = DEFAULT_MUSIC_ENDPOINT,
     val musicModel: String = DEFAULT_MUSIC_MODEL,
+    val visionModel: String = "qwen3-vl-plus",
 ) {
     val enabled: Boolean get() = apiKey.isNotBlank()
     val asrUnavailableReason: String?

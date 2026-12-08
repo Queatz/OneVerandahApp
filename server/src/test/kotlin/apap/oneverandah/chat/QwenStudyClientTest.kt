@@ -15,6 +15,7 @@ import apap.oneverandah.api.StudyNearSynonym
 import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
+import apap.oneverandah.api.StudyScene
 import apap.oneverandah.api.StudyWordRecallLine
 import apap.oneverandah.config.QwenChatConfig
 import io.ktor.client.HttpClient
@@ -1530,6 +1531,37 @@ class QwenStudyClientTest {
             """{"id":"scene-$sceneIndex","title":"Scene $sceneIndex","description":"A connected neighborhood moment.","turns":[$turns]}"""
         }
         return """{"setting":"A friendly neighborhood.","scenes":[$scenes]}"""
+    }
+
+    @Test
+    fun `scene vision request attaches background image and uses configured vision model`() = runBlocking {
+        var requestBody = ""
+        val engine = MockEngine { request ->
+            requestBody = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            respond(
+                content = qwenChatResponse(
+                    """{"bubbles":[{"sentenceIndex":0,"x":0.2,"y":0.25,"width":0.3,"height":0.16}]}""",
+                ),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig().copy(visionModel = "scene-vision"), client)
+
+        val bubbles = ai.generateStudySceneBubbleLayout(
+            scene = StudyScene("scene-1", "Cafe", "A warm cafe.", listOf(0)),
+            sentences = mapOf(0 to "A cup of tea, please."),
+            imageUrl = "https://images.example.test/cafe.png",
+        )
+
+        val request = Json.parseToJsonElement(requestBody).jsonObject
+        val userContent = request["messages"]!!.jsonArray.last().jsonObject["content"]!!.jsonArray
+        assertEquals("scene-vision", request["model"]!!.jsonPrimitive.content)
+        assertEquals("image_url", userContent.last().jsonObject["type"]!!.jsonPrimitive.content)
+        assertContains(userContent.last().toString(), "https://images.example.test/cafe.png")
+        assertEquals(0.2f, bubbles.single().x)
+        client.close()
     }
 
     private fun qwenConfig() = QwenChatConfig(

@@ -339,6 +339,18 @@ data class StudyGardenStrings(
     val waitingNext: String,
 )
 
+data class StudyScenesStrings(
+    val tab: String,
+    val title: String,
+    val preparing: String,
+    val failed: String,
+    val retry: String,
+    val empty: String,
+    val tapHint: String,
+    val replay: String,
+    val sceneLabel: (index: Int) -> String,
+)
+
 /**
  * Bundle of every user-facing UI string (i.e. app "chrome": titles, buttons,
  * section headers). Catalog content (category/service names) is localized on
@@ -1044,6 +1056,7 @@ data class UiStrings(
     val chatFluency: StudyFluencyStrings get() = studyFluencyStrings(languageName)
     val chatBubbles: StudyBubblesStrings get() = studyBubblesStrings(languageName)
     val chatGarden: StudyGardenStrings get() = studyGardenStrings(languageName)
+    val chatScenes: StudyScenesStrings get() = studyScenesStrings(languageName)
     val chatWatchSpeed: String get() = if (languageName == "Tiếng Việt") "Tốc độ phát" else "Playback speed"
     val chatComprehendSkill: String get() = chatSkillListening
     val chatAllSkill: String get() = chatSkillEverything
@@ -1364,6 +1377,27 @@ private fun studyBubblesStrings(languageName: String): StudyBubblesStrings = whe
         gameOver = "Out of lives!",
         playAgain = "Play again",
         retry = "Try again",
+    )
+}
+
+private fun studyScenesStrings(languageName: String): StudyScenesStrings = when (languageName) {
+    "Tiếng Việt" -> StudyScenesStrings(
+        tab = "Cảnh", title = "Cảnh học tập", preparing = "Đang chuẩn bị các cảnh…",
+        failed = "Không thể tạo cảnh này.", retry = "Thử lại", empty = "Chưa có cảnh nào.",
+        tapHint = "Chạm hoặc di chuột vào bong bóng để nghe câu.", replay = "Phát lại câu",
+        sceneLabel = { index -> "Cảnh $index" },
+    )
+    "中文" -> StudyScenesStrings(
+        tab = "场景", title = "学习场景", preparing = "正在准备场景…",
+        failed = "无法生成此场景。", retry = "重试", empty = "暂无场景。",
+        tapHint = "悬停或点击气泡即可听句子。", replay = "重播句子",
+        sceneLabel = { index -> "场景 $index" },
+    )
+    else -> StudyScenesStrings(
+        tab = "Scenes", title = "Learning scenes", preparing = "Preparing your scenes…",
+        failed = "This scene could not be generated.", retry = "Retry", empty = "No scenes yet.",
+        tapHint = "Hover over or tap a bubble to hear its sentence.", replay = "Replay sentence",
+        sceneLabel = { index -> "Scene $index" },
     )
 }
 

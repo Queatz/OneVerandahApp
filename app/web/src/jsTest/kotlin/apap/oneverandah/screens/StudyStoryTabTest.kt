@@ -39,6 +39,7 @@ class StudyStoryTabTest {
                 StudySessionMode.GROUPS,
                 StudySessionMode.READ,
                 StudySessionMode.IDENTIFY,
+                StudySessionMode.SCENES,
             ),
             groups[1].modes,
         )

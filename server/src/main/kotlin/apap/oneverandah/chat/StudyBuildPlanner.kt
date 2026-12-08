@@ -8,6 +8,7 @@ import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.api.StudyTalkAudioKind
 import apap.oneverandah.api.hasPhraseEmojis
 import apap.oneverandah.api.isStudyGardenKind
+import apap.oneverandah.api.isStudyScenesKind
 import apap.oneverandah.api.studyPracticePhrases
 
 enum class StudyBuildTaskPool { TEXT, IMAGE }
@@ -28,6 +29,7 @@ data class StudyBuildTask(
             StudyBuildElementKind.PLAY_COVER,
             StudyBuildElementKind.TALK_SCENE_IMAGE,
             StudyBuildElementKind.TALK_EXPRESSION,
+            StudyBuildElementKind.SCENE_IMAGE,
                 -> StudyBuildTaskPool.IMAGE
 
             else -> StudyBuildTaskPool.TEXT
@@ -39,6 +41,7 @@ data class StudyBuildTask(
             StudyBuildElementKind.WORD_EMOJIS,
             StudyBuildElementKind.GARDEN_PLAN,
             StudyBuildElementKind.GARDEN_MUSIC,
+            StudyBuildElementKind.SCENES_PLAN,
                 -> StudyBuildTaskPriority.URGENT
             StudyBuildElementKind.GARDEN_EMOJIS,
             StudyBuildElementKind.GARDEN_LAYOUT ->
@@ -53,7 +56,8 @@ internal fun StudyBuildTask.withRecoveryPriority(lowPriority: Boolean): StudyBui
         element.kind == StudyBuildElementKind.DESCRIBE ||
         element.kind == StudyBuildElementKind.GROUPS ||
         element.kind == StudyBuildElementKind.WORD_EMOJIS ||
-        element.kind.isStudyGardenKind() -> this
+        element.kind.isStudyGardenKind() ||
+        element.kind.isStudyScenesKind() -> this
     else -> copy(priorityOverride = StudyBuildTaskPriority.LOW)
 }
 
@@ -90,6 +94,7 @@ class StudyBuildPlanner(
                 addAll(this@StudyBuildPlanner.pendingGroupsBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingWordEmojiBuilds(record))
                 addAll(this@StudyBuildPlanner.pendingGardenBuilds(record))
+                addAll(this@StudyBuildPlanner.pendingScenesBuilds(record))
                 addAll(
                     if (record.session.examScene?.isTenRoundExam() != true) {
                         listOf(StudyBuildElement(StudyBuildElementKind.EXAM))
@@ -211,6 +216,7 @@ class StudyBuildPlanner(
         elements += pendingGroupsBuilds(record)
         elements += pendingWordEmojiBuilds(record)
         elements += pendingGardenBuilds(record)
+        elements += pendingScenesBuilds(record)
 
         return elements
     }
@@ -226,6 +232,36 @@ class StudyBuildPlanner(
 
     fun incompleteGardenElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
         pendingGardenBuilds(record)
+
+    fun incompleteScenesElements(record: SavedStudySessionRecord): List<StudyBuildElement> =
+        pendingScenesBuilds(record, includeFailed = true)
+
+    private fun pendingScenesBuilds(
+        record: SavedStudySessionRecord,
+        includeFailed: Boolean = false,
+    ): List<StudyBuildElement> {
+        val session = record.session
+        if (session.sentences.isEmpty()) return emptyList()
+        val scenes = session.scenesWorld?.scenes.orEmpty()
+        if (scenes.isEmpty()) return listOf(StudyBuildElement(StudyBuildElementKind.SCENES_PLAN))
+
+        val imageElements = scenes.mapIndexedNotNull { sceneIndex, scene ->
+            if (scene.backgroundImageUrl.isNullOrBlank()) {
+                StudyBuildElement(StudyBuildElementKind.SCENE_IMAGE, sceneIndex = sceneIndex)
+            } else {
+                null
+            }
+        }
+        val nextImage = imageElements.firstOrNull { includeFailed || !isFailed(record, it) }
+        return buildList {
+            nextImage?.let(::add)
+            scenes.forEachIndexed { sceneIndex, scene ->
+                if (!scene.backgroundImageUrl.isNullOrBlank() && scene.bubbles.isEmpty()) {
+                    add(StudyBuildElement(StudyBuildElementKind.SCENE_LAYOUT, sceneIndex = sceneIndex))
+                }
+            }
+        }
+    }
 
     private fun pendingGardenBuilds(record: SavedStudySessionRecord): List<StudyBuildElement> {
         val session = record.session

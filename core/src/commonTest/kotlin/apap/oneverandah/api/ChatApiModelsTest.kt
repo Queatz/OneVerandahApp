@@ -1149,4 +1149,57 @@ class ChatApiModelsTest {
         assertEquals(scoreResponse, json.decodeFromString<StudyExamScoreResponse>(json.encodeToString(scoreResponse)))
     }
 
+    @Test
+    fun `study scenes round trip and old sessions default to no scenes`() {
+        val world = StudyScenesWorld(
+            scenes = listOf(
+                StudyScene(
+                    id = "scene-1",
+                    title = "At the cafe",
+                    description = "A bright cafe with a counter and window seats.",
+                    sentenceIndexes = listOf(0),
+                    backgroundImageUrl = "https://img/cafe",
+                    bubbles = listOf(StudySceneBubble("scene-1-bubble-1", 0, 0.2f, 0.3f, 0.25f, 0.16f)),
+                ),
+            ),
+        )
+        val session = StudySessionResponse(
+            text = "Hello.",
+            textLanguageTag = "en",
+            sentences = listOf(StudySentence("Hello.", emptyList())),
+            scenesWorld = world,
+        )
+
+        assertEquals(session, json.decodeFromString<StudySessionResponse>(json.encodeToString(session)))
+        assertNull(
+            json.decodeFromString<StudySessionResponse>(
+                """{"text":"Hello.","textLanguageTag":"en","sentences":[{"text":"Hello.","tokens":[]}]}""",
+            ).scenesWorld,
+        )
+    }
+
+    @Test
+    fun `scene merge retains successful backgrounds and bubble layouts`() {
+        val existingScene = StudyScene(
+            id = "scene-1",
+            title = "Cafe",
+            description = "A cafe.",
+            sentenceIndexes = listOf(0),
+            backgroundImageUrl = "https://img/success",
+            bubbles = listOf(StudySceneBubble("bubble-1", 0, 0.2f, 0.3f, 0.3f, 0.2f)),
+        )
+        val merged = mergeStudyScenesWorlds(
+            StudyScenesWorld(listOf(existingScene)),
+            StudyScenesWorld(
+                listOf(
+                    existingScene.copy(backgroundImageUrl = null, bubbles = emptyList()),
+                    StudyScene("scene-2", "Park", "A park.", listOf(1)),
+                ),
+            ),
+        )
+
+        assertEquals("https://img/success", merged.scenes.first().backgroundImageUrl)
+        assertEquals(existingScene.bubbles, merged.scenes.first().bubbles)
+        assertEquals(listOf("scene-1", "scene-2"), merged.scenes.map { it.id })
+    }
 }

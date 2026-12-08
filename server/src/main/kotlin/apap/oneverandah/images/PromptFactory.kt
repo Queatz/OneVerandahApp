@@ -121,6 +121,15 @@ object PromptFactory {
         }
     }
 
+    fun forStudySceneBackground(title: String, description: String): String = buildString {
+        append("Create a wide, richly detailed isometric environment illustration for an interactive language-learning scene. ")
+        append("Scene title: ${title.trim()}. Scene setting and action: ${description.trim()}. ")
+        append("Use a warm, inviting palette, clear spatial layers, readable interactive areas, and consistent polished isometric perspective. ")
+        append("Show the environment and natural scene participants as needed; do not depict dialogue or imply written content. ")
+        append("No speech bubbles, dialogue balloons, labels, signs, captions, UI, interface elements, or overlays. ")
+        append(NO_TEXT)
+    }
+
     fun forCharacterPortrait(name: String, role: String, description: String): String {
         val roleLabel = when (role.lowercase()) {
             "secondary" -> "secondary supporting character"

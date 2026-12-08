@@ -43,6 +43,7 @@ class StudyBuildTasks(
         if (isComplete(record, task)) {
             verifyTalkTaskResult(task)
             verifyGardenTaskResult(task)
+            verifyScenesTaskResult(task)
             return
         }
 
@@ -73,9 +74,13 @@ class StudyBuildTasks(
             StudyBuildElementKind.GARDEN_EMOJIS -> generateGardenEmojis(record, task)
             StudyBuildElementKind.GARDEN_LAYOUT -> generateGardenLayout(record, task)
             StudyBuildElementKind.GARDEN_MUSIC -> generateGardenMusic(record)
+            StudyBuildElementKind.SCENES_PLAN -> planScenes(record)
+            StudyBuildElementKind.SCENE_IMAGE -> renderSceneImage(record, task)
+            StudyBuildElementKind.SCENE_LAYOUT -> generateSceneLayout(record, task)
         }
         verifyTalkTaskResult(task)
         verifyGardenTaskResult(task)
+        verifyScenesTaskResult(task)
     }
 
     private suspend fun verifyTalkTaskResult(task: StudyBuildTask) {
@@ -147,6 +152,36 @@ class StudyBuildTasks(
             }
             StudyBuildElementKind.GARDEN_MUSIC ->
                 if (session.gardenWorld?.musicUrl.isNullOrBlank()) "Garden music generation did not produce an audio URL." else null
+            else -> null
+        }
+        if (errorMessage != null) throw IllegalStateException(errorMessage)
+    }
+
+    private suspend fun verifyScenesTaskResult(task: StudyBuildTask) {
+        val session = store.findById(task.sessionId)?.session ?: return
+        val scenes = session.scenesWorld?.scenes.orEmpty()
+        val errorMessage = when (task.element.kind) {
+            StudyBuildElementKind.SCENES_PLAN -> if (scenes.isEmpty()) {
+                "Scene planning completed without creating a scene."
+            } else {
+                null
+            }
+            StudyBuildElementKind.SCENE_IMAGE -> {
+                val scene = scenes.getOrNull(task.element.sceneIndex ?: -1)
+                if (scene == null || scene.backgroundImageUrl.isNullOrBlank()) {
+                    "Scene image generation completed without an image URL."
+                } else {
+                    null
+                }
+            }
+            StudyBuildElementKind.SCENE_LAYOUT -> {
+                val scene = scenes.getOrNull(task.element.sceneIndex ?: -1)
+                if (scene == null || scene.bubbles.isEmpty()) {
+                    "Scene layout analysis completed without speech-bubble positions."
+                } else {
+                    null
+                }
+            }
             else -> null
         }
         if (errorMessage != null) throw IllegalStateException(errorMessage)
@@ -458,6 +493,81 @@ class StudyBuildTasks(
         } ?: return
         updated.session.gardenWorld?.let { store.publish(record.id, StudyBuildEvent.GardenWorld(it)) }
     }
+
+    private suspend fun planScenes(record: SavedStudySessionRecord) {
+        if (record.session.scenesWorld?.scenes.orEmpty().isNotEmpty()) return
+        val world = studyService.planScenesWorld(
+            text = record.text,
+            textLanguageTag = record.textLanguageTag,
+            sentences = record.session.sentences,
+        )
+        val updated = store.update(record.id) { current ->
+            if (!sameSceneGenerationInput(current, record)) return@update current
+            if (current.session.scenesWorld?.scenes.orEmpty().isNotEmpty()) return@update current
+            current.copy(session = current.session.copy(scenesWorld = world))
+        } ?: return
+        updated.session.scenesWorld?.let { store.publish(record.id, StudyBuildEvent.ScenesWorld(it)) }
+    }
+
+    private suspend fun renderSceneImage(record: SavedStudySessionRecord, task: StudyBuildTask) {
+        val sceneIndex = requireNotNull(task.element.sceneIndex)
+        val world = record.session.scenesWorld ?: return
+        val scene = world.scenes.getOrNull(sceneIndex) ?: return
+        if (!scene.backgroundImageUrl.isNullOrBlank()) return
+        val styleReference = world.scenes.take(sceneIndex)
+            .firstNotNullOfOrNull { it.backgroundImageUrl?.takeIf(String::isNotBlank) }
+        val imageUrl = studyService.renderStudySceneBackground(scene, styleReference)
+        val updated = store.update(record.id) { current ->
+            if (!sameSceneGenerationInput(current, record)) return@update current
+            val currentWorld = current.session.scenesWorld ?: return@update current
+            val currentScene = currentWorld.scenes.firstOrNull { it.id == scene.id } ?: return@update current
+            if (!currentScene.backgroundImageUrl.isNullOrBlank()) return@update current
+            current.copy(
+                session = current.session.copy(
+                    scenesWorld = currentWorld.copy(
+                        scenes = currentWorld.scenes.map { item ->
+                            if (item.id == scene.id) item.copy(backgroundImageUrl = imageUrl) else item
+                        },
+                    ),
+                ),
+            )
+        } ?: return
+        updated.session.scenesWorld?.let { store.publish(record.id, StudyBuildEvent.ScenesWorld(it)) }
+    }
+
+    private suspend fun generateSceneLayout(record: SavedStudySessionRecord, task: StudyBuildTask) {
+        val sceneIndex = requireNotNull(task.element.sceneIndex)
+        val world = record.session.scenesWorld ?: return
+        val scene = world.scenes.getOrNull(sceneIndex) ?: return
+        val imageUrl = scene.backgroundImageUrl?.takeIf(String::isNotBlank) ?: return
+        if (scene.bubbles.isNotEmpty()) return
+        val bubbles = studyService.sceneBubbleLayout(
+            scene = scene,
+            sentences = record.session.sentences,
+            imageUrl = imageUrl,
+        )
+        val updated = store.update(record.id) { current ->
+            if (!sameSceneGenerationInput(current, record)) return@update current
+            val currentWorld = current.session.scenesWorld ?: return@update current
+            val currentScene = currentWorld.scenes.firstOrNull { it.id == scene.id } ?: return@update current
+            if (currentScene.bubbles.isNotEmpty()) return@update current
+            current.copy(
+                session = current.session.copy(
+                    scenesWorld = currentWorld.copy(
+                        scenes = currentWorld.scenes.map { item ->
+                            if (item.id == scene.id) item.copy(bubbles = bubbles) else item
+                        },
+                    ),
+                ),
+            )
+        } ?: return
+        updated.session.scenesWorld?.let { store.publish(record.id, StudyBuildEvent.ScenesWorld(it)) }
+    }
+
+    private fun sameSceneGenerationInput(current: SavedStudySessionRecord, source: SavedStudySessionRecord): Boolean =
+        current.text == source.text &&
+                current.textLanguageTag == source.textLanguageTag &&
+                current.session.sentences.map { it.text } == source.session.sentences.map { it.text }
 
     private fun sameGardenGenerationInput(
         current: SavedStudySessionRecord,
@@ -997,5 +1107,10 @@ class StudyBuildTasks(
         StudyBuildElementKind.GARDEN_LAYOUT -> record.session.gardenWorld?.gardens
             ?.firstOrNull { it.index == task.element.gardenIndex }?.layout != null
         StudyBuildElementKind.GARDEN_MUSIC -> !record.session.gardenWorld?.musicUrl.isNullOrBlank()
+        StudyBuildElementKind.SCENES_PLAN -> record.session.scenesWorld?.scenes.orEmpty().isNotEmpty()
+        StudyBuildElementKind.SCENE_IMAGE -> !record.session.scenesWorld?.scenes
+            ?.getOrNull(task.element.sceneIndex ?: -1)?.backgroundImageUrl.isNullOrBlank()
+        StudyBuildElementKind.SCENE_LAYOUT -> record.session.scenesWorld?.scenes
+            ?.getOrNull(task.element.sceneIndex ?: -1)?.bubbles?.isNotEmpty() == true
     }
 }

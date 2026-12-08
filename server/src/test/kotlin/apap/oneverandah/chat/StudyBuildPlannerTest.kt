@@ -14,6 +14,9 @@ import apap.oneverandah.api.StudyChunk
 import apap.oneverandah.api.StudyGarden
 import apap.oneverandah.api.StudyGardenTholos
 import apap.oneverandah.api.StudyGardenWorld
+import apap.oneverandah.api.StudyScene
+import apap.oneverandah.api.StudySceneBubble
+import apap.oneverandah.api.StudyScenesWorld
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudySentence
 import apap.oneverandah.api.StudySessionResponse
@@ -24,6 +27,7 @@ import apap.oneverandah.api.StudyTalkTurn
 import apap.oneverandah.api.StudyTalkWorld
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
+import apap.oneverandah.api.isStudyScenesKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -65,6 +69,7 @@ class StudyBuildPlannerTest {
                 StudyBuildElementKind.DISSECT,
                 StudyBuildElementKind.CHARACTERS,
                 StudyBuildElementKind.CHUNKS,
+                StudyBuildElementKind.SCENES_PLAN,
             ),
             planner.plan(skeleton).map { it.element.kind }.toSet(),
         )
@@ -88,6 +93,7 @@ class StudyBuildPlannerTest {
                 StudyBuildElementKind.CHUNKS,
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
                 StudyBuildElementKind.TALK_WORLD,
+                StudyBuildElementKind.SCENES_PLAN,
             ),
             planner.plan(dissected).map { it.element.kind }.toSet(),
         )
@@ -114,6 +120,7 @@ class StudyBuildPlannerTest {
                 StudyBuildElementKind.CHUNKS,
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
                 StudyBuildElementKind.TALK_WORLD,
+                StudyBuildElementKind.SCENES_PLAN,
             ),
             planner.plan(portraitReady).map { it.element.kind }.toSet(),
         )
@@ -156,6 +163,18 @@ class StudyBuildPlannerTest {
                 ),
                 examScene = tenRoundExam(),
                 talkWorld = completeTalkWorld(),
+                scenesWorld = StudyScenesWorld(
+                    listOf(
+                        StudyScene(
+                            "scene-1",
+                            "Neighborhood",
+                            "A friendly street.",
+                            listOf(0),
+                            backgroundImageUrl = "https://img/street",
+                            bubbles = listOf(StudySceneBubble("bubble-1", 0, 0.2f, 0.2f, 0.3f, 0.2f)),
+                        ),
+                    ),
+                ),
             ),
             name = "Greeting",
         )
@@ -267,6 +286,7 @@ class StudyBuildPlannerTest {
                 StudyBuildElementKind.CHUNKS,
                 StudyBuildElementKind.WORD_RECALL_SCENARIOS,
                 StudyBuildElementKind.EXAM,
+                StudyBuildElementKind.SCENES_PLAN,
             ),
             planner.plan(complete).map { it.element.kind }.toSet(),
         )
@@ -549,6 +569,56 @@ class StudyBuildPlannerTest {
         })
     }
 
+    @Test
+    fun `scene planner skips completed assets and exposes missing image and layout steps`() {
+        val source = record(
+            state = StudyBuildState(status = StudyBuildStatus.BUILDING),
+            currentSession = session(sentences = listOf(StudySentence("Xin.", listOf(StudyToken("Xin", StudyTokenStatus.READY))))),
+            name = "Greeting",
+        )
+        val plan = planner.plan(source).filter { it.element.kind.isStudyScenesKind() }
+        assertEquals(listOf(StudyBuildElementKind.SCENES_PLAN), plan.map { it.element.kind })
+
+        val world = StudyScenesWorld(
+            listOf(
+                StudyScene(
+                    id = "scene-1",
+                    title = "Cafe",
+                    description = "A cafe.",
+                    sentenceIndexes = listOf(0),
+                    backgroundImageUrl = "https://img/cafe",
+                    bubbles = listOf(StudySceneBubble("bubble-1", 0, 0.2f, 0.2f, 0.3f, 0.2f)),
+                ),
+                StudyScene("scene-2", "Park", "A park.", listOf(0)),
+            ),
+        )
+        val planned = source.copy(session = source.session.copy(scenesWorld = world))
+        val assets = planner.plan(planned).filter { it.element.kind.isStudyScenesKind() }.map { it.element }
+        assertEquals(listOf("SCENE_IMAGE:1"), assets.filter { it.kind == StudyBuildElementKind.SCENE_IMAGE }.map { it.key })
+        assertTrue(assets.none { it.kind == StudyBuildElementKind.SCENE_LAYOUT })
+
+        val layoutPending = planned.copy(
+            session = planned.session.copy(
+                scenesWorld = world.copy(
+                    scenes = world.scenes.mapIndexed { index, scene ->
+                        if (index == 0) scene.copy(bubbles = emptyList()) else scene.copy(backgroundImageUrl = "https://img/park")
+                    },
+                ),
+            ),
+        )
+        val layout = planner.plan(layoutPending).filter { it.element.kind == StudyBuildElementKind.SCENE_LAYOUT }
+        assertEquals(listOf("SCENE_LAYOUT:0", "SCENE_LAYOUT:1"), layout.map { it.element.key })
+        assertTrue(
+            planner.plan(
+                layoutPending.copy(
+                    build = layoutPending.build!!.copy(
+                        failed = listOf(StudyBuildElement(StudyBuildElementKind.SCENE_LAYOUT, sceneIndex = 0)),
+                    ),
+                ),
+            ).none { it.element == StudyBuildElement(StudyBuildElementKind.SCENE_LAYOUT, sceneIndex = 0) },
+        )
+    }
+
     private fun record(
         state: StudyBuildState,
         request: StudyBuildRequest? = null,
@@ -578,6 +648,7 @@ class StudyBuildPlannerTest {
         playScenarios: List<apap.oneverandah.api.StudyPlayScenario> = emptyList(),
         examScene: StudyExamScene? = null,
         talkWorld: StudyTalkWorld? = null,
+        scenesWorld: StudyScenesWorld? = null,
     ) = StudySessionResponse(
         text = text,
         textLanguageTag = "vi",
@@ -589,6 +660,7 @@ class StudyBuildPlannerTest {
         playScenarios = playScenarios,
         examScene = examScene,
         talkWorld = talkWorld,
+        scenesWorld = scenesWorld,
     )
 
     private fun tenRoundExam() = StudyExamScene(

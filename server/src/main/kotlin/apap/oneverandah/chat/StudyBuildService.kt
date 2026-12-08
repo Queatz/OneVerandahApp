@@ -13,6 +13,7 @@ import apap.oneverandah.api.StudyBuildState
 import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.isStudyGardenKind
+import apap.oneverandah.api.isStudyScenesKind
 import apap.oneverandah.api.isTenRoundExam
 import apap.oneverandah.config.AppConfig
 import apap.oneverandah.model.Language
@@ -167,7 +168,8 @@ class StudyBuildService(
                         it.element.kind == StudyBuildElementKind.INSPECTION ||
                         it.element.kind == StudyBuildElementKind.DESCRIBE ||
                         it.element.kind == StudyBuildElementKind.GROUPS ||
-                        it.element.kind.isStudyGardenKind()
+                        it.element.kind.isStudyGardenKind() ||
+                        it.element.kind.isStudyScenesKind()
             })
         ) {
             record = store.update(key, immediate = true) { current ->
@@ -188,7 +190,8 @@ class StudyBuildService(
                             it == StudyBuildElementKind.INSPECTION ||
                             it == StudyBuildElementKind.DESCRIBE ||
                             it == StudyBuildElementKind.GROUPS ||
-                            it.isStudyGardenKind()
+                            it.isStudyGardenKind() ||
+                            it.isStudyScenesKind()
                 }
                 if (!currentMissingExam && !hasOtherPendingBuilds) return@update current
                 val examKey = StudyBuildElement(StudyBuildElementKind.EXAM).key
@@ -223,12 +226,17 @@ class StudyBuildService(
                 request.elements.all { it.kind == StudyBuildElementKind.WORD_EMOJIS }
         val lazyGardenOnly = request.elements.isNotEmpty() &&
                 request.elements.all { it.kind.isStudyGardenKind() }
+        val lazyScenesOnly = request.elements.isNotEmpty() &&
+                request.elements.all { it.kind.isStudyScenesKind() }
+        val scenesPlanRequested = request.elements.any { it.kind == StudyBuildElementKind.SCENES_PLAN }
         val gardenRequested = request.elements.any { it.kind.isStudyGardenKind() }
-        if (!lazyGroupsOnly && !lazyWordEmojisOnly && !lazyGardenOnly && record.deviceTokenHash != device.tokenHash) return null
+        if (!lazyGroupsOnly && !lazyWordEmojisOnly && !lazyGardenOnly && !lazyScenesOnly &&
+            record.deviceTokenHash != device.tokenHash
+        ) return null
         var shouldPlan = false
         val retried = planningLocks.computeIfAbsent(key) { Mutex() }.withLock {
             var current = store.findById(key) ?: return@withLock null
-            if (current.build == null && (lazyGroupsOnly || lazyWordEmojisOnly || lazyGardenOnly)) {
+            if (current.build == null && (lazyGroupsOnly || lazyWordEmojisOnly || lazyGardenOnly || lazyScenesOnly)) {
                 current = store.update(key, immediate = true) { latest ->
                     if (latest.build != null) return@update latest
                     latest.copy(
@@ -280,7 +288,8 @@ class StudyBuildService(
             val candidates = (
                 currentBuild.failed.filter {
                     request.elements.isEmpty() || it.key in requestedKeys ||
-                            (gardenRequested && it.kind.isStudyGardenKind())
+                            (gardenRequested && it.kind.isStudyGardenKind()) ||
+                            (scenesPlanRequested && it.kind.isStudyScenesKind())
                 } +
                         planner.incompleteTalkElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
@@ -291,7 +300,9 @@ class StudyBuildService(
                         planner.incompleteWordEmojiElements(current)
                             .filter { request.elements.isEmpty() || it.key in requestedKeys } +
                         planner.incompleteGardenElements(current)
-                            .filter { request.elements.isEmpty() || gardenRequested || it.key in requestedKeys }
+                            .filter { request.elements.isEmpty() || gardenRequested || it.key in requestedKeys } +
+                        planner.incompleteScenesElements(current)
+                            .filter { request.elements.isEmpty() || scenesPlanRequested || it.key in requestedKeys }
                 ).distinctBy { it.key }
             if (candidates.isEmpty()) {
                 return@withLock currentBuild.copy(inFlight = queue.activeElements(key))
@@ -396,6 +407,8 @@ class StudyBuildService(
         lock.withLock {
             var record = store.findById(id) ?: return@withLock
             record = reviveRetryableTalkFailures(id, record) ?: return@withLock
+            record = reviveRetryableSceneFailures(id, record) ?: return@withLock
+            record = reviveRetryableSceneFailures(id, record) ?: return@withLock
             val activeKeys = queue.activeElements(id).mapTo(mutableSetOf()) { it.key }
             val exhausted = planner.exhausted(record).filterNot { it.key in activeKeys }
             if (exhausted.isNotEmpty()) {
@@ -418,6 +431,8 @@ class StudyBuildService(
                     StudyBuildEvent.Build(record.build!!.copy(inFlight = queue.activeElements(id))),
                 )
                 record = reviveRetryableTalkFailures(id, record) ?: return@withLock
+                record = reviveRetryableSceneFailures(id, record) ?: return@withLock
+                record = reviveRetryableSceneFailures(id, record) ?: return@withLock
             }
             val tasks = planner.plan(record)
             if (tasks.isNotEmpty() || queue.hasActive(id)) {
@@ -510,8 +525,62 @@ class StudyBuildService(
         }
     }
 
+    private suspend fun reviveRetryableSceneFailures(
+        id: String,
+        record: SavedStudySessionRecord,
+    ): SavedStudySessionRecord? {
+        val build = record.build ?: return record
+        val missingKeys = planner.incompleteScenesElements(record).mapTo(mutableSetOf()) { it.key }
+        val activeKeys = queue.activeElements(id).mapTo(mutableSetOf()) { it.key }
+        val eligible = build.failed.filter { element ->
+            element.key in missingKeys && element.key !in activeKeys && element.kind.isStudyScenesKind() &&
+                    (build.automaticRevives[element.key] ?: 0) < MAX_AUTOMATIC_SCENE_REVIVES &&
+                    !isPermanentSceneFailure(build.failureReasons[element.key].orEmpty())
+        }
+        if (eligible.isEmpty()) return record
+
+        return store.update(id, immediate = true) { current ->
+            val currentBuild = current.build ?: return@update null
+            val currentMissingKeys = planner.incompleteScenesElements(current).mapTo(mutableSetOf()) { it.key }
+            val currentActiveKeys = queue.activeElements(id).mapTo(mutableSetOf()) { it.key }
+            val revive = eligible.filter { element ->
+                element.key in currentMissingKeys && element.key !in currentActiveKeys &&
+                        (currentBuild.automaticRevives[element.key] ?: 0) < MAX_AUTOMATIC_SCENE_REVIVES &&
+                        !isPermanentSceneFailure(currentBuild.failureReasons[element.key].orEmpty())
+            }
+            if (revive.isEmpty()) return@update current
+            val keys = revive.mapTo(mutableSetOf()) { it.key }
+            val revivalEntries = revive.map { element ->
+                val count = (currentBuild.automaticRevives[element.key] ?: 0) + 1
+                StudyBuildJournalEntry(
+                    timestamp = clock(),
+                    element = element,
+                    outcome = StudyBuildJournalOutcome.REVIVED,
+                    attempt = currentBuild.attempts[element.key] ?: 0,
+                    detail = "Automatic Scenes retry $count of $MAX_AUTOMATIC_SCENE_REVIVES scheduled.",
+                )
+            }
+            current.copy(
+                build = currentBuild.copy(
+                    status = StudyBuildStatus.BUILDING,
+                    failed = currentBuild.failed.filterNot { it.key in keys },
+                    failureReasons = currentBuild.failureReasons - keys,
+                    attempts = currentBuild.attempts - keys,
+                    automaticRevives = currentBuild.automaticRevives + revive.associate { element ->
+                        element.key to (currentBuild.automaticRevives[element.key] ?: 0) + 1
+                    },
+                    journal = (currentBuild.journal + revivalEntries).takeLast(StudyBuildQueue.MAX_JOURNAL_ENTRIES),
+                    updatedAt = clock(),
+                ),
+            )
+        }
+    }
+
     private fun isPermanentTalkFailure(reason: String): Boolean =
         listOf("did not produce", "not configured").any { it in reason.lowercase() }
+
+    private fun isPermanentSceneFailure(reason: String): Boolean =
+        "not configured" in reason.lowercase()
 
     private fun apap.oneverandah.api.StudyBuildElementKind.isTalkBuildElement(): Boolean = when (this) {
         StudyBuildElementKind.TALK_WORLD,
@@ -565,6 +634,7 @@ class StudyBuildService(
 
     companion object {
         const val MAX_AUTOMATIC_TALK_REVIVES = 2
+        const val MAX_AUTOMATIC_SCENE_REVIVES = 2
         const val RECOVERY_INTERVAL_MILLIS = 60_000L
     }
 }

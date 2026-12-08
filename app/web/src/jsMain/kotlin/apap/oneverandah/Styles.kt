@@ -647,6 +647,28 @@ object Styles {
     const val studyGardenHint = "study-garden-hint"
     const val studyGardenComplete = "study-garden-complete"
     const val studyGardenAnnouncement = "study-garden-announcement"
+    const val studyScenesShell = "study-scenes-shell"
+    const val studyScenesHeading = "study-scenes-heading"
+    const val studyScenesEyebrow = "study-scenes-eyebrow"
+    const val studyScenesTitle = "study-scenes-title"
+    const val studyScenesHint = "study-scenes-hint"
+    const val studyScenesList = "study-scenes-list"
+    const val studyScenesCard = "study-scenes-card"
+    const val studyScenesCardHeading = "study-scenes-card-heading"
+    const val studyScenesSceneTitle = "study-scenes-scene-title"
+    const val studyScenesSceneCount = "study-scenes-scene-count"
+    const val studyScenesStage = "study-scenes-stage"
+    const val studyScenesImage = "study-scenes-image"
+    const val studyScenesOverlay = "study-scenes-overlay"
+    const val studyScenesBubble = "study-scenes-bubble"
+    const val studyScenesBubbleActive = "study-scenes-bubble-active"
+    const val studyScenesBubbleMarker = "study-scenes-bubble-marker"
+    const val studyScenesBubbleText = "study-scenes-bubble-text"
+    const val studyScenesReplay = "study-scenes-replay"
+    const val studyScenesPlaceholder = "study-scenes-placeholder"
+    const val studyScenesStatus = "study-scenes-status"
+    const val studyScenesRetry = "study-scenes-retry"
+    const val studyScenesPreparing = "study-scenes-preparing"
     const val studyPlayBlock = "study-play-block"
     const val studyPlayDescription = "study-play-description"
     const val studyPlayLine = "study-play-line"
@@ -9893,6 +9915,136 @@ object Styles {
             .${studyWalkStage} { background: linear-gradient(180deg, #315776 0%, #567990 66%, #aaa98d 100%); }
             .${studyWalkStageLabel}, .${studyWalkTapHint} { background: rgba(13, 23, 33, .62); color: #eef5fc; }
             .${studyWalkQuestion}, .${studyWalkWord} { background: rgba(28, 38, 49, .88); color: #f1f5f9; }
+        }
+        .${studyScenesShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            padding: 18px;
+            border: 1px solid rgba(201, 168, 119, .28);
+            border-radius: 24px;
+            background: linear-gradient(155deg, rgba(66, 49, 37, .96), rgba(34, 31, 31, .98));
+            color: #fff3df;
+            box-shadow: inset 0 1px 0 rgba(255, 242, 217, .08), 0 18px 48px rgba(25, 16, 11, .22);
+        }
+        .${studyScenesHeading}, .${studyScenesCardHeading} {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+        }
+        .${studyScenesEyebrow} {
+            color: #d7b989;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: .14em;
+            text-transform: uppercase;
+        }
+        .${studyScenesTitle} { margin: 3px 0 0; color: #fff0d6; font-size: clamp(20px, 3vw, 27px); font-weight: 760; }
+        .${studyScenesHint}, .${studyScenesPreparing} { color: #e0cba9; font-size: 13px; }
+        .${studyScenesList} {
+            display: flex;
+            max-height: 74vh;
+            flex-direction: column;
+            gap: 22px;
+            overflow-y: auto;
+            padding: 2px 6px 6px 2px;
+            overscroll-behavior: contain;
+        }
+        .${studyScenesCard} { display: flex; flex-direction: column; gap: 10px; }
+        .${studyScenesSceneTitle} { margin: 0; color: #fff0d6; font-size: clamp(16px, 2.4vw, 21px); font-weight: 740; }
+        .${studyScenesSceneCount} {
+            padding: 6px 10px;
+            border: 1px solid rgba(231, 205, 166, .24);
+            border-radius: 999px;
+            color: #ead4b2;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        .${studyScenesStage} {
+            position: relative;
+            width: 100%;
+            overflow: hidden;
+            border: 1px solid rgba(246, 221, 183, .28);
+            border-radius: 18px;
+            background: #3c332b;
+            box-shadow: 0 12px 30px rgba(11, 8, 6, .3);
+            isolation: isolate;
+        }
+        .${studyScenesImage} { display: block; width: 100%; height: auto; }
+        .${studyScenesOverlay} { position: absolute; inset: 0; }
+        .${studyScenesBubble} {
+            position: absolute;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            overflow: hidden;
+            padding: clamp(3px, .7vw, 9px);
+            border: 1px solid rgba(255, 255, 255, .86);
+            border-radius: 18px 18px 18px 5px;
+            background: rgba(255, 248, 231, .64);
+            color: #352a20;
+            box-shadow: 0 4px 12px rgba(22, 14, 8, .2);
+            cursor: pointer;
+            transition: transform .16s ease, background .16s ease, box-shadow .16s ease;
+        }
+        .${studyScenesBubble}:hover, .${studyScenesBubbleActive} {
+            z-index: 2;
+            background: rgba(255, 250, 239, .97);
+            box-shadow: 0 8px 24px rgba(22, 14, 8, .34);
+            transform: scale(1.035);
+        }
+        .${studyScenesBubbleMarker} { font-size: clamp(13px, 2.5vw, 25px); line-height: 1; }
+        .${studyScenesBubbleText} {
+            display: -webkit-box;
+            flex: 1;
+            overflow: hidden;
+            font-size: clamp(10px, 1.3vw, 16px);
+            font-weight: 690;
+            line-height: 1.35;
+            text-align: left;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 4;
+        }
+        .${studyScenesReplay} {
+            display: inline-flex;
+            flex: 0 0 auto;
+            align-items: center;
+            justify-content: center;
+            width: clamp(23px, 3vw, 34px);
+            height: clamp(23px, 3vw, 34px);
+            border: 0;
+            border-radius: 50%;
+            background: rgba(126, 87, 47, .12);
+            color: #654624;
+            cursor: pointer;
+        }
+        .${studyScenesPlaceholder}, .${studyScenesStatus} {
+            display: flex;
+            min-height: 170px;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            color: #f0dfc5;
+            text-align: center;
+        }
+        .${studyScenesPlaceholder} { background: radial-gradient(ellipse at 50% 30%, rgba(201, 157, 101, .25), transparent 70%); }
+        .${studyScenesPlaceholder} > span, .${studyScenesStatus} > span { font-size: 36px; }
+        .${studyScenesStatus} { min-height: 260px; border: 1px solid rgba(246, 221, 183, .16); border-radius: 18px; }
+        .${studyScenesStatus} > p { max-width: 560px; margin: 0; line-height: 1.55; }
+        .${studyScenesRetry} {
+            min-height: 38px;
+            padding: 8px 14px;
+            border: 1px solid rgba(238, 210, 170, .42);
+            border-radius: 999px;
+            background: rgba(226, 186, 128, .18);
+            color: #fff0d6;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
         }
         .${studyGardenShell} {
             display: flex;

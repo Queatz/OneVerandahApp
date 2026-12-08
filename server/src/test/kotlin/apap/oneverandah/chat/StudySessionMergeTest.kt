@@ -9,6 +9,9 @@ import apap.oneverandah.api.StudyGarden
 import apap.oneverandah.api.StudyGardenLayout
 import apap.oneverandah.api.StudyGardenTholos
 import apap.oneverandah.api.StudyGardenWorld
+import apap.oneverandah.api.StudyScene
+import apap.oneverandah.api.StudySceneBubble
+import apap.oneverandah.api.StudyScenesWorld
 import apap.oneverandah.api.StudyInspection
 import apap.oneverandah.api.StudyInspectionSentence
 import apap.oneverandah.api.StudyPlayChatMessage
@@ -321,6 +324,36 @@ class StudySessionMergeTest {
         assertEquals(true, merged.session.gardenAttempted)
         assertEquals(null, changedContext.session.gardenWorld)
         assertEquals(false, changedContext.session.gardenAttempted)
+    }
+
+    @Test
+    fun `client saves cannot clear completed Scenes assets and changed context resets them`() {
+        val scenesWorld = StudyScenesWorld(
+            listOf(
+                StudyScene(
+                    id = "scene-1",
+                    title = "Cafe",
+                    description = "A quiet cafe.",
+                    sentenceIndexes = listOf(0),
+                    backgroundImageUrl = "https://img/cafe",
+                    bubbles = listOf(StudySceneBubble("bubble-1", 0, 0.2f, 0.3f, 0.25f, 0.15f)),
+                ),
+            ),
+        )
+        val stored = record(
+            StudySessionResponse("Xin chào.", "vi", emptyList(), scenesWorld = scenesWorld),
+            build = StudyBuildState(status = StudyBuildStatus.COMPLETE),
+        )
+        val staleSave = record(StudySessionResponse("Xin chào.", "vi", emptyList()))
+
+        val merged = StudySessionMerge.mergeClientSave(stored, staleSave)
+        val changedContext = StudySessionMerge.mergeClientSave(
+            stored,
+            record(StudySessionResponse("Xin tạm biệt.", "vi", emptyList())),
+        )
+
+        assertEquals(scenesWorld, merged.session.scenesWorld)
+        assertEquals(null, changedContext.session.scenesWorld)
     }
 
     private fun record(

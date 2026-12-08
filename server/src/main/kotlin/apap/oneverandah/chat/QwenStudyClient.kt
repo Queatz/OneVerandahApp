@@ -25,6 +25,8 @@ import apap.oneverandah.api.StudyWordEmojis
 import apap.oneverandah.api.StudyWordEmojisRequest
 import apap.oneverandah.api.StudyGarden
 import apap.oneverandah.api.StudyGardenLayout
+import apap.oneverandah.api.StudyScene
+import apap.oneverandah.api.StudySceneBubble
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
 import apap.oneverandah.api.StudyNearSynonym
@@ -1536,6 +1538,68 @@ class DashScopeStudyAiClient(
         return QwenStudyGardenParser.parseLayout(content)
     }
 
+    override suspend fun generateStudyScenes(request: StudyScenesPlanRequest): List<StudySceneDesign> {
+        val userContent = buildString {
+            appendLine("Study language: ${languageName(request.textLanguageTag)} (${request.textLanguageTag})")
+            appendLine("Return sentenceIndexes as zero-based indexes into the numbered list below.")
+            appendLine("Study sentences:")
+            request.sentences.forEachIndexed { index, sentence -> appendLine("$index: $sentence") }
+            appendLine()
+            appendLine("Full source text for context:")
+            append(request.text)
+        }
+        val content = complete(
+            systemPrompt = """
+                Analyze the lesson and divide its activities or conversation into 1 to 4 distinct, visually coherent places. Each scene needs a concise unique title, a concrete English visual description, and every relevant zero-based study sentence index. Cover all sentences; reuse an index only when it genuinely belongs in multiple scenes. Do not copy dialogue into the description. Return only JSON as {"scenes":[{"id":"scene-1","title":"...","description":"...","sentenceIndexes":[0,1]}]}; no more than four scenes.
+            """.trimIndent(),
+            userContent = userContent,
+            label = "study scenes plan",
+            model = config.chatHeavyModel,
+            temperature = 0.6,
+            enableThinking = true,
+            includeThinkingFlag = true,
+        )
+        return QwenStudyScenesParser.parsePlan(content)
+    }
+
+    override suspend fun generateStudySceneBubbleLayout(
+        scene: StudyScene,
+        sentences: Map<Int, String>,
+        imageUrl: String,
+    ): List<StudySceneBubble> {
+        val userContent = buildString {
+            appendLine("Scene title: ${scene.title}")
+            appendLine("Scene description: ${scene.description}")
+            appendLine("Study sentences and their exact zero-based indexes:")
+            sentences.forEach { (index, sentence) -> appendLine("$index: $sentence") }
+            appendLine()
+            append("Inspect the attached background illustration and place one readable bubble for each listed sentence.")
+        }
+        val multimodalContent = buildJsonArray {
+            add(buildJsonObject {
+                put("type", "text")
+                put("text", userContent)
+            })
+            add(buildJsonObject {
+                put("type", "image_url")
+                put("image_url", buildJsonObject { put("url", imageUrl) })
+            })
+        }
+        val content = complete(
+            systemPrompt = """
+                You are laying out interactive, app-rendered speech bubbles on a static isometric scene illustration. Inspect the provided image. Return only JSON as {"bubbles":[{"id":"bubble-1","sentenceIndex":0,"x":0.2,"y":0.2,"width":0.25,"height":0.14}]}. x/y are normalized top-left coordinates and width/height are normalized dimensions, all in [0,1]. Place every requested sentence once, keep each rectangle inside the image, avoid covering faces or important landmarks, and separate bubbles clearly. The image is background art only: do not infer any text or bubbles from it.
+            """.trimIndent(),
+            userContent = userContent,
+            userContentElement = multimodalContent,
+            label = "study scene vision layout",
+            model = config.visionModel,
+            temperature = 0.2,
+            enableThinking = false,
+            requestTimeoutMillis = 120_000L,
+        )
+        return QwenStudyScenesParser.parseBubbleLayout(content, scene)
+    }
+
     override suspend fun generateStudySessionName(text: String, languageTag: String): String {
         val content = complete(
             systemPrompt = """
@@ -2340,6 +2404,7 @@ class DashScopeStudyAiClient(
     private suspend fun complete(
         systemPrompt: String,
         userContent: String,
+        userContentElement: JsonElement? = null,
         label: String,
         temperature: Double = 0.2,
         model: String = config.chatModel,
@@ -2364,7 +2429,7 @@ class DashScopeStudyAiClient(
                     add(
                         buildJsonObject {
                             put("role", "user")
-                            put("content", userContent)
+                            put("content", userContentElement ?: JsonPrimitive(userContent))
                         },
                     )
                 },
@@ -2379,7 +2444,7 @@ class DashScopeStudyAiClient(
             model,
             thinkingEnabled,
             systemPrompt.length,
-            userContent.length,
+            userContentElement?.toString()?.length ?: userContent.length,
         )
         val responseText = withTransientHttpRetry(label) { attempt ->
             val attemptAt = System.nanoTime()
