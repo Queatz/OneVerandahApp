@@ -1217,6 +1217,108 @@ class StudyMeshEngineTest {
     }
 
     @Test
+    fun anObjectGlossNeverRestatesTheVerb() {
+        val reported = restatingGlossWorld("bathe", "warm water", "bathe with warm water")
+        assertEquals("Will not bathe with warm water", reported.gloss(restatingGlossState))
+        val drink = restatingGlossWorld("drink", "warm water", "drink warm water", verbSurface = "သောက်")
+        assertEquals("Will not drink warm water", drink.gloss(restatingGlossState))
+        val plain = restatingGlossWorld("bathe", "bathe with warm water", null)
+        assertEquals("Will not bathe with warm water", plain.gloss(restatingGlossState))
+    }
+
+    @Test
+    fun anEmptyOverrideSilencesATiedObject() {
+        val blank = restatingGlossWorld("bathe", "water", "")
+        assertEquals("Will not bathe", blank.gloss(restatingGlossState))
+        val whole = restatingGlossWorld("bathe", "water", "bathe")
+        assertEquals("Will not bathe", whole.gloss(restatingGlossState))
+    }
+
+    @Test
+    fun anObjectThatMerelyEndsInTheVerbsWordIsKept() {
+        val water = restatingGlossWorld("water", "warm water", null, verbSurface = "ရေလောင်း")
+        assertEquals("Will not water warm water", water.gloss(restatingGlossState))
+        val walk = restatingGlossWorld("take", "a walk", null, verbSurface = "ယူ")
+        assertEquals("Will not take a walk", walk.gloss(restatingGlossState))
+    }
+
+    @Test
+    fun theVerbShareIsRemovedInAnUnspacedLearnerScript() {
+        val engine = restatingGlossWorld(
+            verbGloss = "入浴する",
+            objectGloss = "温水",
+            override = "入浴する温水",
+            pattern = "[{subject}]{verb}[{object}]",
+            negative = "{v}ない",
+        )
+        assertEquals("入浴するない温水", engine.gloss(restatingGlossState))
+    }
+
+    private val restatingGlossState =
+        StudyMeshSlots(verb = "bathe", objectSlot = "warm", mood = StudyMeshMood.WILL, neg = true)
+
+    /**
+     * The reported shape: a tied noun split off the verb, and a generated object whose
+     * verb-specific gloss restates the verb. The learner-language wording is a parameter so
+     * one rule is exercised in both a spaced and an unspaced script.
+     */
+    private fun restatingGlossWorld(
+        verbGloss: String,
+        objectGloss: String,
+        override: String?,
+        pattern: String = "[{subject} ]{verb}[ {object}]",
+        negative: String = "will not {v}",
+        verbSurface: String = "ချိုး",
+    ) = StudyMeshEngine(
+        StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                StudyMeshSeed(
+                    id = "my-0",
+                    raw = "ရေချိုးမယ်။",
+                    gloss = "I will bathe.",
+                    sentenceIndex = 0,
+                    slots = StudyMeshSlots(verb = "bathe", objectSlot = "ye", mood = StudyMeshMood.WILL),
+                    chunks = listOf(
+                        StudyMeshChunk("ရေ", null, StudyMeshRole.OBJECT, "ye"),
+                        StudyMeshChunk(verbSurface, null, StudyMeshRole.VERB, "bathe"),
+                        StudyMeshChunk("မယ်", null, StudyMeshRole.PARTICLE, verbMarker = true),
+                        StudyMeshChunk("။", null, StudyMeshRole.PUNCT),
+                    ),
+                ),
+            ),
+            lexicon = listOf(
+                StudyMeshWord("ye", "ရေ", null, "water", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("bathe", verbSurface, null, verbGloss, StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+                StudyMeshWord(
+                    "warm", "ရေပူ", null, objectGloss, StudyMeshRole.OBJECT, StudyMeshWordSource.GENERATED,
+                    glossByVerb = if (override == null) emptyMap() else mapOf("bathe" to override),
+                ),
+            ),
+            grammar = listOf(
+                StudyMeshGrammarCard(
+                    wordId = "bathe",
+                    note = "",
+                    glossCells = listOf(StudyMeshRealization(verbGloss, mood = StudyMeshMood.PRESENT, neg = false)),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}မယ်", mood = StudyMeshMood.WILL, neg = false),
+                    StudyMeshRealization("မ{v}ဘူး", mood = StudyMeshMood.WILL, neg = true),
+                ),
+                glossCells = listOf(StudyMeshRealization(negative, mood = StudyMeshMood.WILL, neg = true)),
+                punctuation = "။",
+                glossPatterns = listOf(StudyMeshGlossPattern(pattern)),
+            ),
+            glossHints = StudyMeshGlossHints(moods = mapOf("will" to "will")),
+            expanded = true,
+            paradigmReady = true,
+            grammarReady = true,
+        ),
+    )
+
+    @Test
     fun attestedCellsComeFromTheWholeVerbComplex() {
         val world = StudyMeshFixtures.burmeseProgressive()
         val fused = studyMeshAttestedCells(world).single()

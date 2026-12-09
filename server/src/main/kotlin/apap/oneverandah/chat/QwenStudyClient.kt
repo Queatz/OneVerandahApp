@@ -3071,7 +3071,7 @@ class DashScopeStudyAiClient(
         - transitive is true only for verbs that can take an object.
         - accepts lists short semantic category names a verb allows as its object; classes lists the categories an object word belongs to. Use the same names on both sides so incompatible pairs can be rejected. Leave both empty when unsure.
         - moods on a time word lists the moods it is compatible with; empty means any mood.
-        - glossByVerb on an object word overrides its learner-language gloss for a specific verb id when the natural translation differs.
+        - glossByVerb on an object word overrides its learner-language gloss for a specific verb id when the natural translation differs. Give only the object's own share of the meaning, never the verb's: "with warm water", not "bathe with warm water", because the sentence skeleton already supplies the verb. Use an empty string when the verb's translation already covers the object, as a tied object often is (ရေ in ရေချိုး "bathe").
         - realizations are the whole verb forms this sentence proves. Each entry has this shape: $meshRealizationDoc
         - Give one entry for the form the sentence actually uses, and one for its opposite-polarity counterpart in the same mood if you know it. Write the entire form as one template, whatever shape this language uses: a two-sided circumfix looks like "ge{v}t", a separate-word auxiliary chain like "did not {v}", a fused ending like "{v}yor", and an irregular whole word like "ate". Never split one form into several entries and never emit a bare marker with no hole.
         - {v} is filled with the verb's citation form unchanged. Whenever that substitution would not reproduce the observed word, write the observed word as a hole-free template instead: "хочу" not "{v}у", "пришёл" not "{v}ёл", "食べます" not "{v}ます". A hole-free entry is REQUIRED for every observed form whose stem the language mutates.
@@ -3089,7 +3089,7 @@ class DashScopeStudyAiClient(
         - transitive is true only for verbs that can take an object; add both transitive and intransitive verbs where useful.
         - accepts on a verb and classes on an object use the same short semantic category names; reuse the categories already present in the supplied words so a new object only pairs with verbs that accept it.
         - moods on a time word lists the moods it fits (for example a future-only time word); empty means any mood.
-        - glossByVerb on an object overrides its learner-language gloss for a specific supplied verb id when the natural translation differs.
+        - glossByVerb on an object overrides its learner-language gloss for a specific supplied verb id when the natural translation differs. Give only the object's own share of the meaning, never the verb's: "with warm water", not "bathe with warm water", because the sentence skeleton already supplies the verb. Use an empty string when the verb's translation already covers the object.
         - ids are short slugs prefixed gen- and unique within this response.
         - If nothing sensible can be added, return {"words":[]}.
     """.trimIndent()

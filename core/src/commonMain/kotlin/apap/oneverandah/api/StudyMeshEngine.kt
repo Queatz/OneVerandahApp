@@ -220,7 +220,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         val values = mapOf(
             "time" to normalized.time?.let { wordsById[it]?.gloss }.orEmpty(),
             "subject" to normalized.subject?.let { wordsById[it]?.gloss }.orEmpty(),
-            "object" to objectGloss(normalized),
+            "object" to objectGloss(normalized, cell),
             "verb" to verbGloss(normalized, cell),
             "soft" to if (normalized.soft && cell?.soft == null) softGlossLabel() else "",
         )
@@ -777,9 +777,47 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
 
     private fun softGlossLabel(): String = world.glossHints.soft
 
-    private fun objectGloss(state: StudyMeshSlots): String {
+    private fun objectGloss(state: StudyMeshSlots, cell: StudyMeshRealization?): String {
         val word = wordsById[state.objectSlot] ?: return ""
-        return word.glossByVerb[state.verb]?.takeIf { it.isNotBlank() } ?: word.gloss
+        val override = word.glossByVerb[state.verb]
+        // A declared-but-empty override says the object adds nothing here: a tied or cognate
+        // object the learner language already carries inside the verb ("bathe" for ရေချိုး).
+        if (override != null && override.isBlank()) return ""
+        return slotLocalGloss(override ?: word.gloss, state, cell)
+    }
+
+    /**
+     * A slot says only its own share of the meaning. The skeleton already spells the verb, so a
+     * gloss that opens by restating it ("bathe with warm water" for warm water) would say it
+     * twice. The verb's share is removed, leaving the residue ("with warm water"); a gloss that
+     * is nothing but the verb leaves the slot silent. Only a leading restatement is removed, so
+     * an object that merely ends in the verb's word ("warm water" for a verb "water") is kept.
+     */
+    private fun slotLocalGloss(gloss: String, state: StudyMeshSlots, cell: StudyMeshRealization?): String {
+        val verb = wordsById[state.verb] ?: return gloss
+        val meanings = buildList {
+            add(verbGloss(state, cell))
+            add(verbPhrase(state, verb))
+            add(verb.gloss)
+            glossCells.filter { it.wordId == state.verb }.forEach {
+                add(it.template.replace(STUDY_MESH_VERB_HOLE, verb.gloss).replace(STUDY_MESH_BASE_HOLE, verb.gloss))
+            }
+        }.filter { it.isNotBlank() }.distinct().sortedByDescending { it.length }
+        val trimmed = gloss.trim()
+        meanings.forEach { meaning ->
+            if (!trimmed.startsWith(meaning)) return@forEach
+            val end = meaning.length
+            if (!glossWordEnds(trimmed, end)) return@forEach
+            return trimmed.substring(end).trim()
+        }
+        return gloss
+    }
+
+    /** In a script that marks no word boundaries with spaces, a substring is already a word. */
+    private fun glossWordEnds(text: String, end: Int): Boolean {
+        val next = text.getOrNull(end) ?: return true
+        if (next.isWhitespace() || next in GLOSS_CLOSING_PUNCTUATION) return true
+        return text.none { it.isWhitespace() }
     }
 
     /**
