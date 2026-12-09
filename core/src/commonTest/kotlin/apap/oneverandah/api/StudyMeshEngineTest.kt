@@ -1567,6 +1567,70 @@ class StudyMeshEngineTest {
     }
 
     @Test
+    fun constellationEdgesJoinWordsThatShareASeed() {
+        val nodes = japanese.constellationNodes(limit = 8)
+        val joined = japanese.constellationEdges(nodes)
+            .map { (a, b) -> nodes[a].wordId to nodes[b].wordId }
+            .toSet()
+
+        assertEquals(
+            setOf(
+                "watashi" to "gohan", "watashi" to "taberu", "gohan" to "taberu",
+                "watashi" to "kinou", "gohan" to "kinou", "taberu" to "kinou",
+            ),
+            joined,
+        )
+    }
+
+    @Test
+    fun everyConstellationEdgeIsAttestedBySomeSeed() {
+        engines.forEach { engine ->
+            val nodes = engine.constellationNodes(limit = 8)
+            val attested = engine.seeds.map { studyMeshWordsIn(it.slots) }
+            engine.constellationEdges(nodes).forEach { (a, b) ->
+                val from = nodes[a].wordId
+                val to = nodes[b].wordId
+                assertTrue(
+                    attested.any { from in it && to in it },
+                    "no seed carries both $from and $to",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun constellationEdgesSkipWordsTheNodeCapDropped() {
+        val nodes = japanese.constellationNodes(limit = 3)
+        assertEquals(listOf("watashi", "gohan", "taberu"), nodes.map { it.wordId })
+
+        val edges = japanese.constellationEdges(nodes)
+
+        assertEquals(3, edges.size)
+        assertTrue(edges.all { (a, b) -> a < b })
+    }
+
+    @Test
+    fun embeddedSeedsStillAttestCoOccurrence() {
+        val world = StudyMeshFixtures.japanese()
+        val embedded = world.copy(seeds = world.seeds.map { if (it.id == "ja-3") it.copy(embedded = true) else it })
+        val nodes = japanese.constellationNodes(limit = 8)
+
+        assertEquals(
+            japanese.constellationEdges(nodes),
+            StudyMeshEngine(embedded).constellationEdges(nodes),
+        )
+    }
+
+    @Test
+    fun aWorldOfSingleWordSeedsHasNoEdges() {
+        val world = StudyMeshFixtures.japanese()
+        val lonely = world.copy(seeds = world.seeds.map { it.copy(slots = StudyMeshSlots(verb = "taberu")) })
+        val engine = StudyMeshEngine(lonely)
+
+        assertEquals(emptyList(), engine.constellationEdges(engine.constellationNodes(limit = 8)))
+    }
+
+    @Test
     fun stateKeyIsStableAndOrderIndependent() {
         val a = StudyMeshSlots(subject = "watashi", verb = "taberu", objectSlot = "gohan")
         val b = StudyMeshSlots(objectSlot = "gohan", verb = "taberu", subject = "watashi")

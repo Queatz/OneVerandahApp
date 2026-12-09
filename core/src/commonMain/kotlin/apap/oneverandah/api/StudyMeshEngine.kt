@@ -567,23 +567,20 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         }
     }
 
-    /** Faint nearest-neighbour edges, deduplicated and index-based for cheap canvas drawing. */
+    /**
+     * Words that share a study-text seed, deduplicated and index-based for cheap canvas drawing.
+     * An embedded seed still attests its words travelling together; only its tweaks are withheld.
+     */
     fun constellationEdges(nodes: List<StudyMeshNode>): List<Pair<Int, Int>> {
+        val indexByWordId = nodes.withIndex().associate { (index, node) -> node.wordId to index }
         val edges = LinkedHashSet<Pair<Int, Int>>()
-        nodes.forEachIndexed { index, node ->
-            var best = -1
-            var bestDistance = Float.MAX_VALUE
-            nodes.forEachIndexed { otherIndex, other ->
-                if (otherIndex == index) return@forEachIndexed
-                val dx = node.x - other.x
-                val dy = node.y - other.y
-                val distance = dx * dx + dy * dy
-                if (distance < bestDistance) {
-                    bestDistance = distance
-                    best = otherIndex
+        world.seeds.forEach { seed ->
+            val present = studyMeshWordsIn(seed.slots).mapNotNull { indexByWordId[it] }
+            present.forEachIndexed { order, from ->
+                present.drop(order + 1).forEach { to ->
+                    edges += if (from < to) from to to else to to from
                 }
             }
-            if (best >= 0) edges += if (index < best) index to best else best to index
         }
         return edges.toList()
     }

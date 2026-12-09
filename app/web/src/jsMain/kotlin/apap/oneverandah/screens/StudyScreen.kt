@@ -105,6 +105,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -3103,12 +3104,12 @@ private fun StudySessionContent(
                     buildState = talkBuildState,
                     strings = strings.chatMesh,
                     onSpeak = { phrase ->
-                        scope.launch {
-                            val speech = runCatching {
-                                loadStudySpeech(SpeechRequest(phrase, session.textLanguageTag))
-                            }.getOrNull() ?: return@launch
-                            playAudio(StudyAudioCache.dataUrl(speech))
-                        }
+                        val speech = runCatching {
+                            loadStudySpeech(SpeechRequest(phrase, session.textLanguageTag))
+                        }.getOrNull() ?: return@StudyMeshTab
+                        // The mesh cancels this call when the specimen moves on; a late clip must not play.
+                        if (!currentCoroutineContext().isActive) return@StudyMeshTab
+                        playAudio(StudyAudioCache.dataUrl(speech))
                     },
                     onRetry = onRetryMesh,
                 )

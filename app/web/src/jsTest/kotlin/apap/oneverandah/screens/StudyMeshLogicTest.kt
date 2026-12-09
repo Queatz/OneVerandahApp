@@ -17,9 +17,11 @@ import apap.oneverandah.api.StudyMeshRealization
 import apap.oneverandah.api.StudyMeshRole
 import apap.oneverandah.api.StudyMeshSeed
 import apap.oneverandah.api.StudyMeshSlots
+import apap.oneverandah.api.StudyMeshTweakKind
 import apap.oneverandah.api.StudyMeshWord
 import apap.oneverandah.api.StudyMeshWordSource
 import apap.oneverandah.api.StudyMeshWorld
+import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -128,6 +130,87 @@ class StudyMeshLogicTest {
             assertEquals(Styles.studyMeshRoleParticle, studyMeshChipRoleClass(it))
         }
         assertNull(studyMeshChipRoleClass("unknown"))
+    }
+
+    @Test
+    fun `a star owns the slot move its chip owns`() {
+        val stars = studyMeshStarTweaks(engine.getTweaks(firstSeed.slots))
+
+        assertEquals(setOf("i", "she", "eat", "rice", "bread"), stars.keys)
+        assertEquals("object:replace:bread", stars.getValue("bread").code)
+        assertTrue(stars.getValue("rice").selected)
+        assertFalse(stars.getValue("bread").selected)
+    }
+
+    @Test
+    fun `moods negations and slot removals own no star`() {
+        val negated = firstSeed.slots.copy(neg = true)
+        val groups = engine.getTweaks(negated)
+        val stars = studyMeshStarTweaks(groups)
+
+        assertTrue(groups.flatMap { it.tweaks }.any { it.code == "negation:remove" })
+        assertTrue(groups.flatMap { it.tweaks }.any { it.code == "object:remove" })
+        assertEquals(setOf("i", "she", "eat", "rice", "bread"), stars.keys)
+        assertTrue(stars.values.all { it.kind != StudyMeshTweakKind.REMOVE })
+    }
+
+    @Test
+    fun `a verb that cannot take the current object owns no star`() {
+        val world = studyMeshTestWorld()
+        val intransitive = world.copy(
+            lexicon = world.lexicon + StudyMeshWord(
+                "sleep", "sleep", null, "sleep", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED,
+            ),
+        )
+        val withSleep = StudyMeshEngine(intransitive)
+
+        val stars = studyMeshStarTweaks(withSleep.getTweaks(withSleep.firstSeed!!.slots))
+
+        assertFalse("sleep" in stars)
+        assertTrue("eat" in stars)
+    }
+
+    @Test
+    fun `an embedded seed leaves every star inert`() {
+        val world = studyMeshTestWorld()
+        val embedded = world.copy(seeds = world.seeds.map { it.copy(embedded = true) })
+        val engine = StudyMeshEngine(embedded)
+
+        assertEquals(emptyMap(), studyMeshStarTweaks(engine.getTweaks(engine.firstSeed!!.slots)))
+    }
+
+    @Test
+    fun `a word id carrying a colon stays whole`() {
+        val world = studyMeshTestWorld()
+        val colons = world.copy(
+            lexicon = world.lexicon.map { if (it.id == "bread") it.copy(id = "gen:bread") else it },
+        )
+        val engine = StudyMeshEngine(colons)
+
+        val stars = studyMeshStarTweaks(engine.getTweaks(engine.firstSeed!!.slots))
+
+        assertEquals("object:replace:gen:bread", stars.getValue("gen:bread").code)
+    }
+
+    @Test
+    fun `a still constellation keeps every star on its dot`() {
+        (0 until 20).forEach { frame ->
+            assertEquals(0.0 to 0.0, studyMeshDrift(3, frame * 7, animated = false))
+        }
+    }
+
+    @Test
+    fun `drift stays inside its radius and neighbours are out of phase`() {
+        var outOfPhase = false
+        (0 until 200).forEach { frame ->
+            (0 until 8).forEach { index ->
+                val (x, y) = studyMeshDrift(index, frame, animated = true)
+                assertTrue(abs(x) <= STUDY_MESH_DRIFT_RADIUS, "drift must never leave the dot's neighbourhood")
+                assertTrue(abs(y) <= STUDY_MESH_DRIFT_RADIUS)
+            }
+            if (studyMeshDrift(0, frame, animated = true) != studyMeshDrift(1, frame, animated = true)) outOfPhase = true
+        }
+        assertTrue(outOfPhase, "two stars must not march in lockstep")
     }
 
     @Test

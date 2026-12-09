@@ -147,6 +147,264 @@ class StudyMeshTabTest {
         }
     }
 
+    private fun HTMLElement.star(wordId: String): HTMLElement = assertNotNull(
+        querySelector(".${Styles.studyMeshStar}[data-word-id='$wordId']") as? HTMLElement,
+    )
+
+    @Test
+    fun `every word gets a star over a decorative canvas`() {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val sky = assertNotNull(element.querySelector(".${Styles.studyMeshSky}") as? HTMLElement)
+            assertEquals("group", sky.getAttribute("role"))
+            assertEquals(strings.chatMesh.title, sky.getAttribute("aria-label"))
+            assertEquals(1, sky.querySelectorAll(".${Styles.studyMeshCanvas}[aria-hidden='true']").length)
+            assertEquals(5, sky.querySelectorAll(".${Styles.studyMeshStar}").length)
+            listOf("i", "she", "eat", "rice", "bread").forEach { wordId ->
+                val star = element.star(wordId)
+                assertEquals("button", star.getAttribute("role"))
+                assertEquals("0", star.getAttribute("tabindex"))
+            }
+            assertEquals("bread: bread", element.star("bread").getAttribute("aria-label"))
+            assertEquals("true", element.star("rice").getAttribute("aria-pressed"))
+            assertEquals("false", element.star("bread").getAttribute("aria-pressed"))
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `tapping a star moves its slot exactly as the chip does`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            element.star("bread").click()
+            settle()
+            assertEquals("I eat bread.", element.specimen())
+            assertEquals(listOf("I eat rice.", "I eat bread."), element.trail())
+            assertEquals("true", element.star("bread").getAttribute("aria-pressed"))
+            assertFalse(element.button(strings.chatMesh.undo).disabled)
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `hovering a star previews and leaving restores the sentence`() = MainScope().promise {
+        val element = host()
+        val spoken = mutableListOf<String>()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { spoken += it },
+                onRetry = { },
+            )
+        }
+        try {
+            val bread = element.star("bread")
+            bread.dispatchEvent(Event("pointerenter"))
+            settle()
+            assertEquals("I eat bread.", element.specimen())
+            assertEquals(listOf("I eat rice."), element.trail())
+            delay(STUDY_MESH_PREVIEW_SPEECH_MS + 60)
+            assertEquals(listOf("I eat bread."), spoken, "a hovered sentence is spoken too")
+
+            bread.dispatchEvent(Event("pointerleave"))
+            settle()
+            assertEquals("I eat rice.", element.specimen())
+            assertEquals(1, spoken.size, "leaving must not say the old sentence again")
+
+            // A touch compatibility event must not strand a preview after the finger lifts.
+            val touch = Event("pointerenter")
+            touch.asDynamic().pointerType = "touch"
+            bread.dispatchEvent(touch)
+            settle()
+            assertEquals("I eat rice.", element.specimen())
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `a word the sentence cannot take is dim and inert`() = MainScope().promise {
+        val world = studyMeshTestWorld()
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(
+                    world = world.copy(
+                        lexicon = world.lexicon + StudyMeshWord(
+                            "sleep", "sleep", null, "sleep", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED,
+                        ),
+                    ),
+                ),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val sleep = element.star("sleep")
+            assertTrue(sleep.classList.contains(Styles.studyMeshStarInert))
+            assertEquals("true", sleep.getAttribute("aria-disabled"))
+            assertEquals("-1", sleep.getAttribute("tabindex"))
+
+            sleep.click()
+            settle()
+            assertEquals("I eat rice.", element.specimen())
+            assertEquals(listOf("I eat rice."), element.trail())
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `holding a star previews and swallows the trailing click`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val bread = element.star("bread")
+            bread.dispatchEvent(Event("pointerdown"))
+            delay(STUDY_MESH_LONG_PRESS_MS.toLong() + 120)
+            assertEquals("I eat bread.", element.specimen())
+            assertEquals(listOf("I eat rice."), element.trail())
+
+            bread.click()
+            bread.dispatchEvent(Event("pointerup"))
+            settle()
+            assertEquals("I eat rice.", element.specimen())
+            assertEquals(listOf("I eat rice."), element.trail())
+
+            bread.click()
+            settle()
+            assertEquals("I eat bread.", element.specimen())
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `a star drifts with the dot it covers`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            var drifted = false
+            repeat(20) {
+                delay(40)
+                if (element.star("bread").style.getPropertyValue("transform").contains("px")) drifted = true
+            }
+            assertTrue(drifted, "the star must follow its dot instead of sitting at the resting place")
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `a pointer that only sweeps the stars says nothing`() = MainScope().promise {
+        val element = host()
+        val spoken = mutableListOf<String>()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { spoken += it },
+                onRetry = { },
+            )
+        }
+        try {
+            settle()
+            val bread = element.star("bread")
+            bread.dispatchEvent(Event("pointerenter"))
+            delay(80)
+            bread.dispatchEvent(Event("pointerleave"))
+            val she = element.star("she")
+            she.dispatchEvent(Event("pointerenter"))
+            delay(80)
+            she.dispatchEvent(Event("pointerleave"))
+            settle()
+            assertEquals(emptyList(), spoken, "a sweep must not queue one utterance per star")
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `audio that loads after the specimen moved on never plays`() = MainScope().promise {
+        val element = host()
+        val played = mutableListOf<String>()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { phrase ->
+                    delay(200)
+                    played += phrase
+                },
+                onRetry = { },
+            )
+        }
+        try {
+            val bread = element.star("bread")
+            bread.dispatchEvent(Event("pointerenter"))
+            delay(STUDY_MESH_PREVIEW_SPEECH_MS + 50)
+            bread.dispatchEvent(Event("pointerleave"))
+            delay(400)
+            assertEquals(emptyList(), played, "the preview was abandoned before its audio arrived")
+
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:bread']") as HTMLButtonElement).click()
+            delay(400)
+            assertEquals(listOf("I eat bread."), played, "a sentence still on screen does play")
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
     @Test
     fun `tapping a tweak changes one slot and undo redo walk the trail`() = MainScope().promise {
         val element = host()
@@ -243,7 +501,7 @@ class StudyMeshTabTest {
     }
 
     @Test
-    fun `every sentence change is spoken and previews stay silent`() = MainScope().promise {
+    fun `every sentence change is spoken and a settled preview is spoken once`() = MainScope().promise {
         val element = host()
         val spoken = mutableListOf<String>()
         val composition = renderComposable(root = element) {
@@ -260,6 +518,7 @@ class StudyMeshTabTest {
             assertEquals(emptyList(), spoken, "opening the tab must not speak over the learner")
 
             (element.querySelector(".${Styles.studyMeshControl}[aria-label='${strings.chatMesh.speak}']") as HTMLButtonElement).click()
+            settle()
             assertEquals(listOf("I eat rice."), spoken)
 
             (element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:bread']") as HTMLButtonElement).click()
@@ -276,9 +535,15 @@ class StudyMeshTabTest {
             chip.dispatchEvent(Event("pointerdown"))
             delay(STUDY_MESH_LONG_PRESS_MS.toLong() + 120)
             assertEquals("I do not eat rice.", element.specimen())
+            delay(STUDY_MESH_PREVIEW_SPEECH_MS + 60)
+            assertEquals(
+                listOf("I eat rice.", "I eat bread.", "I eat rice.", "I do not eat rice."),
+                spoken,
+                "a preview held long enough is worth saying",
+            )
             chip.dispatchEvent(Event("pointerup"))
             settle()
-            assertEquals(3, spoken.size, "a preview is not a sentence change")
+            assertEquals(4, spoken.size, "restoring the committed sentence is not news")
         } finally {
             composition.dispose()
             element.remove()
@@ -372,7 +637,7 @@ class StudyMeshTabTest {
             (element.querySelector(".${Styles.studyMeshChip}[data-code='negation:add']") as HTMLButtonElement).click()
             settle()
             fun background(className: String): String {
-                val node = assertNotNull(element.querySelector(".$className") as? HTMLElement)
+                val node = assertNotNull(specimen.querySelector(".$className") as? HTMLElement)
                 return window.getComputedStyle(node).backgroundColor
             }
             listOf(Styles.studyMeshRoleSubject, Styles.studyMeshRoleVerb, Styles.studyMeshRoleParticle)

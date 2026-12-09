@@ -674,7 +674,11 @@ object Styles {
     const val studyMeshEyebrow = "study-mesh-eyebrow"
     const val studyMeshTitle = "study-mesh-title"
     const val studyMeshHint = "study-mesh-hint"
+    const val studyMeshSky = "study-mesh-sky"
     const val studyMeshCanvas = "study-mesh-canvas"
+    const val studyMeshStar = "study-mesh-star"
+    const val studyMeshStarInert = "study-mesh-star-inert"
+    const val studyMeshStarPreview = "study-mesh-star-preview"
     const val studyMeshStudySet = "study-mesh-study-set"
     const val studyMeshSeedChip = "study-mesh-seed-chip"
     const val studyMeshSeedChipActive = "study-mesh-seed-chip-active"
@@ -10143,6 +10147,20 @@ object Styles {
         }
         .${studyMeshTitle} { color: #eef2ff; font-size: clamp(18px, 3vw, 25px); font-weight: 760; line-height: 1.2; }
         .${studyMeshHint} { color: #b9c4de; font-size: 13px; line-height: 1.5; }
+        .${studyMeshSky} { position: relative; }
+        .${studyMeshStar} {
+            position: absolute;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        .${studyMeshStar}:not(.${studyMeshStarInert}):hover, .${studyMeshStarPreview} {
+            box-shadow: 0 0 0 2px var(--mesh-ink, #e6ecf8);
+        }
+        .${studyMeshStar}:focus-visible { outline: 3px solid var(--mesh-ink, #e6ecf8); outline-offset: 2px; }
+        .${studyMeshStarInert} { cursor: default; }
         .${studyMeshCanvas} {
             display: block;
             width: 100%;

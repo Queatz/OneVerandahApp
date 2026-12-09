@@ -3,6 +3,7 @@ package apap.oneverandah.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -11,13 +12,17 @@ import apap.oneverandah.Styles
 import apap.oneverandah.api.StudyMeshEngine
 import apap.oneverandah.api.StudyMeshNode
 import apap.oneverandah.api.StudyMeshRole
+import apap.oneverandah.api.StudyMeshTweak
 import apap.oneverandah.api.StudyMeshWordSource
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.jetbrains.compose.web.attributes.ref
 import org.jetbrains.compose.web.dom.Canvas
+import org.jetbrains.compose.web.dom.Div
 import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -26,7 +31,14 @@ internal const val STUDY_MESH_NODE_LIMIT = 64
 internal const val STUDY_MESH_LOW_END_NODE_LIMIT = 32
 internal const val STUDY_MESH_PULSE_FRAMES = 30
 private const val STUDY_MESH_DRIFT_SPEED = 0.011
-private const val STUDY_MESH_DRIFT_RADIUS = 0.007
+internal const val STUDY_MESH_DRIFT_RADIUS = 0.007
+
+/** Normalized offset of a node from its resting place; the canvas dot and its star must share it. */
+internal fun studyMeshDrift(index: Int, frame: Int, animated: Boolean): Pair<Double, Double> {
+    if (!animated) return 0.0 to 0.0
+    return sin(frame * STUDY_MESH_DRIFT_SPEED + index) * STUDY_MESH_DRIFT_RADIUS to
+        cos(frame * STUDY_MESH_DRIFT_SPEED + index * 1.7) * STUDY_MESH_DRIFT_RADIUS
+}
 
 internal fun studyMeshRoleColor(role: StudyMeshRole): String = when (role) {
     StudyMeshRole.TIME -> "#a9d3f0"
@@ -54,6 +66,7 @@ internal fun drawStudyMeshConstellationFrame(
     nodes: List<StudyMeshNode>,
     edges: List<Pair<Int, Int>>,
     activeWordIds: List<String>,
+    reachableWordIds: Set<String>,
     frame: Int,
     pulseAge: Int,
     animated: Boolean,
@@ -62,8 +75,7 @@ internal fun drawStudyMeshConstellationFrame(
     if (nodes.isEmpty()) return
     val scale = (min(width, height) / 220.0).coerceAtLeast(0.5)
     val positions = nodes.mapIndexed { index, node ->
-        val driftX = if (animated) sin(frame * STUDY_MESH_DRIFT_SPEED + index) * STUDY_MESH_DRIFT_RADIUS else 0.0
-        val driftY = if (animated) cos(frame * STUDY_MESH_DRIFT_SPEED + index * 1.7) * STUDY_MESH_DRIFT_RADIUS else 0.0
+        val (driftX, driftY) = studyMeshDrift(index, frame, animated)
         (node.x + driftX) * width to (node.y + driftY) * height
     }
     val activeIndices = activeWordIds.mapNotNull { wordId ->
@@ -102,9 +114,14 @@ internal fun drawStudyMeshConstellationFrame(
         val point = positions[index]
         val studyText = node.source == StudyMeshWordSource.STUDY_TEXT
         val active = index in activeIndices
+        val reachable = node.wordId in reachableWordIds
         val radius = (if (studyText) 5.4 else 3.2) * scale
         context.save()
-        context.globalAlpha = if (studyText) 1.0 else 0.55
+        context.globalAlpha = when {
+            !reachable -> 0.22
+            studyText -> 1.0
+            else -> 0.55
+        }
         context.fillStyle = studyMeshRoleColor(node.role)
         if (active) {
             context.shadowColor = studyMeshRoleColor(node.role)
@@ -129,6 +146,7 @@ internal fun drawStudyMeshConstellationFrame(
 
         context.save()
         context.globalAlpha = when {
+            !reachable -> 0.28
             active -> 0.95
             studyText -> 0.66
             else -> 0.5
@@ -148,8 +166,15 @@ internal fun StudyMeshConstellation(
     activeWordIds: List<String>,
     morphNonce: Int,
     label: String,
+    tweaksByWordId: Map<String, StudyMeshTweak>,
+    previewCode: String?,
+    onApply: (StudyMeshTweak) -> Unit,
+    onPreview: (String) -> Unit,
+    onPreviewEnd: (String) -> Unit,
 ) {
     var canvas by remember { mutableStateOf<HTMLCanvasElement?>(null) }
+    // Plain map, not snapshot state: the frame loop reads it without provoking recomposition.
+    val starElements = remember { mutableMapOf<String, HTMLElement>() }
     var lowEnd by remember { mutableStateOf(false) }
     val reducedMotion = remember { window.matchMedia("(prefers-reduced-motion: reduce)").matches }
     val fpsMonitor = remember { StudyBubblesFpsMonitor() }
@@ -157,9 +182,11 @@ internal fun StudyMeshConstellation(
         engine.constellationNodes(if (lowEnd) STUDY_MESH_LOW_END_NODE_LIMIT else STUDY_MESH_NODE_LIMIT)
     }
     val edges = remember(nodes) { engine.constellationEdges(nodes) }
+    val reachableWordIds = tweaksByWordId.keys
     val latestActive by rememberUpdatedState(activeWordIds)
     val latestMorph by rememberUpdatedState(morphNonce)
-    val redrawKey = if (reducedMotion) activeWordIds else emptyList()
+    val latestReachable by rememberUpdatedState(reachableWordIds)
+    val redrawKey = if (reducedMotion) activeWordIds + reachableWordIds.sorted() else emptyList()
 
     DisposableEffect(canvas, nodes, edges, reducedMotion, redrawKey) {
         val element = canvas ?: return@DisposableEffect onDispose { }
@@ -187,10 +214,19 @@ internal fun StudyMeshConstellation(
                 nodes = nodes,
                 edges = edges,
                 activeWordIds = latestActive,
+                reachableWordIds = latestReachable,
                 frame = frame,
                 pulseAge = frame - pulseStart,
                 animated = !reducedMotion,
             )
+            nodes.forEachIndexed { index, node ->
+                val star = starElements[node.wordId] ?: return@forEachIndexed
+                val (driftX, driftY) = studyMeshDrift(index, frame, !reducedMotion)
+                star.style.setProperty(
+                    "transform",
+                    "translate(-50%, -50%) translate(${driftX * width}px, ${driftY * height}px)",
+                )
+            }
             frame++
         }
 
@@ -214,13 +250,126 @@ internal fun StudyMeshConstellation(
         }
     }
 
-    Canvas(attrs = {
-        classes(Styles.studyMeshCanvas)
+    Div(attrs = {
+        classes(Styles.studyMeshSky)
+        attr("role", "group")
         attr("aria-label", label)
-        attr("role", "img")
-        ref { element ->
-            canvas = element
-            onDispose { if (canvas === element) canvas = null }
+    }) {
+        Canvas(attrs = {
+            classes(Styles.studyMeshCanvas)
+            attr("aria-hidden", "true")
+            ref { element ->
+                canvas = element
+                onDispose { if (canvas === element) canvas = null }
+            }
+        })
+        // Inert stars first so a reachable star wins any overlap by DOM order alone.
+        nodes.forEach { node ->
+            if (node.wordId in tweaksByWordId) return@forEach
+            key(node.wordId) {
+                MeshStar(
+                    node, engine.word(node.wordId)?.gloss, null, previewCode,
+                    starElements, onApply, onPreview, onPreviewEnd,
+                )
+            }
+        }
+        nodes.forEach { node ->
+            val tweak = tweaksByWordId[node.wordId] ?: return@forEach
+            key(node.wordId) {
+                MeshStar(
+                    node, engine.word(node.wordId)?.gloss, tweak, previewCode,
+                    starElements, onApply, onPreview, onPreviewEnd,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MeshStar(
+    node: StudyMeshNode,
+    gloss: String?,
+    tweak: StudyMeshTweak?,
+    previewCode: String?,
+    starElements: MutableMap<String, HTMLElement>,
+    onApply: (StudyMeshTweak) -> Unit,
+    onPreview: (String) -> Unit,
+    onPreviewEnd: (String) -> Unit,
+) {
+    var held by remember(tweak?.code) { mutableStateOf(false) }
+    Div(attrs = {
+        classes(Styles.studyMeshStar)
+        classes(studyMeshRoleClass(node.role))
+        if (tweak == null) classes(Styles.studyMeshStarInert)
+        if (tweak != null && previewCode == tweak.code) classes(Styles.studyMeshStarPreview)
+        attr("role", "button")
+        attr("data-word-id", node.wordId)
+        attr("aria-label", if (gloss.isNullOrBlank()) node.surface else "${node.surface}: $gloss")
+        if (tweak == null) {
+            attr("aria-disabled", "true")
+            attr("tabindex", "-1")
+            ref { element ->
+                starElements[node.wordId] = element
+                onDispose { if (starElements[node.wordId] === element) starElements.remove(node.wordId) }
+            }
+        } else {
+            attr("tabindex", "0")
+            attr("aria-pressed", tweak.selected.toString())
+        }
+        style {
+            property("left", "${node.x * 100}%")
+            property("top", "${node.y * 100}%")
+            property("transform", "translate(-50%, -50%)")
+        }
+        if (tweak != null) {
+            val code = tweak.code
+            ref { element ->
+                starElements[node.wordId] = element
+                var timer = 0
+                val onDown: (Event) -> Unit = {
+                    held = false
+                    timer = window.setTimeout({
+                        held = true
+                        onPreview(code)
+                    }, STUDY_MESH_LONG_PRESS_MS)
+                }
+                val onUp: (Event) -> Unit = {
+                    window.clearTimeout(timer)
+                    onPreviewEnd(code)
+                }
+                // Touch fires a compatibility mouseenter after pointerup, which would strand a preview.
+                val onEnter: (Event) -> Unit = { event ->
+                    if (event.asDynamic().pointerType != "touch") onPreview(code)
+                }
+                val onLeave: (Event) -> Unit = { event ->
+                    window.clearTimeout(timer)
+                    if (event.asDynamic().pointerType != "touch") onPreviewEnd(code)
+                }
+                element.addEventListener("pointerdown", onDown)
+                element.addEventListener("pointerup", onUp)
+                element.addEventListener("pointercancel", onUp)
+                element.addEventListener("pointerenter", onEnter)
+                element.addEventListener("pointerleave", onLeave)
+                onDispose {
+                    if (starElements[node.wordId] === element) starElements.remove(node.wordId)
+                    window.clearTimeout(timer)
+                    element.removeEventListener("pointerdown", onDown)
+                    element.removeEventListener("pointerup", onUp)
+                    element.removeEventListener("pointercancel", onUp)
+                    element.removeEventListener("pointerenter", onEnter)
+                    element.removeEventListener("pointerleave", onLeave)
+                }
+            }
+            onClick {
+                if (held) held = false else onApply(tweak)
+            }
+            onKeyDown { event ->
+                val key = event.asDynamic().key as? String
+                if (key == "Enter" || key == " ") {
+                    event.preventDefault()
+                    onApply(tweak)
+                }
+            }
         }
     })
 }

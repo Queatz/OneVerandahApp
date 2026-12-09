@@ -147,7 +147,7 @@ No platform imports, no I/O, no clock, no randomness.
 | `bfs(a, b)` | Shortest drill path. Tries a direct one-slot-per-step walk first (drop object/time/subject → verb → mood → negation → softener → add subject/time/object); falls back to breadth-first search over `getTweaks` with a 20 000-state budget. |
 | `stateKey(state)` | Order-independent identity used for history, dedupe and seed lookup. |
 | `coverage(touched)` | Splits touched/total into `STUDY_TEXT` and `GENERATED` counts. |
-| `constellationNodes(limit)` / `constellationEdges(nodes)` | Golden-angle spiral layout, study-text words first; faint nearest-neighbour edges. |
+| `constellationNodes(limit)` / `constellationEdges(nodes)` | Golden-angle spiral layout, study-text words first; an edge per pair of words sharing a study-text seed. |
 
 Word order is **learned from the seeds**: `deriveRoleOrder()` counts role pairs across the study
 sentences and each seed becomes a reusable frame. That is why the engine works for verb-final and
@@ -350,9 +350,15 @@ rejected answer on every attempt and make the mandatory extraction step unrecove
   scrolls. The sentence is rendered **once**, as a role-coloured grammar x-ray at the top, followed
   by the optional reading line, the gloss and the mood/negative/soft tags. Slot words and verb
   markers are shaded pills; punctuation alone is plain coloured text.
-* Every sentence change **speaks the sentence** and plays a two-note chime (`MeshSfx`, Web Audio,
-  unlocked on the first gesture). Opening the tab is silent, a no-op move is silent, and a long-press
-  preview is silent — only committed changes speak.
+* Every sentence change **speaks the sentence**; a preview (star hover, chip or star hold) is spoken
+  too, once it has settled for `STUDY_MESH_PREVIEW_SPEECH_MS` (250 ms). Opening the tab is silent, a
+  no-op move is silent, sweeping the pointer says nothing, and restoring the committed sentence on
+  leave does not repeat it. The mesh owns one speech job: when the shown sentence moves on, the job
+  is cancelled and the abandoned sentence is un-marked as heard, so a later tap still speaks it.
+  `StudyScreen`'s `onSpeak` re-checks `currentCoroutineContext().isActive` after the TTS fetch — a
+  cache hit may not suspend, and `runCatching` swallows cancellation — so **audio that arrives after
+  the specimen changed never plays**. The two-note chime (`MeshSfx`, Web Audio, unlocked on the first
+  gesture) stays on real moves only, keyed on `morphNonce`.
 * **Only the pieces that actually changed animate.** `studyMeshPieces(previous, next)` diffs the
   rendered chunks by identity — slot pieces by role, markers by side and owning slot — so a verb swap
   is a *replace* (a short flip), a new marker or slot is an *enter* (drop-in), and a departing piece
@@ -364,8 +370,8 @@ rejected answer on every attempt and make the mandatory extraction step unrecove
 * Controls: undo, redo, Surprise (a random legal move that is never the current option), reset to
   seed, speak, reading/gloss toggles. The toggles are owned by the tab and keyed on `session.text`,
   so a build step delivering more mesh data never resets them.
-* **Learner state survives a mid-build update.** Progress, preview, morph pulse, spoken surface and
-  chunk pieces are keyed on `world.seeds.map { it.id }`, not on the engine instance, so a checkpoint
+* **Learner state survives a mid-build update.** Progress, preview, morph pulse, spoken surface,
+  speech job and chunk pieces are keyed on `world.seeds.map { it.id }`, not on the engine instance, so a checkpoint
   arriving while the learner is playing does not throw them back to the first seed.
 * **An incomplete gloss is labelled** with a *Partial translation* marker beside it, in all ten
   locales, whenever `glossComplete` is false.
@@ -384,20 +390,38 @@ Learner progress — history, cursor, touched words — lives in `StudyMeshProgr
 
 `StudyMeshConstellation.kt` draws the lexicon above the content on a Compose `Canvas` with a single
 `requestAnimationFrame` loop: study-text nodes larger and brighter than generated ones, **every node
-labelled with its surface**, faint nearest-neighbour edges, current-sentence words glowing in their
-role colour and joined by an animated dashed path in word order, a pulse ring on morph, gentle drift.
+labelled with its surface**, an edge between two words that share a study-text seed, current-sentence
+words glowing in their role colour and joined by an animated dashed path in word order, a pulse ring
+on morph, gentle drift. `studyMeshDrift(index, frame, animated)` is the one drift formula: the canvas
+dot and the invisible star over it read the same pair, so the target can never slide off its dot.
 It caps at 64 nodes (32 on low-end devices, detected with the existing `StudyBubblesFpsMonitor`),
 paints only while on-screen and the document is visible, and renders a static frame under
 `prefers-reduced-motion: reduce` — which also disables the chunk enter/replace/exit animations.
+
+**The picture is a map of what is reachable.** A transparent `role="button"` Div sits over each dot,
+the established many-small-targets pattern (`SceneBubble`, `BodyMap`) rather than canvas hit-testing,
+so keyboard and screen readers work with no coordinate math. `studyMeshStarTweaks` reads the same
+`getTweaks` groups the deck renders and keeps only slot `add`/`replace` codes, so a star offers exactly
+the move its chip offers: tap applies through the same `move()`, hover previews, and a 350 ms hold
+previews on touch. Words with no legal move — a verb that cannot take the current object, a particle,
+every word of an `embedded` seed — draw dim and carry `aria-disabled`, out of the tab order.
+Hover listens to `pointerenter`/`pointerleave` gated on `pointerType != "touch"`, because the
+compatibility `mouseenter` fires *after* `pointerup` on touch and would strand a preview.
+Each star's `ref` registers itself in a plain `starElements` map keyed by `wordId` (identity-guarded
+removal on dispose), and the frame loop writes one transform per registered star. A captured element
+list would go stale: the two-pass emission destroys and recreates a star when its reachability flips.
+Transform-only writes keep it off the layout path, inside the same off-screen / hidden / FPS gates.
+Edges are computed from `world.seeds` alone, so the picture is stable across moves; a world of
+single-word seeds honestly draws no lines. Nothing here is persisted: **schema and prompt stay 4**.
 
 ## 5. Tests
 
 | Suite | Location | Covers |
 | --- | --- | --- |
-| `StudyMeshEngineTest` (75) | `core/src/commonTest` | Citation forms carrying fusional and agglutinative verbs, per-lexeme whole forms blocking a transferred ending, a mutated citation form composing with no model-supplied whole form, the stem-mutation filter dropping fused cells but never starving a generated lexeme, moodless modifier cells wrapping the resolved form, tied nouns negating on the verb, `embedded` seeds offering no tweaks, `unnaturalKeys` pruning exactly one chip, mechanical gloss completeness, seed round-trip through composition, a second occurrence of a role keeping its own word (two objects, two verbs), degree and final particles surviving composition, a marker outside the verb run kept in both spaced and unspaced scripts and never doubled by its clause cell, a seed using its own frame when another shares its roles, spaced readings in an unspaced script, gloss separators keeping their spaces, spaced sentence terminators, normalize branches + idempotence, 1000 random walks per fixture, one-slot moves, no-op filtering, unrealizable moods and softeners withheld, study-language chip labels, connectivity between all seed pairs, bare-verb hubs, ripple reporting, circumfix negation with no ordering field, suppletion and agreement blocking general cells, clause-level softeners, analogy transfer and refusal, stem-leak repair (both leak shapes, parallel reading, auxiliaries left intact), sentence-shaped glosses, a slot gloss never restating the verb (spaced and unspaced learner scripts) while an object merely ending in the verb's word is kept, an empty override silencing a tied object, invisible format characters ignored by surface keys and alignment, coverage, node cap, merge additivity, seeds keyed by sentence so a reused id never drops one. |
+| `StudyMeshEngineTest` (80) | `core/src/commonTest` | Citation forms carrying fusional and agglutinative verbs, per-lexeme whole forms blocking a transferred ending, a mutated citation form composing with no model-supplied whole form, the stem-mutation filter dropping fused cells but never starving a generated lexeme, moodless modifier cells wrapping the resolved form, tied nouns negating on the verb, `embedded` seeds offering no tweaks, `unnaturalKeys` pruning exactly one chip, mechanical gloss completeness, seed round-trip through composition, a second occurrence of a role keeping its own word (two objects, two verbs), degree and final particles surviving composition, a marker outside the verb run kept in both spaced and unspaced scripts and never doubled by its clause cell, a seed using its own frame when another shares its roles, spaced readings in an unspaced script, gloss separators keeping their spaces, spaced sentence terminators, normalize branches + idempotence, 1000 random walks per fixture, one-slot moves, no-op filtering, unrealizable moods and softeners withheld, study-language chip labels, connectivity between all seed pairs, bare-verb hubs, ripple reporting, circumfix negation with no ordering field, suppletion and agreement blocking general cells, clause-level softeners, analogy transfer and refusal, stem-leak repair (both leak shapes, parallel reading, auxiliaries left intact), sentence-shaped glosses, a slot gloss never restating the verb (spaced and unspaced learner scripts) while an object merely ending in the verb's word is kept, an empty override silencing a tied object, invisible format characters ignored by surface keys and alignment, coverage, node cap, co-occurrence edges attested by a seed in every fixture (cap-skipped words dropped, `embedded` seeds still attesting, single-word seeds drawing none), merge additivity, seeds keyed by sentence so a reused id never drops one. |
 | `StudyMeshBuildTest` (24) | `server/src/test` | One call per sentence, one seed per sentence even when the model reuses a seed id, inflected-expansion and compose round-trip rejection, a mutated citation form composing with no model-supplied whole form, an orphan `wordId` dropped rather than promoted to a wildcard, computed grammar gaps only where the language mutates its citation form, persisted validator rejections pruning exactly those tweaks, zero-width tolerance, rejected answers re-asked rather than replayed, cache placement above validation, five-step ordering, the paradigm as one language-level call carrying every seed and the whole lexicon, both-polarity requirement, paradigm failure keeping steps 1–2 complete, grammar failure and cancellation checkpoints, gloss-only cards for isolating languages, validation scope, total optional failure, stale-schema rebuild, the architecture guard. |
-| `StudyMeshLogicTest` (10) | `app/web/src/jsTest` | Progress opens on the seed, no-op applies, redo-tail truncation, undo/redo bounds, seeded Surprise walks, piece diffing (only the swapped slot animates and reconciling twice is a no-op, a dropped slot lingers then returns as an enter, negation enters markers while the ending replaces), the still-building verdict, an embedded specimen reporting a partial translation. |
-| `StudyMeshTabTest` (16) | `app/web/src/jsTest` | Tab registration in Exposure, first-seed render, seed switching, tap/undo/redo/reset, long-press preview, auto-speak on every change (and silence on open/preview), selected-chip highlighting, pinned specimen + localized deck, single dissected specimen with shaded markers and plain punctuation, toggles (including survival across new mesh data), unchanged chunks keeping their DOM nodes, a removed chunk playing its exit then leaving, retry wiring, partial banner, blank-text state. |
+| `StudyMeshLogicTest` (18) | `app/web/src/jsTest` | Drift exactly zero when still, inside its radius and out of phase between neighbours across 200 frames, progress opens on the seed, no-op applies, redo-tail truncation, undo/redo bounds, seeded Surprise walks, piece diffing (only the swapped slot animates and reconciling twice is a no-op, a dropped slot lingers then returns as an enter, negation enters markers while the ending replaces), the still-building verdict, an embedded specimen reporting a partial translation, star ownership (the chip's own slot code, a selected word, no star for a mood/negation/removal or a verb that cannot take the object, an embedded seed leaving every star inert, a colon-bearing word id parsed whole). |
+| `StudyMeshTabTest` (26) | `app/web/src/jsTest` | Tab registration in Exposure, first-seed render, seed switching, tap/undo/redo/reset, long-press preview, speech on every change and on a settled preview (silence on open, on a pointer sweep, and on restoring the committed sentence), audio abandoned before it loads never playing while a sentence still on screen does, a star gaining a drift transform, selected-chip highlighting, pinned specimen + localized deck, single dissected specimen with shaded markers and plain punctuation, toggles (including survival across new mesh data), unchanged chunks keeping their DOM nodes, a removed chunk playing its exit then leaving, retry wiring, partial banner, blank-text state, stars over an `aria-hidden` canvas in a labelled group, a star tap moving its slot, hover preview restoring on leave (and a touch compatibility event ignored), an unreachable star dim and inert, a held star previewing then swallowing its click. |
 
 ```shell
 CHROME_BIN=/snap/bin/chromium ./gradlew --offline \
@@ -430,5 +454,6 @@ CHROME_BIN=/snap/bin/chromium ./gradlew --offline \
   frame. The repair is silent — the engine guarantees a legal sentence, not a commentary.
 * `bfs` stops at 20 000 visited states and returns the endpoints as a two-step path; with study-text
   lexicons the direct walk almost always succeeds first.
-* The constellation is decorative: it is capped, paused off-screen, and static under reduced motion,
-  so it never gates the playground.
+* The canvas is decorative: it is capped, paused off-screen, and static under reduced motion, so it
+  never gates the playground. The stars over it are the interactive layer, and they only ever offer
+  moves the deck already offers.

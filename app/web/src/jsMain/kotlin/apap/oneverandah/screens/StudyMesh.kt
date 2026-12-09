@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import apap.oneverandah.Styles
 import apap.oneverandah.api.StudyBuildElement
@@ -19,6 +20,7 @@ import apap.oneverandah.api.StudyMeshRole
 import apap.oneverandah.api.StudyMeshSeed
 import apap.oneverandah.api.StudyMeshSlots
 import apap.oneverandah.api.StudyMeshTweak
+import apap.oneverandah.api.StudyMeshTweakGroup
 import apap.oneverandah.api.StudyMeshTweakKind
 import apap.oneverandah.api.StudyMeshWordSource
 import apap.oneverandah.api.StudyMeshWorld
@@ -30,7 +32,9 @@ import apap.oneverandah.api.wireName
 import apap.oneverandah.components.MaterialSymbol
 import apap.oneverandah.i18n.StudyMeshStrings
 import kotlinx.browser.window
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.ref
 import org.jetbrains.compose.web.dom.Button
@@ -44,6 +48,7 @@ import kotlin.random.Random
 internal const val STUDY_MESH_TRAIL_WINDOW = 8
 internal const val STUDY_MESH_LONG_PRESS_MS = 350
 internal const val STUDY_MESH_EXIT_MS = 180L
+internal const val STUDY_MESH_PREVIEW_SPEECH_MS = 250L
 
 /**
  * Learner mesh state: the walk so far plus a cursor into it. Deliberately in-memory only —
@@ -186,7 +191,7 @@ internal fun StudyMeshTab(
     session: StudySessionResponse,
     buildState: StudyBuildState?,
     strings: StudyMeshStrings,
-    onSpeak: (String) -> Unit,
+    onSpeak: suspend (String) -> Unit,
     onRetry: (List<StudyBuildElement>) -> Unit,
 ) {
     val world = session.meshWorld
@@ -248,7 +253,7 @@ private fun StudyMeshPlayground(
     showGloss: Boolean,
     onToggleReading: () -> Unit,
     onToggleGloss: () -> Unit,
-    onSpeak: (String) -> Unit,
+    onSpeak: suspend (String) -> Unit,
     onRetry: (List<StudyBuildElement>) -> Unit,
 ) {
     val firstSeed = engine.firstSeed ?: return
@@ -256,8 +261,13 @@ private fun StudyMeshPlayground(
     var previewCode by remember(seedKey) { mutableStateOf<String?>(null) }
     var morphNonce by remember(seedKey) { mutableStateOf(0) }
     var spokenSurface by remember(seedKey) { mutableStateOf(engine.surface(firstSeed.slots)) }
+    var spokenCommit by remember(seedKey) { mutableStateOf(engine.surface(firstSeed.slots)) }
+    val speechScope = rememberCoroutineScope()
+    var speechJob by remember(seedKey) { mutableStateOf<Job?>(null) }
 
     val state = progress.state
+    val tweakGroups = remember(engine, state) { engine.getTweaks(state) }
+    val starTweaks = remember(tweakGroups) { studyMeshStarTweaks(tweakGroups) }
     val previewState = previewCode?.let { code -> engine.tweakByCode(state, code)?.apply(state) }
     val shown = previewState ?: state
     val chunks = engine.render(shown)
@@ -294,12 +304,33 @@ private fun StudyMeshPlayground(
         morphNonce += 1
     }
 
-    LaunchedEffect(surfaceForSpeech) {
-        if (surfaceForSpeech == spokenSurface) return@LaunchedEffect
-        spokenSurface = surfaceForSpeech
+    fun speak(text: String) {
+        speechJob?.cancel()
+        spokenSurface = text
+        speechJob = speechScope.launch { onSpeak(text) }
+    }
+
+    LaunchedEffect(morphNonce) {
+        if (morphNonce == 0) return@LaunchedEffect
         MeshSfx.unlock()
         MeshSfx.morph()
-        if (surfaceForSpeech.isNotBlank()) onSpeak(surfaceForSpeech)
+    }
+
+    LaunchedEffect(surface, surfaceForSpeech) {
+        // Whatever is still loading belongs to a sentence we no longer show, so it never played.
+        speechJob?.takeIf { it.isActive }?.let {
+            it.cancel()
+            spokenSurface = spokenCommit
+        }
+        if (surface.isBlank()) return@LaunchedEffect
+        if (surface != surfaceForSpeech) {
+            delay(STUDY_MESH_PREVIEW_SPEECH_MS)
+        } else {
+            if (surface == spokenCommit) return@LaunchedEffect
+            spokenCommit = surface
+            if (surface == spokenSurface) return@LaunchedEffect
+        }
+        speak(surface)
     }
 
     StudyMeshConstellation(
@@ -307,6 +338,11 @@ private fun StudyMeshPlayground(
         activeWordIds = activeWordIds,
         morphNonce = morphNonce,
         label = strings.title,
+        tweaksByWordId = starTweaks,
+        previewCode = previewCode,
+        onApply = { tweak -> move(tweak.apply(state)) },
+        onPreview = { code -> previewCode = code },
+        onPreviewEnd = { code -> if (previewCode == code) previewCode = null },
     )
 
     if (stillBuilding) {
@@ -430,7 +466,7 @@ private fun StudyMeshPlayground(
             classes(Styles.studyMeshControl)
             attr("type", "button")
             attr("aria-label", strings.speak)
-            onClick { MeshSfx.unlock(); onSpeak(surface) }
+            onClick { MeshSfx.unlock(); speak(surface) }
         }) { MaterialSymbol("volume_up") }
         Button(attrs = {
             classes(Styles.studyMeshControl)
@@ -449,7 +485,7 @@ private fun StudyMeshPlayground(
     }
 
     Div(attrs = { classes(Styles.studyMeshDeck) }) {
-        engine.getTweaks(state).forEach { group ->
+        tweakGroups.forEach { group ->
             if (group.tweaks.isEmpty()) return@forEach
             Div(attrs = { classes(Styles.studyMeshDeckGroup) }) {
                 Span(attrs = { classes(Styles.studyMeshDeckLabel) }) { Text(studyMeshGroupLabel(strings, group.key)) }
@@ -507,6 +543,27 @@ internal fun studyMeshChipRoleClass(groupKey: String): String? = when (groupKey)
     "mood", "negation", "soft" -> studyMeshRoleClass(StudyMeshRole.PARTICLE)
     else -> null
 }
+
+/**
+ * The star a word owns, so the constellation offers exactly the moves the deck offers.
+ * Only slot codes carry a word id; a mood, a negation or a slot removal has no star.
+ */
+internal fun studyMeshStarTweaks(groups: List<StudyMeshTweakGroup>): Map<String, StudyMeshTweak> {
+    val byWordId = LinkedHashMap<String, StudyMeshTweak>()
+    groups.forEach { group ->
+        if (group.key !in STUDY_MESH_SLOT_KEYS) return@forEach
+        group.tweaks.forEach { tweak ->
+            val parts = tweak.code.split(':', limit = 3)
+            if (parts.size != 3 || parts[0] != group.key) return@forEach
+            if (parts[1] !in STUDY_MESH_STAR_KINDS) return@forEach
+            if (!byWordId.containsKey(parts[2])) byWordId[parts[2]] = tweak
+        }
+    }
+    return byWordId
+}
+
+private val STUDY_MESH_SLOT_KEYS = setOf("time", "subject", "verb", "object")
+private val STUDY_MESH_STAR_KINDS = setOf("add", "replace")
 
 private fun studyMeshChipSublabel(strings: StudyMeshStrings, groupKey: String, tweak: StudyMeshTweak): String = when {
     groupKey == "negation" -> if (tweak.selected) strings.makePositive else strings.makeNegative
