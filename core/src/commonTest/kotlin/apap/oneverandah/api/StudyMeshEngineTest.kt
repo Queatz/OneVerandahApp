@@ -632,6 +632,70 @@ internal object StudyMeshFixtures {
     }
 
     /**
+     * Noun-only counting labels beside the verbal sentences of the same language. The quantity
+     * travels inside the noun word, so two labels differ in a slot id and keep their own frames.
+     */
+    fun verbless(): StudyMeshWorld {
+        val base = russian()
+        val flowers = StudyMeshWord(
+            "tri-tsvetka", "Три цветка", null, "three flowers", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT,
+        )
+        val birds = StudyMeshWord(
+            "dve-ptitsy", "Две птицы", null, "two birds", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT,
+        )
+        fun label(id: String, word: StudyMeshWord, gloss: String) = seed(
+            id, word.surface + ".", gloss,
+            StudyMeshSlots(subject = word.id, verb = ""),
+            listOf(
+                StudyMeshChunk(word.surface, null, StudyMeshRole.SUBJECT, word.id),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return base.copy(
+            seeds = listOf(label("ru-label-0", flowers, "Three flowers."), label("ru-label-1", birds, "Two birds.")) +
+                base.seeds,
+            lexicon = listOf(
+                flowers,
+                birds,
+                StudyMeshWord("knigu", "книгу", null, "a book", StudyMeshRole.OBJECT, StudyMeshWordSource.GENERATED),
+            ) + base.lexicon,
+        )
+    }
+
+    /**
+     * An unspaced counting label in a language whose paradigm also declares a clause-level
+     * realis marker. That marker belongs to a verb complex this sentence does not have.
+     */
+    fun verblessUnspaced(): StudyMeshWorld {
+        val flowers = StudyMeshWord(
+            "pan-hnlon", "ပန်းသုံးပန်း", null, "three flowers", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT,
+        )
+        val birds = StudyMeshWord(
+            "hngak-hnkaung", "ငှက်နှစ်ကောင်", null, "two birds", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT,
+        )
+        fun label(word: StudyMeshWord, gloss: String) = seed(
+            "my-" + word.id, word.surface + "။", gloss,
+            StudyMeshSlots(subject = word.id, verb = ""),
+            listOf(
+                StudyMeshChunk(word.surface, null, StudyMeshRole.SUBJECT, word.id),
+                StudyMeshChunk("။", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(label(flowers, "Three flowers."), label(birds, "Two birds.")),
+            lexicon = listOf(flowers, birds),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(StudyMeshRealization("{clause}တယ်", mood = StudyMeshMood.PRESENT, neg = false)),
+                glossCells = listOf(StudyMeshRealization("{clause}", mood = StudyMeshMood.PRESENT, neg = false)),
+                punctuation = "။",
+            ),
+            expanded = true,
+            paradigmReady = true,
+        )
+    }
+
+    /**
      * The same language stored as citation forms: 食べる never survives inside 食べます,
      * so the language-level -ます template is unusable and each verb carries its own forms.
      */
@@ -887,6 +951,9 @@ class StudyMeshEngineTest {
     @Test fun randomWalksAlwaysRenderAndStayNormalizedBurmese() = assertWalksStayNormalized(burmese)
 
     @Test fun randomWalksAlwaysRenderAndStayNormalizedProgressive() = assertWalksStayNormalized(progressive)
+
+    @Test fun randomWalksAlwaysRenderAndStayNormalizedVerbless() =
+        assertWalksStayNormalized(StudyMeshEngine(StudyMeshFixtures.verbless()))
 
     private fun assertWalksStayNormalized(engine: StudyMeshEngine) {
         val random = Random(20260812)
@@ -2037,6 +2104,109 @@ class StudyMeshEngineTest {
                 StudyMeshEngine(world).surface(world.seeds[0].slots),
                 "the clause cell and the frame both emitted the marker (spaced=$spaced)",
             )
+        }
+    }
+
+    // ------------------------------------------------------------ verbless clauses
+
+    @Test
+    fun aVerblessSeedComposesVerbatimInBothScripts() {
+        listOf(StudyMeshFixtures.verbless(), StudyMeshFixtures.verblessUnspaced()).forEach { world ->
+            val engine = StudyMeshEngine(world)
+            engine.seeds.filter { it.slots.verb.isBlank() }.forEach { seed ->
+                assertEquals(seed.raw, engine.surface(seed.slots), "verbless round-trip failed for ${seed.id}")
+            }
+        }
+    }
+
+    @Test
+    fun aClauseCellNeverWrapsAClauseWithNoVerb() {
+        val engine = StudyMeshEngine(StudyMeshFixtures.verblessUnspaced())
+        val seed = engine.seeds.first()
+        assertEquals("ပန်းသုံးပန်း။", engine.surface(seed.slots), "a realis marker attached to a counting label")
+        assertEquals("ငှက်နှစ်ကောင်။", engine.surface(seed.slots.copy(subject = "hngak-hnkaung")))
+    }
+
+    @Test
+    fun nounSwapsKeepTheirOwnFramesAndTheirOwnGloss() {
+        val engine = StudyMeshEngine(StudyMeshFixtures.verbless())
+        val flowers = engine.seeds.first { it.id == "ru-label-0" }
+        val birds = engine.seeds.first { it.id == "ru-label-1" }
+        assertEquals(setOf("tri-tsvetka"), studyMeshWordsIn(flowers.slots))
+        val swapped = flowers.slots.copy(subject = birds.slots.subject)
+        assertEquals("Две птицы.", engine.surface(swapped))
+        assertEquals("Two birds.", engine.gloss(swapped))
+        assertTrue(engine.glossComplete(swapped))
+
+        // A noun-only state no seed attests still glosses from the skeleton, with no verbal hole.
+        val bare = flowers.slots.copy(subject = "ya")
+        assertEquals("Я.", engine.surface(bare))
+        assertEquals("I.", engine.gloss(bare))
+        assertTrue(engine.glossComplete(bare), "a clause with no verb has nothing verbal left to say")
+        assertTrue(
+            !engine.glossComplete(bare.copy(mood = StudyMeshMood.PAST)),
+            "nothing in a verbless clause attests a past",
+        )
+    }
+
+    @Test
+    fun normalizeNeverInventsAVerbForAVerblessClause() {
+        val engine = StudyMeshEngine(StudyMeshFixtures.verbless())
+        val blank = StudyMeshSlots(subject = "tri-tsvetka", verb = "")
+        assertEquals(blank, engine.normalize(blank))
+        assertEquals(blank, engine.normalize(engine.normalize(blank)))
+        assertEquals("khotet", engine.normalize(blank.copy(verb = "no-such-verb")).verb)
+        // No verb exists to license an object, so the transitivity repair must not strip one.
+        val withObject = blank.copy(objectSlot = "knigu")
+        assertEquals(withObject, engine.normalize(withObject))
+    }
+
+    @Test
+    fun aVerblessStateWithholdsEveryVerbalChip() {
+        val engine = StudyMeshEngine(StudyMeshFixtures.verbless())
+        val label = engine.seeds.first().slots
+        assertEquals(listOf("subject"), engine.getTweaks(label).map { it.key })
+        val verbal = engine.seeds.first { it.id == "ru-0" }.slots
+        assertTrue(
+            engine.getTweaks(verbal).map { it.key }.containsAll(listOf("verb", "mood", "negation")),
+            "the verbal seed in the same world keeps its verbal chips",
+        )
+    }
+
+    @Test
+    fun removingTheLastNounIsNotAMove() {
+        listOf(StudyMeshFixtures.verbless(), StudyMeshFixtures.verblessUnspaced()).forEach { world ->
+            val engine = StudyMeshEngine(world)
+            val label = engine.seeds.first().slots
+            val tweaks = engine.getTweaks(label).flatMap { it.tweaks }
+            assertTrue(tweaks.none { it.code.endsWith(":remove") }, "a verbless clause with no noun says nothing")
+            tweaks.forEach { tweak ->
+                assertTrue(
+                    engine.surface(tweak.apply(label)).any { it.isLetter() },
+                    "tweak ${tweak.code} left only punctuation",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun twoVerblessSeedsAreConnectedByOneSlotMoves() {
+        listOf(StudyMeshFixtures.verbless(), StudyMeshFixtures.verblessUnspaced()).forEach { world ->
+            val engine = StudyMeshEngine(world)
+            val labels = engine.seeds.filter { it.slots.verb.isBlank() }
+            labels.forEach { from ->
+                labels.forEach { to ->
+                    val path = engine.bfs(from.slots, to.slots)
+                    assertTrue(path.isNotEmpty(), "${from.id}→${to.id} is unreachable")
+                    assertEquals(engine.stateKey(to.slots), engine.stateKey(path.last()))
+                    for (index in 1 until path.size) {
+                        assertNotNull(
+                            engine.oneMove(path[index - 1], path[index]),
+                            "step $index of ${from.id}→${to.id} is not a one-slot move",
+                        )
+                    }
+                }
+            }
         }
     }
 }

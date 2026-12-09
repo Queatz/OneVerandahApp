@@ -804,11 +804,12 @@ class StudyService(
             )
         }.distinctBy { it.id }
         val byId = words.associateBy { it.id }
-        require(byId.values.any { it.role == StudyMeshRole.VERB }) {
+        val slots = result.seed.slots
+        // A nominal predicate or a counting label has no verb at all; a blank slot is that clause type.
+        require(slots.verb.isBlank() || byId.values.any { it.role == StudyMeshRole.VERB }) {
             "Study Mesh extraction must collect at least one verb from the study sentence"
         }
-        val slots = result.seed.slots
-        require(byId[slots.verb]?.role == StudyMeshRole.VERB) {
+        require(slots.verb.isBlank() || byId[slots.verb]?.role == StudyMeshRole.VERB) {
             "Study Mesh seed verb must be a collected verb word"
         }
         listOf(
@@ -831,22 +832,31 @@ class StudyService(
             val wordId = chunk.wordId ?: return@forEach
             require(byId.containsKey(wordId)) { "Study Mesh chunk references an unknown word id" }
         }
+        // A labelled verb chunk still names the verb when the model left the slot blank; without it
+        // the chunk would stay frozen and the seed would offer no verb moves.
+        val verbId = slots.verb.ifBlank {
+            chunks.firstOrNull { it.role == StudyMeshRole.VERB && byId[it.wordId]?.role == StudyMeshRole.VERB }
+                ?.wordId.orEmpty()
+        }
         val seed = result.seed.copy(
             id = "mesh-seed-${request.sentenceIndex}",
             raw = sentence,
             reading = result.seed.reading?.trim()?.takeIf(String::isNotEmpty),
             gloss = result.seed.gloss.trim(),
             sentenceIndex = request.sentenceIndex,
+            slots = slots.copy(verb = verbId),
             chunks = chunks,
         )
         val realizations = sanitizeMeshCells(result.realizations, byId)
-        val verbChunk = chunks.firstOrNull { it.role == StudyMeshRole.VERB && it.wordId == slots.verb }
-        require(verbChunk != null) { "Study Mesh seed verb must have its own surface chunk" }
-        val citation = words.first { it.id == slots.verb }.surface
-        val run = studyMeshVerbRun(seed, studyMeshMarkerTexts(realizations))
-        require(run == citation || !citation.contains(run)) {
-            "Study Mesh verb surface must be the citation form, not an inflected expansion of the " +
-                "observed word; surface ${meshDiagnostic(citation)}, observed ${meshDiagnostic(run)}"
+        if (verbId.isNotBlank()) {
+            val verbChunk = chunks.firstOrNull { it.role == StudyMeshRole.VERB && it.wordId == verbId }
+            require(verbChunk != null) { "Study Mesh seed verb must have its own surface chunk" }
+            val citation = words.first { it.id == verbId }.surface
+            val run = studyMeshVerbRun(seed, studyMeshMarkerTexts(realizations))
+            require(run == citation || !citation.contains(run)) {
+                "Study Mesh verb surface must be the citation form, not an inflected expansion of the " +
+                    "observed word; surface ${meshDiagnostic(citation)}, observed ${meshDiagnostic(run)}"
+            }
         }
         val probe = StudyMeshWorld(
             schemaVersion = STUDY_MESH_SCHEMA_VERSION,
@@ -960,7 +970,8 @@ class StudyService(
 
     /**
      * The paradigm is language-level data. Two cells are the floor: without an affirmative and
-     * a negative form the mesh cannot offer polarity at all, which is a retryable failure.
+     * a negative form the mesh cannot offer polarity at all, which is a retryable failure. A
+     * lexicon with no verb has no polarity to offer, so the floor does not apply to it.
      */
     suspend fun generateStudyMeshParadigm(request: StudyMeshParadigmRequest): StudyMeshParadigmResult {
         if (request.seeds.isEmpty()) return StudyMeshParadigmResult()
@@ -974,10 +985,11 @@ class StudyService(
             val byId = request.words.associateBy { it.id }
             val result = aiClient.generateStudyMeshParadigm(request)
             val realizations = sanitizeMeshCells(result.paradigm.realizations, byId)
-            require(realizations.any { it.neg != true }) {
+            val hasVerbs = request.words.any { it.role == StudyMeshRole.VERB }
+            require(!hasVerbs || realizations.any { it.neg != true }) {
                 "Study Mesh paradigm must declare at least one affirmative realization"
             }
-            require(realizations.any { it.neg == true }) {
+            require(!hasVerbs || realizations.any { it.neg == true }) {
                 "Study Mesh paradigm must declare at least one negative realization"
             }
             val paradigm = result.paradigm.copy(

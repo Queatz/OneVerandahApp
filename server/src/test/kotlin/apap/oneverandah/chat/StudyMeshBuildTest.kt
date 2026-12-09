@@ -155,6 +155,39 @@ class StudyMeshBuildTest {
         ),
     )
 
+    private val verblessSentence = "Trois fleurs."
+
+    private val verblessWords = listOf(
+        StudyMeshWord(
+            "w-fleurs",
+            "Trois fleurs",
+            gloss = "trois fleurs",
+            role = StudyMeshRole.SUBJECT,
+            source = StudyMeshWordSource.STUDY_TEXT,
+        ),
+        StudyMeshWord("w-fr-dot", ".", gloss = ".", role = StudyMeshRole.PUNCT, source = StudyMeshWordSource.STUDY_TEXT),
+    )
+
+    private val verblessResult = StudyMeshExtractResult(
+        seed = StudyMeshSeed(
+            id = "mesh-seed-0",
+            raw = verblessSentence,
+            gloss = "Trois fleurs.",
+            sentenceIndex = 0,
+            slots = StudyMeshSlots(subject = "w-fleurs", verb = ""),
+            chunks = listOf(
+                StudyMeshChunk("Trois fleurs", role = StudyMeshRole.SUBJECT, wordId = "w-fleurs"),
+                StudyMeshChunk(".", role = StudyMeshRole.PUNCT, wordId = "w-fr-dot"),
+            ),
+        ),
+        words = verblessWords,
+        realizations = emptyList(),
+    )
+
+    private val verblessParadigm = StudyMeshParadigmResult(
+        paradigm = StudyMeshParadigm(punctuation = "."),
+    )
+
     private val generatedWord = StudyMeshWord(
         "gen-letter",
         "the letter",
@@ -826,5 +859,75 @@ class StudyMeshBuildTest {
             .sorted()
             .toList()
         assertEquals(listOf("StudyService.kt"), owners)
+    }
+
+    @Test
+    fun `extraction parser reads a missing null or blank verb as no verb`() {
+        val template = """
+            {"seed":{"gloss":"Trois fleurs.","slots":{VERB"subject":"w-fleurs"}},"words":[{"id":"w-fleurs","surface":"Trois fleurs","gloss":"trois fleurs","role":"subject"}]}
+        """.trimIndent()
+        listOf("\"verb\":null,", "\"verb\":\"\",", "\"verb\":\"  \",", "").forEach { field ->
+            val payload = QwenStudyMeshParser.parseExtract(template.replace("VERB", field), verblessSentence, 0)
+            assertEquals("", payload.seed.slots.verb, "verb field was $field")
+            assertEquals("w-fleurs", payload.seed.slots.subject)
+            assertEquals(1, payload.words.size)
+        }
+    }
+
+    @Test
+    fun `a noun-only sentence is extracted and checkpointed without a verb`() = runBlocking {
+        val harness = harness(sentences = listOf(verblessSentence), extractOverride = verblessResult)
+
+        harness.tasks.execute(extractTask())
+
+        assertEquals(1, harness.extractCalls.size)
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        val seed = world.seeds.single()
+        assertEquals(verblessSentence, seed.raw)
+        assertEquals("", seed.slots.verb)
+        assertEquals(verblessSentence, StudyMeshEngine(world).surface(seed.slots))
+        assertEquals(false, harness.store.findById("mesh-build")?.session?.meshFailed)
+        val engine = StudyMeshEngine(world)
+        assertEquals(listOf("subject"), engine.getTweaks(seed.slots).map { it.key })
+    }
+
+    @Test
+    fun `a blank verb slot is repaired from a labelled verb chunk`() = runBlocking {
+        val omitted = extractResult().let { it.copy(seed = it.seed.copy(slots = it.seed.slots.copy(verb = ""))) }
+        val harness = harness(extractOverride = omitted)
+
+        harness.tasks.execute(extractTask())
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        val seed = world.seeds.single()
+        assertEquals("w-want", seed.slots.verb, "a labelled verb chunk must not stay frozen")
+        assertEquals(sentence, StudyMeshEngine(world).surface(seed.slots))
+        assertTrue(StudyMeshEngine(world).getTweaks(seed.slots).any { it.key == "verb" })
+    }
+
+    @Test
+    fun `an all-verbless world needs no polarity cells and no grammar batches`() = runBlocking {
+        val harness = harness(
+            sentences = listOf(verblessSentence),
+            extractOverride = verblessResult,
+            paradigmOverride = verblessParadigm,
+        )
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        harness.tasks.execute(paradigmTask())
+
+        suspend fun kinds(): List<StudyBuildElementKind> =
+            harness.planner.plan(harness.store.findById("mesh-build")!!)
+                .map { it.element.kind }
+                .filter { it.name.startsWith("MESH") }
+
+        assertTrue(harness.paradigmCalls.single().words.none { it.role == StudyMeshRole.VERB })
+        assertTrue(kinds().none { it == StudyBuildElementKind.MESH_GRAMMAR }, "no verb means no grammar to ask for")
+        assertTrue(harness.grammarCalls.isEmpty())
+        kinds().forEach { kind -> harness.tasks.execute(StudyBuildTask("mesh-build", StudyBuildElement(kind))) }
+        assertEquals(emptyList(), kinds())
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertTrue(world.paradigmReady)
+        assertEquals(verblessSentence, StudyMeshEngine(world).surface(world.seeds.single().slots))
     }
 }

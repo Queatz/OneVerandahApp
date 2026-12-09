@@ -82,7 +82,7 @@ fun studyMeshStateKey(state: StudyMeshSlots): String = buildString {
 }
 
 fun studyMeshWordsIn(state: StudyMeshSlots): Set<String> =
-    listOfNotNull(state.time, state.subject, state.verb, state.objectSlot).toSet()
+    listOfNotNull(state.time, state.subject, state.verb.takeIf { it.isNotBlank() }, state.objectSlot).toSet()
 
 /**
  * The deterministic mesh engine. Everything the learner touches — sentences, tweaks,
@@ -242,6 +242,9 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         if (normalized.time != null && "{time}" !in pattern) return false
         if (normalized.subject != null && "{subject}" !in pattern) return false
         if (normalized.objectSlot != null && "{object}" !in pattern) return false
+        if (normalized.verb.isBlank()) {
+            return normalized.mood == StudyMeshMood.PRESENT && !normalized.neg && !normalized.soft
+        }
         val cell = selectGlossCell(normalized)
             ?: return normalized.mood == StudyMeshMood.PRESENT || verbPhraseCell(normalized)?.mood != null
         return verbGloss(normalized, cell).isNotBlank()
@@ -293,10 +296,11 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
 
     /** Never rejects: repairs an impossible combination into a legal sentence. Idempotent. */
     fun normalize(state: StudyMeshSlots): StudyMeshSlots {
-        if (verbs.isEmpty()) return state
         var verb = state.verb
-        val verbWord = wordsById[verb]
-        if (verbWord == null || verbWord.role != StudyMeshRole.VERB) verb = verbs.first().id
+        if (verb.isNotBlank()) {
+            val verbWord = wordsById[verb]
+            if (verbWord == null || verbWord.role != StudyMeshRole.VERB) verb = verbs.firstOrNull()?.id.orEmpty()
+        }
         var time = state.time
         if (time != null && wordsById[time]?.role != StudyMeshRole.TIME) time = null
         if (time != null && time to state.mood !in attestedTimeMoods) {
@@ -307,7 +311,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         if (subject != null && wordsById[subject]?.role != StudyMeshRole.SUBJECT) subject = null
         var objectSlot = state.objectSlot
         if (objectSlot != null && wordsById[objectSlot]?.role != StudyMeshRole.OBJECT) objectSlot = null
-        if (objectSlot != null && verb to objectSlot !in attestedObjects) {
+        if (objectSlot != null && verb.isNotBlank() && verb to objectSlot !in attestedObjects) {
             val owner = wordsById[verb]
             val target = wordsById[objectSlot]
             if (owner?.transitive != true) {
@@ -358,45 +362,47 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         }
 
         val groups = ArrayList<StudyMeshTweakGroup>()
+        // A verbless clause has no verb complex to inflect, so only its noun slots stay live.
+        val verbal = normalized.verb.isNotBlank()
         groups += StudyMeshTweakGroup("time", keep(slotTweaks("time", times, normalized.time)))
         groups += StudyMeshTweakGroup("subject", keep(slotTweaks("subject", subjects, normalized.subject)))
-        groups += StudyMeshTweakGroup(
-            "verb",
-            keep(slotTweaks("verb", verbs.filter { it.id == normalized.verb || takesObject(it, normalized.objectSlot) }, normalized.verb)),
-        )
+        val verbChoices = if (verbal) verbs.filter { it.id == normalized.verb || takesObject(it, normalized.objectSlot) } else emptyList()
+        groups += StudyMeshTweakGroup("verb", keep(slotTweaks("verb", verbChoices, normalized.verb)))
         groups += StudyMeshTweakGroup(
             "object",
             keep(slotTweaks("object", objects.filter { takesObject(wordsById[normalized.verb], it.id) }, normalized.objectSlot)),
         )
-        groups += StudyMeshTweakGroup(
-            "mood",
-            keep(
-                StudyMeshMood.entries.filter { it == normalized.mood || moodRealizable(normalized, it) }.map { mood ->
-                    StudyMeshTweak(
-                        label = moodLabel(normalized, mood),
-                        sublabel = moodGlossLabel(mood),
-                        kind = StudyMeshTweakKind.REPLACE,
-                        code = "mood:replace:${mood.wireName()}",
-                        selected = mood == normalized.mood,
-                    ) { current -> normalize(current.copy(mood = mood)) }
-                },
-            ),
-        )
-        groups += StudyMeshTweakGroup(
-            "negation",
-            keep(
-                listOf(
-                    StudyMeshTweak(
-                        label = negationLabel(normalized),
-                        sublabel = "",
-                        kind = if (normalized.neg) StudyMeshTweakKind.REMOVE else StudyMeshTweakKind.ADD,
-                        code = if (normalized.neg) "negation:remove" else "negation:add",
-                        selected = normalized.neg,
-                    ) { current -> normalize(current.copy(neg = !current.neg)) },
+        if (verbal) {
+            groups += StudyMeshTweakGroup(
+                "mood",
+                keep(
+                    StudyMeshMood.entries.filter { it == normalized.mood || moodRealizable(normalized, it) }.map { mood ->
+                        StudyMeshTweak(
+                            label = moodLabel(normalized, mood),
+                            sublabel = moodGlossLabel(mood),
+                            kind = StudyMeshTweakKind.REPLACE,
+                            code = "mood:replace:${mood.wireName()}",
+                            selected = mood == normalized.mood,
+                        ) { current -> normalize(current.copy(mood = mood)) }
+                    },
                 ),
-            ),
-        )
-        if (softSupported(normalized)) {
+            )
+            groups += StudyMeshTweakGroup(
+                "negation",
+                keep(
+                    listOf(
+                        StudyMeshTweak(
+                            label = negationLabel(normalized),
+                            sublabel = "",
+                            kind = if (normalized.neg) StudyMeshTweakKind.REMOVE else StudyMeshTweakKind.ADD,
+                            code = if (normalized.neg) "negation:remove" else "negation:add",
+                            selected = normalized.neg,
+                        ) { current -> normalize(current.copy(neg = !current.neg)) },
+                    ),
+                ),
+            )
+        }
+        if (verbal && softSupported(normalized)) {
             groups += StudyMeshTweakGroup(
                 "soft",
                 keep(
@@ -648,6 +654,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
      * particles, so a circumfix shows up as two markers around the verb rather than one.
      */
     private fun verbChunks(state: StudyMeshSlots, tailSpace: Boolean): List<StudyMeshChunk> {
+        if (state.verb.isBlank()) return emptyList()
         val stem = wordsById[state.verb]
         val stemText = stem?.surface ?: state.verb
         val cell = selectVerbCell(state)?.withoutStemLeak(stemText, stem?.reading)
@@ -732,13 +739,17 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
      * ignored here when a clause-level cell already carries it, so it is never marked twice.
      */
     private fun selectVerbCell(state: StudyMeshSlots): StudyMeshRealization? {
+        if (state.verb.isBlank()) return null
         val clauseSoft = state.soft && clauseCells.any { it.soft == true && it.matches(state) }
         return verbCells.filter { it.matches(state, ignoreSoft = clauseSoft) }
             .maxByOrNull { it.specificity - (if (clauseSoft && it.soft != null) 1 else 0) }
     }
 
-    private fun selectClauseCell(state: StudyMeshSlots): StudyMeshRealization? =
-        clauseCells.filter { it.matches(state) }.maxByOrNull { it.specificity }
+    private fun selectClauseCell(state: StudyMeshSlots): StudyMeshRealization? {
+        // Clause cells carry verbal morphology; a verbless clause keeps only what its frame attests.
+        if (state.verb.isBlank()) return null
+        return clauseCells.filter { it.matches(state) }.maxByOrNull { it.specificity }
+    }
 
     /** A mood is only offerable when the language actually marks it on this verb. */
     private fun moodRealizable(state: StudyMeshSlots, mood: StudyMeshMood): Boolean {
@@ -748,8 +759,12 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     }
 
     /** A move is only offerable when a cell actually realizes it; a bare stem is not a sentence. */
-    private fun realizable(state: StudyMeshSlots): Boolean =
-        verbCells.isEmpty() || selectVerbCell(state) != null
+    private fun realizable(state: StudyMeshSlots): Boolean = when {
+        // Nor is a terminator on its own: a verbless clause still needs a noun to say anything.
+        state.verb.isBlank() -> studyMeshWordsIn(state).isNotEmpty()
+        verbCells.isEmpty() -> true
+        else -> selectVerbCell(state) != null
+    }
 
     private fun softSupported(state: StudyMeshSlots): Boolean {
         val target = state.copy(soft = true)
@@ -759,7 +774,8 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
 
     private fun takesObject(verb: StudyMeshWord?, objectId: String?): Boolean {
         if (objectId == null) return true
-        if (verb == null) return false
+        // No verb exists to license an object, so only a pairing the study text itself attests is offered.
+        if (verb == null) return "" to objectId in attestedObjects
         if (verb.id to objectId in attestedObjects) return true
         if (!verb.transitive) return false
         val target = wordsById[objectId] ?: return false
@@ -889,7 +905,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     private fun slotValue(state: StudyMeshSlots, role: StudyMeshRole): String? = when (role) {
         StudyMeshRole.TIME -> state.time
         StudyMeshRole.SUBJECT -> state.subject
-        StudyMeshRole.VERB -> state.verb
+        StudyMeshRole.VERB -> state.verb.takeIf { it.isNotBlank() }
         StudyMeshRole.OBJECT -> state.objectSlot
         StudyMeshRole.PARTICLE, StudyMeshRole.PUNCT -> null
     }

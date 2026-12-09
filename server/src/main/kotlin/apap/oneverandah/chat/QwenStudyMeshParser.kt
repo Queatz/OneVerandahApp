@@ -31,8 +31,7 @@ internal object QwenStudyMeshParser {
         val seedObject = root.obj("seed") ?: root
         val slotsObject = seedObject.obj("slots")
             ?: throw IllegalArgumentException("Study Mesh extraction response did not contain slots.")
-        val verb = slotsObject.string("verb")?.trim()?.takeIf(String::isNotEmpty)
-            ?: throw IllegalArgumentException("Study Mesh extraction response did not contain a verb slot.")
+        val verb = slotsObject.string("verb")?.trim().orEmpty()
         val words = (root.array("words") ?: root.array("lexicon") ?: JsonArray(emptyList()))
             .mapNotNull { parseWord(it, StudyMeshWordSource.STUDY_TEXT) }
             .distinctBy { it.id }
