@@ -877,6 +877,7 @@ object Styles {
     const val studyEmphasisImageLoaded = "study-emphasis-image-loaded"
     const val studyEmphasisImagePlaceholder = "study-emphasis-image-placeholder"
     const val studyEmphasisDot = "study-emphasis-dot"
+    const val studyEmphasisTap = "study-emphasis-tap"
     const val studyExampleSentence = "study-example-sentence"
     const val studyExampleSentenceLoading = "study-example-sentence-loading"
     const val studyExampleWord = "study-example-word"
@@ -4323,8 +4324,8 @@ object Styles {
             flex: 0 0 44px;
             place-items: center;
             min-height: 44px;
-            padding: 0;
-            border: 1px solid var(--md-sys-color-outline);
+            padding: 0 12px;
+            border: none;
             border-radius: 14px;
             background: var(--md-sys-color-surface);
             color: var(--md-sys-color-primary);
@@ -7715,6 +7716,12 @@ object Styles {
             line-height: 1;
             vertical-align: baseline;
             text-shadow: 0 0 16px #ffffff63;
+        }
+        .${studyEmphasisTap} {
+            cursor: pointer;
+        }
+        .${studyEmphasisTap}:hover {
+            text-decoration: underline;
         }
         .${studyEmphasisImage} {
             position: absolute;

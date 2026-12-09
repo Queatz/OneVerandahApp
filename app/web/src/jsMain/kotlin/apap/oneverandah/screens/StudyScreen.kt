@@ -4678,6 +4678,12 @@ internal fun studyEmphasisSentenceTokens(
 internal fun nextStudyEmphasisIndex(currentIndex: Int, wordCount: Int): Int =
     if (wordCount <= 0) 0 else (currentIndex + 1).mod(wordCount)
 
+internal fun moveStudyEmphasisIndex(currentIndex: Int, delta: Int, wordCount: Int): Int =
+    if (wordCount <= 0) 0 else (currentIndex + delta).mod(wordCount)
+
+internal fun studyEmphasisWordIndex(words: List<StudyEmphasisWord>, sentenceIndex: Int, tokenIndex: Int): Int? =
+    words.indexOfFirst { it.sentenceIndex == sentenceIndex && it.tokenIndex == tokenIndex }.takeIf { it >= 0 }
+
 internal const val STUDY_EMPHASIS_IMAGE_LOOKAHEAD = 3
 
 /** Next distinct emphasis positions, wrapping without including the current position. */
@@ -4711,7 +4717,7 @@ private fun preloadStudyEmphasisImages(
 }
 
 @Composable
-private fun StudyEmphasisTab(
+internal fun StudyEmphasisTab(
     session: StudySessionResponse,
     messageId: String?,
     wordImageFailed: Map<String, Boolean>,
@@ -4723,6 +4729,7 @@ private fun StudyEmphasisTab(
 ) {
     val words = remember(session.text, session.sentences) { studyEmphasisWords(session) }
     var currentIndex by remember(session.text) { mutableStateOf(0) }
+    val hiddenMeanings = remember(session.text) { mutableStateMapOf<String, Boolean>() }
     val current = words.getOrNull(currentIndex.coerceIn(0, (words.size - 1).coerceAtLeast(0)))
     val upcomingWords = studyEmphasisUpcomingWords(words, currentIndex)
     val upcomingKeys = upcomingWords.map { Triple(it.sentenceIndex, it.tokenIndex, it.token.imageUrl) }
@@ -4756,6 +4763,31 @@ private fun StudyEmphasisTab(
             continueEnabled = true
         }
     }
+    val latestMove by rememberUpdatedState<(Int) -> Unit> { delta ->
+        currentIndex = moveStudyEmphasisIndex(currentIndex, delta, words.size)
+    }
+    DisposableEffect(words.size) {
+        if (words.isNotEmpty()) {
+            val onKey: (Event) -> Unit = onKey@{ raw ->
+                val activeElement = document.activeElement as? HTMLElement
+                val tag = activeElement?.tagName?.lowercase()
+                if (tag == "input" || tag == "textarea" || tag == "select" || activeElement?.asDynamic()?.isContentEditable == true) {
+                    return@onKey
+                }
+                val delta = when (raw.asDynamic().key as? String) {
+                    "ArrowRight" -> 1
+                    "ArrowLeft" -> -1
+                    else -> return@onKey
+                }
+                raw.preventDefault()
+                latestMove(delta)
+            }
+            window.addEventListener("keydown", onKey)
+            onDispose { window.removeEventListener("keydown", onKey) }
+        } else {
+            onDispose {}
+        }
+    }
     Div(attrs = {
         style {
             property("display", "flex")
@@ -4777,7 +4809,7 @@ private fun StudyEmphasisTab(
             val failed = imageKey != null && wordImageFailed[imageKey] == true
             val sentenceTokens = studyEmphasisSentenceTokens(session, current)
             Div(attrs = { classes(Styles.studyEmphasisSentence) }) {
-                sentenceTokens.forEach { sentenceToken ->
+                sentenceTokens.forEachIndexed { tokenIndex, sentenceToken ->
                     if (sentenceToken.prefix.isNotEmpty()) {
                         Span(attrs = {
                             if (sentenceToken.prefix.all(Char::isWhitespace)) {
@@ -4810,9 +4842,26 @@ private fun StudyEmphasisTab(
                             Span(attrs = { classes(Styles.studyEmphasisDot) })
                         }
                     } else {
+                        val jumpIndex = if (sentenceToken.token.isDissectable) {
+                            studyEmphasisWordIndex(words, current.sentenceIndex, tokenIndex)
+                        } else {
+                            null
+                        }
                         Span(attrs = {
                             style {
                                 property("opacity", "0.65")
+                            }
+                            if (jumpIndex != null) {
+                                classes(Styles.studyEmphasisTap)
+                                attr("role", "button")
+                                attr("tabindex", "0")
+                                onClick { currentIndex = jumpIndex }
+                                onKeyDown { event ->
+                                    if (event.key == "Enter") {
+                                        event.preventDefault()
+                                        currentIndex = jumpIndex
+                                    }
+                                }
                             }
                         }) { Text(sentenceToken.token.text) }
                     }
@@ -4830,7 +4879,33 @@ private fun StudyEmphasisTab(
             }
             StudyWordEmojiRow(emojis = session.wordEmojisFor(token.text))
             token.contextualMeaning.takeIf(String::isNotBlank)?.let { meaning ->
-                P(attrs = { classes(Styles.studySessionHint) }) { Text(meaning) }
+                val meaningKey = "${current.sentenceIndex}#${current.tokenIndex}"
+                if (hiddenMeanings[meaningKey] == true) {
+                    Button(attrs = {
+                        classes(Styles.studyPracticeRevealButton)
+                        attr("type", "button")
+                        attr("aria-label", strings.chatEmphasis.revealMeaning)
+                        attr("title", strings.chatEmphasis.revealMeaning)
+                        onClick { hiddenMeanings.remove(meaningKey) }
+                    }) {
+                        MaterialSymbol("visibility")
+                    }
+                } else {
+                    P(attrs = {
+                        classes(Styles.studySessionHint, Styles.studyEmphasisTap)
+                        attr("role", "button")
+                        attr("tabindex", "0")
+                        attr("aria-label", strings.chatEmphasis.hideMeaning)
+                        attr("title", strings.chatEmphasis.hideMeaning)
+                        onClick { hiddenMeanings[meaningKey] = true }
+                        onKeyDown { event ->
+                            if (event.key == "Enter") {
+                                event.preventDefault()
+                                hiddenMeanings[meaningKey] = true
+                            }
+                        }
+                    }) { Text(meaning) }
+                }
             }
             Span(attrs = { classes(Styles.studySessionHint) }) {
                 Text("${current.sentenceIndex + 1} / ${session.sentences.size}")

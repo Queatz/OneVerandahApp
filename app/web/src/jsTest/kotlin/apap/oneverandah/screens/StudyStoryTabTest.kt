@@ -10,6 +10,7 @@ import apap.oneverandah.api.StudyTokenStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StudyStoryTabTest {
@@ -256,6 +257,53 @@ class StudyStoryTabTest {
             studyEmphasisUpcomingWords(words.take(2), currentIndex = 0).map { it.token.text },
         )
         assertTrue(studyEmphasisUpcomingWords(words.take(1), currentIndex = 0).isEmpty())
+    }
+
+    @Test
+    fun `emphasis jump index resolves dissectable words across sentences`() {
+        val session = StudySessionResponse(
+            text = "I like it. She runs.",
+            textLanguageTag = "en",
+            sentences = listOf(
+                StudySentence(
+                    text = "I like it.",
+                    tokens = listOf(
+                        StudyToken("I", literalMeaning = "me"),
+                        StudyToken(" ", status = StudyTokenStatus.PLAIN),
+                        StudyToken("like", literalMeaning = "enjoy"),
+                        StudyToken(".", status = StudyTokenStatus.PLAIN),
+                    ),
+                ),
+                StudySentence(
+                    text = "She runs.",
+                    tokens = listOf(
+                        StudyToken("She", literalMeaning = "her"),
+                        StudyToken(" ", status = StudyTokenStatus.PLAIN),
+                        StudyToken("runs", literalMeaning = "jogs"),
+                        StudyToken(".", status = StudyTokenStatus.PLAIN),
+                    ),
+                ),
+            ),
+        )
+
+        val words = studyEmphasisWords(session)
+        assertEquals(0, studyEmphasisWordIndex(words, sentenceIndex = 0, tokenIndex = 0))
+        assertEquals(1, studyEmphasisWordIndex(words, sentenceIndex = 0, tokenIndex = 2))
+        assertEquals(2, studyEmphasisWordIndex(words, sentenceIndex = 1, tokenIndex = 0))
+        assertEquals(3, studyEmphasisWordIndex(words, sentenceIndex = 1, tokenIndex = 2))
+        assertNull(studyEmphasisWordIndex(words, sentenceIndex = 0, tokenIndex = 1))
+        assertNull(studyEmphasisWordIndex(words, sentenceIndex = 0, tokenIndex = 3))
+        assertNull(studyEmphasisWordIndex(words, sentenceIndex = 2, tokenIndex = 0))
+    }
+
+    @Test
+    fun `emphasis arrow movement wraps in both directions`() {
+        assertEquals(1, moveStudyEmphasisIndex(0, delta = 1, wordCount = 3))
+        assertEquals(0, moveStudyEmphasisIndex(2, delta = 1, wordCount = 3))
+        assertEquals(2, moveStudyEmphasisIndex(0, delta = -1, wordCount = 3))
+        assertEquals(1, moveStudyEmphasisIndex(2, delta = -1, wordCount = 3))
+        assertEquals(0, moveStudyEmphasisIndex(0, delta = 1, wordCount = 0))
+        assertEquals(0, moveStudyEmphasisIndex(0, delta = -1, wordCount = 0))
     }
 
     @Test
