@@ -127,6 +127,13 @@ internal object QwenStudyMeshParser {
             .distinct()
     }
 
+    fun parseClauseSplit(content: String): List<String> {
+        val root = objectRoot(content, "Study Mesh clause split")
+        val clauses = root.array("clauses") ?: root.array("spans")
+            ?: throw IllegalArgumentException("Study Mesh clause split response did not contain a clause list.")
+        return clauses.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+    }
+
     private fun parseWord(element: JsonElement, source: StudyMeshWordSource): StudyMeshWord? {
         val item = element as? JsonObject ?: return null
         val id = item.string("id")?.trim()?.takeIf(String::isNotEmpty) ?: return null

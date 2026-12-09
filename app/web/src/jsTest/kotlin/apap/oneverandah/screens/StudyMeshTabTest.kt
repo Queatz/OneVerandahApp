@@ -147,6 +147,42 @@ class StudyMeshTabTest {
         }
     }
 
+    @Test
+    fun `clause siblings sharing a sentence index each get a chip and their own specimen`() = MainScope().promise {
+        val base = studyMeshTestWorld()
+        val first = base.seeds[0]
+        val sibling = base.seeds[1].copy(id = first.id + "-c2", sentenceIndex = first.sentenceIndex)
+        val world = base.copy(seeds = listOf(first, sibling))
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(world = world, text = "I eat rice. She eats rice."),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val chips = element.querySelectorAll(".${Styles.studyMeshSeedChip}")
+            assertEquals(2, chips.length)
+            assertEquals("I eat rice.", chips.item(0)?.textContent)
+            assertEquals("She eats rice.", chips.item(1)?.textContent)
+            assertEquals("I eat rice.", element.specimen())
+
+            (chips.item(1) as HTMLButtonElement).click()
+            settle()
+            assertEquals("She eats rice.", element.specimen())
+            assertEquals(
+                "She eats rice.",
+                element.querySelectorAll(".${Styles.studyMeshSeedChipActive}").item(0)?.textContent,
+            )
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
     private fun HTMLElement.star(wordId: String): HTMLElement = assertNotNull(
         querySelector(".${Styles.studyMeshStar}[data-word-id='$wordId']") as? HTMLElement,
     )

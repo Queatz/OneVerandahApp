@@ -82,6 +82,10 @@ import apap.oneverandah.api.studyMeshMarkerTexts
 import apap.oneverandah.api.studyMeshSurfaceKey
 import apap.oneverandah.api.studyMeshTemplateValid
 import apap.oneverandah.api.studyMeshVerbRun
+import apap.oneverandah.api.studyMeshClauseSpans
+import apap.oneverandah.api.StudyMeshSeed
+import apap.oneverandah.api.StudyMeshChunk
+import apap.oneverandah.api.StudyMeshSlots
 import apap.oneverandah.api.StudyStructuresRequest
 import apap.oneverandah.api.StudyStructure
 import apap.oneverandah.api.StudyWordEmojiTarget
@@ -443,6 +447,11 @@ interface StudyAiClient {
     /** Decomposes one study-text sentence into mesh slots, surface chunks, and lexicon words. */
     suspend fun extractStudyMesh(request: StudyMeshExtractRequest): StudyMeshExtractResult =
         throw UnsupportedOperationException("Study Mesh extraction is not implemented by this AI client")
+    /**
+     * Splits a sentence the slot layer cannot compose into contiguous verbatim clause spans.
+     * Default is empty so lighter fakes stay unchanged; [StudyService] then keeps a display-only seed.
+     */
+    suspend fun splitStudyMeshClauses(request: StudyMeshExtractRequest): List<String> = emptyList()
     /** Adds compatible partner words for the supplied lexicon batch; never replaces study-text words. */
     suspend fun expandStudyMeshLexicon(request: StudyMeshExpandRequest): List<StudyMeshWord> =
         throw UnsupportedOperationException("Study Mesh expansion is not implemented by this AI client")
@@ -789,9 +798,13 @@ class StudyService(
         return meshCache.getOrPut(key) { extractStudyMeshUncached(request) }
     }
 
-    private suspend fun extractStudyMeshUncached(request: StudyMeshExtractRequest): StudyMeshExtractResult {
+    private suspend fun extractStudyMeshUncached(
+        request: StudyMeshExtractRequest,
+        allowSplit: Boolean = true,
+    ): StudyMeshExtractResult {
         val sentence = request.sentence
         val result = aiClient.extractStudyMesh(request)
+        val extracted = result.seeds.single()
         val words = result.words.mapNotNull { word ->
             val id = word.id.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
             val surface = word.surface.trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
@@ -804,7 +817,7 @@ class StudyService(
             )
         }.distinctBy { it.id }
         val byId = words.associateBy { it.id }
-        val slots = result.seed.slots
+        val slots = extracted.slots
         // A nominal predicate or a counting label has no verb at all; a blank slot is that clause type.
         require(slots.verb.isBlank() || byId.values.any { it.role == StudyMeshRole.VERB }) {
             "Study Mesh extraction must collect at least one verb from the study sentence"
@@ -822,7 +835,7 @@ class StudyService(
                 require(byId[id]?.role == role) { "Study Mesh seed slot must reference a collected ${role.name.lowercase()} word" }
             }
         }
-        val chunks = studyMeshAlignChunks(result.seed.chunks.filter { it.text.isNotBlank() }, sentence)
+        val chunks = studyMeshAlignChunks(extracted.chunks.filter { it.text.isNotBlank() }, sentence)
         require(chunks.isNotEmpty()) { "Study Mesh extraction must produce surface chunks" }
         val rebuilt = chunks.joinToString("") { it.text + if (it.spaceAfter) " " else "" }
         require(studyMeshSurfaceKey(rebuilt) == studyMeshSurfaceKey(sentence)) {
@@ -839,11 +852,11 @@ class StudyService(
             chunks.firstOrNull { it.role == StudyMeshRole.VERB && byId[it.wordId]?.role == StudyMeshRole.VERB }
                 ?.wordId.orEmpty()
         }
-        val seed = result.seed.copy(
+        val seed = extracted.copy(
             id = "mesh-seed-${request.sentenceIndex}",
             raw = sentence,
-            reading = result.seed.reading?.trim()?.takeIf(String::isNotEmpty),
-            gloss = result.seed.gloss.trim(),
+            reading = extracted.reading?.trim()?.takeIf(String::isNotEmpty),
+            gloss = extracted.gloss.trim(),
             sentenceIndex = request.sentenceIndex,
             slots = slots.copy(verb = verbId),
             chunks = chunks,
@@ -859,19 +872,71 @@ class StudyService(
                     "observed word; surface ${meshDiagnostic(citation)}, observed ${meshDiagnostic(run)}"
             }
         }
+        // Probe genuine cell composition: an embedded seed renders verbatim by short-circuit, so
+        // test it with the flag off to learn whether the cells really rebuild the sentence. A seed
+        // that composes is kept as-is (playable, or display-only when the model declared it embedded).
         val probe = StudyMeshWorld(
             schemaVersion = STUDY_MESH_SCHEMA_VERSION,
-            seeds = listOf(seed),
+            seeds = listOf(seed.copy(embedded = false)),
             lexicon = words,
             paradigm = StudyMeshParadigm(realizations = realizations),
             inflecting = result.inflects,
         )
         val composed = StudyMeshEngine(probe).surface(seed.slots)
-        require(studyMeshSurfaceKey(composed) == studyMeshSurfaceKey(sentence)) {
-            "Study Mesh realizations must compose the study sentence verbatim; " +
-                "expected ${meshDiagnostic(sentence)}, cells composed ${meshDiagnostic(composed)}"
+        if (studyMeshSurfaceKey(composed) == studyMeshSurfaceKey(sentence)) {
+            return result.copy(seeds = listOf(seed), words = words, realizations = realizations)
         }
-        return result.copy(seed = seed, words = words, realizations = realizations)
+        // The slot layer cannot rebuild this sentence verbatim (a run-on, an embedded clause).
+        // Split it into contiguous verbatim clause spans and extract each as its own seed; a span
+        // that still cannot be decomposed stays display-only. A display-only whole-sentence seed is
+        // the floor, so a chunk-verbatim sentence never fails the build. Cells that did not compose
+        // are dropped rather than trusted.
+        val spans = if (allowSplit) studyMeshClauseSpans(sentence, aiClient.splitStudyMeshClauses(request)) else null
+        if (spans == null) {
+            return result.copy(seeds = listOf(seed.copy(embedded = true)), words = words, realizations = emptyList())
+        }
+        val clauseSeeds = mutableListOf<StudyMeshSeed>()
+        val clauseWords = mutableListOf<StudyMeshWord>()
+        val clauseCells = mutableListOf<StudyMeshRealization>()
+        spans.forEachIndexed { n, span ->
+            val id = if (n == 0) "mesh-seed-${request.sentenceIndex}" else "mesh-seed-${request.sentenceIndex}-c${n + 1}"
+            val sub = try {
+                extractStudyMeshUncached(request.copy(sentence = span), allowSplit = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                null
+            }
+            if (sub != null) {
+                clauseSeeds += sub.seeds.single().copy(id = id, sentenceIndex = request.sentenceIndex)
+                clauseWords += sub.words
+                clauseCells += sub.realizations
+            } else {
+                // A span the slot layer cannot decompose at all: keep it display-only with a distinct
+                // subject word, so two failed spans never collide on the engine's first-wins state key.
+                val wordId = "$id-label"
+                clauseWords += StudyMeshWord(
+                    id = wordId,
+                    surface = span,
+                    gloss = "",
+                    role = StudyMeshRole.SUBJECT,
+                    source = StudyMeshWordSource.STUDY_TEXT,
+                )
+                clauseSeeds += StudyMeshSeed(
+                    id = id,
+                    raw = span,
+                    sentenceIndex = request.sentenceIndex,
+                    slots = StudyMeshSlots(subject = wordId, verb = ""),
+                    chunks = listOf(StudyMeshChunk(text = span, role = StudyMeshRole.SUBJECT, wordId = wordId)),
+                    embedded = true,
+                )
+            }
+        }
+        return result.copy(
+            seeds = clauseSeeds,
+            words = clauseWords.distinctBy { it.id },
+            realizations = clauseCells.distinct(),
+        )
     }
 
     /** Rejections are logged, so the offending text has to be readable, bounded, and unambiguous. */

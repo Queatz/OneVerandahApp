@@ -2451,6 +2451,80 @@ class StudyMeshEngineTest {
     }
 
     @Test
+    fun clauseSiblingsShareASentenceIndexButKeepDistinctIds() {
+        val world = StudyMeshFixtures.studyTextOnly()
+        val first = world.seeds.first()
+        val sibling = first.copy(id = first.id + "-c2", raw = "A second clause.")
+        val merged = mergeStudyMeshWorlds(world.copy(seeds = listOf(first)), world.copy(seeds = listOf(sibling)))
+
+        assertEquals(listOf(first.id, sibling.id), merged.seeds.map { it.id })
+        assertEquals(listOf(first.sentenceIndex, first.sentenceIndex), merged.seeds.map { it.sentenceIndex })
+
+        val again = mergeStudyMeshWorlds(merged, world.copy(seeds = listOf(sibling.copy(raw = "Ignored."))))
+        assertEquals(merged.seeds, again.seeds)
+    }
+
+    @Test
+    fun clauseSpansMustBeVerbatimOrderedAndCoverEveryLexicalWord() {
+        val sentence = "I want the book."
+        assertEquals(listOf("I want", "the book."), studyMeshClauseSpans(sentence, listOf("I want", "the book.")))
+        assertEquals(listOf("I want", "the book."), studyMeshClauseSpans(sentence, listOf(" I want ", " the book. ")))
+
+        assertNull(studyMeshClauseSpans(sentence, listOf(sentence)), "one span is not a split")
+        assertNull(studyMeshClauseSpans(sentence, listOf("I", "want", "the", "book", ".", "x", "y")), "more than six spans")
+        assertNull(studyMeshClauseSpans(sentence, listOf("I want", "book.")), "a gap may not swallow a lexical word")
+        assertNull(studyMeshClauseSpans(sentence, listOf("the book.", "I want")), "spans must stay in reading order")
+        assertNull(studyMeshClauseSpans(sentence, listOf("I want", "the pen.")), "spans must be verbatim substrings")
+        assertNull(studyMeshClauseSpans("I want the book now.", listOf("I want", "the book")), "trailing lexical content must be covered")
+        assertNull(studyMeshClauseSpans("I want 😭", listOf("I want", "😭")), "a span needs a lexical word")
+
+        val emojiGap = "I want 😭 the book."
+        assertEquals(listOf("I want", "the book."), studyMeshClauseSpans(emojiGap, listOf("I want", "the book.")))
+    }
+
+    @Test
+    fun anEmbeddedSeedRendersVerbatimEvenWhenComposeWouldDrift() {
+        val base = StudyMeshFixtures.russianEmbedded()
+        val seed = base.seeds.first()
+        // Drop the stored final period so the frame has no tail: compose would then append the
+        // paradigm's punctuation, but the display-only short-circuit must return the chunks as written.
+        val raw = seed.raw.removeSuffix(".")
+        val chunks = seed.chunks.filterNot { it.role == StudyMeshRole.PUNCT && it.text == "." }
+        val drifted = seed.copy(raw = raw, chunks = chunks)
+        val world = base.copy(seeds = listOf(drifted))
+
+        val playable = StudyMeshEngine(world.copy(seeds = listOf(drifted.copy(embedded = false))))
+        assertTrue(playable.surface(drifted.slots) != raw, "compose appends paradigm punctuation when the frame has no tail")
+
+        val engine = StudyMeshEngine(world)
+        assertEquals(raw, engine.surface(drifted.slots))
+        assertTrue(engine.getTweaks(drifted.slots).isEmpty())
+    }
+
+    @Test
+    fun aMinimalEmbeddedLabelRendersVerbatimDespiteParadigmPunctuation() {
+        val span = "ငိုချင်လို့တော့မဟုတ်ဘူး"
+        val word = StudyMeshWord("label-0", span, null, "", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT)
+        val seed = StudyMeshSeed(
+            id = "mesh-seed-0-c2",
+            raw = span,
+            sentenceIndex = 0,
+            slots = StudyMeshSlots(subject = "label-0", verb = ""),
+            chunks = listOf(StudyMeshChunk(span, null, StudyMeshRole.SUBJECT, "label-0")),
+            embedded = true,
+        )
+        val world = StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(seed),
+            lexicon = listOf(word),
+            paradigm = StudyMeshParadigm(punctuation = "။"),
+        )
+        val engine = StudyMeshEngine(world)
+        assertEquals(span, engine.surface(seed.slots))
+        assertTrue(engine.getTweaks(seed.slots).isEmpty())
+    }
+
+    @Test
     fun aSecondOccurrenceOfASlotRoleKeepsTheWordTheSeedPutThere() {
         val world = StudyMeshFixtures.vietnameseTwoObjects()
         val engine = StudyMeshEngine(world)

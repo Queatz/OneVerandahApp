@@ -462,7 +462,7 @@ class StudyBuildTasks(
                 world,
                 StudyMeshWorld(
                     schemaVersion = STUDY_MESH_SCHEMA_VERSION,
-                    seeds = listOf(result.seed),
+                    seeds = result.seeds,
                     lexicon = result.words,
                     paradigm = StudyMeshParadigm(realizations = result.realizations),
                     glossHints = result.glossHints ?: StudyMeshGlossHints(),

@@ -36,6 +36,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -76,7 +77,7 @@ class StudyMeshBuildTest {
     )
 
     private fun extractResult(inflects: Boolean = true) = StudyMeshExtractResult(
-        seed = seed,
+        seeds = listOf(seed),
         words = studyWords,
         realizations = extractCells,
         glossHints = StudyMeshGlossHints(moods = mapOf("past" to "au passé"), neg = "ne pas"),
@@ -126,7 +127,7 @@ class StudyMeshBuildTest {
     )
 
     private fun russianResult(cells: List<StudyMeshRealization> = russianCells) = StudyMeshExtractResult(
-        seed = StudyMeshSeed(
+        seeds = listOf(StudyMeshSeed(
             id = "mesh-seed-0",
             raw = russianSentence,
             gloss = "Je veux le livre.",
@@ -138,7 +139,7 @@ class StudyMeshBuildTest {
                 StudyMeshChunk("книгу", role = StudyMeshRole.OBJECT, wordId = "w-kniga"),
                 StudyMeshChunk(".", role = StudyMeshRole.PUNCT, wordId = "w-ru-dot"),
             ),
-        ),
+        )),
         words = russianWords,
         realizations = cells,
     )
@@ -169,7 +170,7 @@ class StudyMeshBuildTest {
     )
 
     private val verblessResult = StudyMeshExtractResult(
-        seed = StudyMeshSeed(
+        seeds = listOf(StudyMeshSeed(
             id = "mesh-seed-0",
             raw = verblessSentence,
             gloss = "Trois fleurs.",
@@ -179,7 +180,7 @@ class StudyMeshBuildTest {
                 StudyMeshChunk("Trois fleurs", role = StudyMeshRole.SUBJECT, wordId = "w-fleurs"),
                 StudyMeshChunk(".", role = StudyMeshRole.PUNCT, wordId = "w-fr-dot"),
             ),
-        ),
+        )),
         words = verblessWords,
         realizations = emptyList(),
     )
@@ -203,8 +204,12 @@ class StudyMeshBuildTest {
         var extractOverride: StudyMeshExtractResult? = null,
         var paradigmOverride: StudyMeshParadigmResult? = null,
         val extractByIndex: Map<Int, StudyMeshExtractResult> = emptyMap(),
+        val extractBySentence: Map<String, StudyMeshExtractResult> = emptyMap(),
+        var splitOverride: List<String> = emptyList(),
+        var splitFailure: (() -> Unit)? = null,
     ) {
         val extractCalls = mutableListOf<StudyMeshExtractRequest>()
+        val splitCalls = mutableListOf<StudyMeshExtractRequest>()
         val expandCalls = mutableListOf<StudyMeshExpandRequest>()
         val paradigmCalls = mutableListOf<StudyMeshParadigmRequest>()
         val grammarCalls = mutableListOf<StudyMeshGrammarRequest>()
@@ -225,17 +230,30 @@ class StudyMeshBuildTest {
         sessionId: String = "mesh-build",
         sentences: List<String> = listOf(sentence),
         extractByIndex: Map<Int, StudyMeshExtractResult> = emptyMap(),
+        extractBySentence: Map<String, StudyMeshExtractResult> = emptyMap(),
+        splitOverride: List<String> = emptyList(),
+        splitFailure: (() -> Unit)? = null,
     ): Harness {
-        val harness = Harness(inflects, grammarFailure, paradigmFailure, extractOverride, paradigmOverride, extractByIndex)
+        val harness = Harness(
+            inflects, grammarFailure, paradigmFailure, extractOverride, paradigmOverride,
+            extractByIndex, extractBySentence, splitOverride, splitFailure,
+        )
         val text = sentences.joinToString(" ")
         val repository = InMemoryStudySessionsRepository()
         val store = StudySessionStore(repository)
         val ai = object : StudyAiClient by FakeStudyAiClient() {
             override suspend fun extractStudyMesh(request: StudyMeshExtractRequest): StudyMeshExtractResult {
                 harness.extractCalls += request
-                return harness.extractByIndex[request.sentenceIndex]
+                return harness.extractBySentence[request.sentence]
+                    ?: harness.extractByIndex[request.sentenceIndex]
                     ?: harness.extractOverride
                     ?: extractResult(harness.inflects)
+            }
+
+            override suspend fun splitStudyMeshClauses(request: StudyMeshExtractRequest): List<String> {
+                harness.splitCalls += request
+                harness.splitFailure?.invoke()
+                return harness.splitOverride
             }
 
             override suspend fun expandStudyMeshLexicon(request: StudyMeshExpandRequest): List<StudyMeshWord> {
@@ -342,15 +360,16 @@ class StudyMeshBuildTest {
     fun `every study sentence keeps its own seed when the model reuses one seed id`() = runBlocking {
         val second = "I want the pen."
         val secondResult = extractResult().let { result ->
+            val base = result.seeds.single()
             result.copy(
-                seed = result.seed.copy(
+                seeds = listOf(base.copy(
                     raw = second,
                     sentenceIndex = 1,
-                    slots = result.seed.slots.copy(objectSlot = "w-pen"),
-                    chunks = result.seed.chunks.map {
+                    slots = base.slots.copy(objectSlot = "w-pen"),
+                    chunks = base.chunks.map {
                         if (it.wordId == "w-book") it.copy(text = "the pen", wordId = "w-pen") else it
                     },
-                ),
+                )),
                 words = result.words.map {
                     if (it.id == "w-book") it.copy(id = "w-pen", surface = "the pen", gloss = "le stylo") else it
                 },
@@ -389,19 +408,226 @@ class StudyMeshBuildTest {
     }
 
     @Test
-    fun `extraction rejects realizations that cannot rebuild the study sentence`() = runBlocking {
+    fun `cells that cannot rebuild the sentence fall back to a display-only seed`() = runBlocking {
         val harness = harness(extractOverride = extractResult().copy(realizations = listOf(StudyMeshRealization("{v}ed"))))
 
-        val failure = assertFailsWith<IllegalArgumentException> { harness.tasks.execute(extractTask()) }
+        harness.tasks.execute(extractTask())
 
-        assertTrue(failure.message.orEmpty().contains("compose the study sentence"), failure.message.orEmpty())
-        assertEquals(null, assertNotNull(harness.store.findById("mesh-build")).session.meshWorld)
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        val seed = world.seeds.single()
+        assertTrue(seed.embedded)
+        assertEquals(sentence, seed.raw)
+        assertEquals(sentence, StudyMeshEngine(world).surface(seed.slots))
+        assertTrue(world.paradigm.realizations.isEmpty())
+        assertTrue(StudyMeshEngine(world).getTweaks(seed.slots).isEmpty())
+    }
+
+    private fun wantSpanResult(span: String) = StudyMeshExtractResult(
+        seeds = listOf(StudyMeshSeed(
+            id = "mesh-seed-0",
+            raw = span,
+            gloss = "Je veux.",
+            sentenceIndex = 0,
+            slots = StudyMeshSlots(subject = "w-i", verb = "w-want"),
+            chunks = listOf(
+                StudyMeshChunk("I", role = StudyMeshRole.SUBJECT, wordId = "w-i", spaceAfter = true),
+                StudyMeshChunk("want", role = StudyMeshRole.VERB, wordId = "w-want"),
+            ),
+        )),
+        words = listOf(
+            StudyMeshWord("w-i", "I", gloss = "je", role = StudyMeshRole.SUBJECT, source = StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("w-want", "want", gloss = "vouloir", role = StudyMeshRole.VERB, source = StudyMeshWordSource.STUDY_TEXT, transitive = true),
+        ),
+        realizations = listOf(StudyMeshRealization("{v}")),
+    )
+
+    // Each independent sub-extraction carries its own label word id, so sibling labels keep distinct state
+    // keys and the engine's first-wins seed lookup never collapses one clause onto another.
+    private fun labelSpanResult(span: String, labelId: String = "w-label") = StudyMeshExtractResult(
+        seeds = listOf(StudyMeshSeed(
+            id = "mesh-seed-0",
+            raw = span,
+            gloss = "",
+            sentenceIndex = 0,
+            slots = StudyMeshSlots(subject = labelId, verb = ""),
+            chunks = listOf(StudyMeshChunk(span, role = StudyMeshRole.SUBJECT, wordId = labelId)),
+        )),
+        words = listOf(StudyMeshWord(labelId, span, gloss = "", role = StudyMeshRole.SUBJECT, source = StudyMeshWordSource.STUDY_TEXT)),
+        realizations = emptyList(),
+    )
+
+    @Test
+    fun `a run-on that cannot compose is split into one playable seed per clause`() = runBlocking {
+        val wantSpan = "I want"
+        val bookSpan = "the book."
+        val harness = harness(
+            extractOverride = extractResult().copy(realizations = listOf(StudyMeshRealization("{v}ed"))),
+            extractBySentence = mapOf(wantSpan to wantSpanResult(wantSpan), bookSpan to labelSpanResult(bookSpan)),
+            splitOverride = listOf(wantSpan, bookSpan),
+        )
+
+        harness.tasks.execute(extractTask())
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals(listOf("mesh-seed-0", "mesh-seed-0-c2"), world.seeds.map { it.id })
+        assertEquals(listOf(wantSpan, bookSpan), world.seeds.map { it.raw })
+        assertTrue(world.seeds.all { it.sentenceIndex == 0 })
+        assertTrue(world.seeds.none { it.embedded }, "every clause seed stays playable")
+        assertEquals(1, harness.splitCalls.size)
+        assertEquals(3, harness.extractCalls.size)
+        assertEquals(listOf(StudyMeshRealization("{v}")), world.paradigm.realizations)
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots)) }
+        assertEquals(false, assertNotNull(harness.store.findById("mesh-build")).session.meshFailed)
+    }
+
+    @Test
+    fun `a split whose spans are not verbatim falls back to a display-only seed`() = runBlocking {
+        val harness = harness(
+            extractOverride = extractResult().copy(realizations = listOf(StudyMeshRealization("{v}ed"))),
+            splitOverride = listOf("I want", "the pen."),
+        )
+
+        harness.tasks.execute(extractTask())
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        val seed = world.seeds.single()
+        assertTrue(seed.embedded)
+        assertEquals(sentence, seed.raw)
+        assertEquals(1, harness.splitCalls.size, "the split was asked once, then its bad spans rejected")
+        assertTrue(world.paradigm.realizations.isEmpty())
+        assertEquals(sentence, StudyMeshEngine(world).surface(seed.slots))
+    }
+
+    @Test
+    fun `an embedded seed that still composes is kept display-only without a split call`() = runBlocking {
+        val embedded = extractResult().let { it.copy(seeds = listOf(it.seeds.single().copy(embedded = true))) }
+        val harness = harness(extractOverride = embedded)
+
+        harness.tasks.execute(extractTask())
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        val seed = world.seeds.single()
+        assertTrue(seed.embedded)
+        assertEquals(sentence, seed.raw)
+        assertTrue(harness.splitCalls.isEmpty(), "a seed that composes never triggers a split")
+        assertEquals(extractCells, world.paradigm.realizations, "cells that composed are retained")
+        assertEquals(sentence, StudyMeshEngine(world).surface(seed.slots))
+        assertTrue(StudyMeshEngine(world).getTweaks(seed.slots).isEmpty())
+    }
+
+    @Test
+    fun `a clause that cannot be extracted stays display-only beside its playable siblings`() = runBlocking {
+        val wantSpan = "I want"
+        val bookSpan = "the book."
+        val badBook = labelSpanResult(bookSpan).let { result ->
+            result.copy(
+                seeds = listOf(result.seeds.single().copy(chunks = listOf(StudyMeshChunk("the pen", role = StudyMeshRole.SUBJECT, wordId = "w-label")))),
+                words = listOf(StudyMeshWord("w-label", "the pen", gloss = "", role = StudyMeshRole.SUBJECT, source = StudyMeshWordSource.STUDY_TEXT)),
+            )
+        }
+        val harness = harness(
+            extractOverride = extractResult().copy(realizations = listOf(StudyMeshRealization("{v}ed"))),
+            extractBySentence = mapOf(wantSpan to wantSpanResult(wantSpan), bookSpan to badBook),
+            splitOverride = listOf(wantSpan, bookSpan),
+        )
+
+        harness.tasks.execute(extractTask())
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals(2, world.seeds.size)
+        val playable = world.seeds[0]
+        val fallback = world.seeds[1]
+        assertEquals(wantSpan, playable.raw)
+        assertFalse(playable.embedded)
+        assertEquals("mesh-seed-0-c2", fallback.id)
+        assertEquals(bookSpan, fallback.raw)
+        assertTrue(fallback.embedded)
+        assertEquals("mesh-seed-0-c2-label", fallback.slots.subject)
+        assertEquals("", fallback.slots.verb)
+        assertTrue(world.lexicon.any { it.id == "mesh-seed-0-c2-label" && it.surface == bookSpan })
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots)) }
+    }
+
+    @Test
+    fun `clause seeds are checkpointed once and a re-run does not split again`() = runBlocking {
+        val wantSpan = "I want"
+        val bookSpan = "the book."
+        val harness = harness(
+            extractOverride = extractResult().copy(realizations = listOf(StudyMeshRealization("{v}ed"))),
+            extractBySentence = mapOf(wantSpan to wantSpanResult(wantSpan), bookSpan to labelSpanResult(bookSpan)),
+            splitOverride = listOf(wantSpan, bookSpan),
+        )
+
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(extractTask())
+
+        assertEquals(3, harness.extractCalls.size, "the second run is a no-op")
+        assertEquals(1, harness.splitCalls.size)
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals(listOf(wantSpan, bookSpan), world.seeds.map { it.raw })
+    }
+
+    @Test
+    fun `the reported Burmese run-on splits into playable clause seeds instead of failing`() = runBlocking {
+        val runOn = "အခုချိန်မှာ တစ်ယောက်”ကအဆင်ပြေလားလာမေးရင် ဖက်ငိုမိမှာ ငိုချင်လို့တော့မဟုတ်ဘူး ဖက်ချင်လို့😭"
+        val clause1 = "အခုချိန်မှာ တစ်ယောက်”ကအဆင်ပြေလားလာမေးရင်"
+        val clause2 = "ဖက်ငိုမိမှာ"
+        val clause3 = "ငိုချင်လို့တော့မဟုတ်ဘူး ဖက်ချင်လို့"
+        // The whole run-on reproduces verbatim in chunks, but a mutating verb cell makes the slot
+        // layer compose a different surface, so the compose guard fails and the splitter is asked.
+        val subjectSurface = "အခုချိန်မှာ တစ်ယောက်”ကအဆင်ပြေလားလာမေးရင် ဖက်"
+        val top = StudyMeshExtractResult(
+            seeds = listOf(StudyMeshSeed(
+                id = "mesh-seed-0",
+                raw = runOn,
+                gloss = "",
+                sentenceIndex = 0,
+                slots = StudyMeshSlots(subject = "w-sub", verb = "w-verb"),
+                chunks = listOf(
+                    StudyMeshChunk(subjectSurface, role = StudyMeshRole.SUBJECT, wordId = "w-sub"),
+                    StudyMeshChunk("ငို", role = StudyMeshRole.VERB, wordId = "w-verb"),
+                    StudyMeshChunk("မိမှာ ငိုချင်လို့တော့မဟုတ်ဘူး ဖက်ချင်လို့😭", role = StudyMeshRole.PARTICLE),
+                ),
+            )),
+            words = listOf(
+                StudyMeshWord("w-sub", subjectSurface, gloss = "", role = StudyMeshRole.SUBJECT, source = StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("w-verb", "ငို", gloss = "", role = StudyMeshRole.VERB, source = StudyMeshWordSource.STUDY_TEXT),
+            ),
+            realizations = listOf(StudyMeshRealization("{v}တယ်")),
+        )
+        val harness = harness(
+            sentences = listOf(runOn),
+            extractOverride = top,
+            extractBySentence = mapOf(
+                clause1 to labelSpanResult(clause1, "w-l1"),
+                clause2 to labelSpanResult(clause2, "w-l2"),
+                clause3 to labelSpanResult(clause3, "w-l3"),
+            ),
+            splitOverride = listOf(clause1, clause2, clause3),
+        )
+
+        harness.tasks.execute(extractTask())
+
+        val saved = assertNotNull(harness.store.findById("mesh-build")).session
+        assertEquals(false, saved.meshFailed)
+        val world = assertNotNull(saved.meshWorld)
+        assertEquals(listOf("mesh-seed-0", "mesh-seed-0-c2", "mesh-seed-0-c3"), world.seeds.map { it.id })
+        assertEquals(listOf(clause1, clause2, clause3), world.seeds.map { it.raw })
+        assertTrue(world.seeds.all { it.sentenceIndex == 0 })
+        assertTrue(world.seeds.none { it.embedded }, "the emoji gap and stray quote do not block playable clauses")
+        assertEquals(1, harness.splitCalls.size)
+        assertEquals(4, harness.extractCalls.size)
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots)) }
+        assertTrue(world.seeds.any { engine.getTweaks(it.slots).isNotEmpty() }, "the clause seeds are interactive")
     }
 
     @Test
     fun `a rejected extraction is re-asked instead of replayed from the cache`() = runBlocking {
         val truncated = extractResult().let { result ->
-            result.copy(seed = result.seed.copy(chunks = result.seed.chunks.dropLast(1)))
+            result.copy(seeds = listOf(result.seeds.single().copy(chunks = result.seeds.single().chunks.dropLast(1))))
         }
         val harness = harness(extractOverride = truncated)
         val request = StudyMeshExtractRequest(
@@ -440,8 +666,8 @@ class StudyMeshBuildTest {
         val result = harness.service.extractStudyMesh(request)
 
         assertEquals(1, harness.extractCalls.size)
-        assertEquals(withGlue, result.seed.raw)
-        assertEquals(listOf(true, true, false, false), result.seed.chunks.map { it.spaceAfter })
+        assertEquals(withGlue, result.seeds.single().raw)
+        assertEquals(listOf(true, true, false, false), result.seeds.single().chunks.map { it.spaceAfter })
     }
 
     @Test
@@ -750,6 +976,7 @@ class StudyMeshBuildTest {
         val root = listOf(File("src/main/kotlin"), File("server/src/main/kotlin")).first { it.isDirectory }
         val methods = listOf(
             "extractStudyMesh",
+            "splitStudyMeshClauses",
             "expandStudyMeshLexicon",
             "generateStudyMeshParadigm",
             "generateStudyMeshGrammar",
@@ -893,7 +1120,7 @@ class StudyMeshBuildTest {
 
     @Test
     fun `a blank verb slot is repaired from a labelled verb chunk`() = runBlocking {
-        val omitted = extractResult().let { it.copy(seed = it.seed.copy(slots = it.seed.slots.copy(verb = ""))) }
+        val omitted = extractResult().let { it.copy(seeds = listOf(it.seeds.single().copy(slots = it.seeds.single().slots.copy(verb = "")))) }
         val harness = harness(extractOverride = omitted)
 
         harness.tasks.execute(extractTask())

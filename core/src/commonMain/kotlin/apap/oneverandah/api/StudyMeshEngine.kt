@@ -57,6 +57,34 @@ private const val GLOSS_CLOSING_PUNCTUATION = ".,;:!?…)]}”’»။၊॥।�
 fun studyMeshSurfaceKey(text: String): String =
     text.filterNot { it.isWhitespace() || it.category == CharCategory.FORMAT }
 
+/**
+ * Verifies an AI clause split of [sentence] into contiguous verbatim spans, language-agnostically.
+ * Returns the trimmed spans in reading order, or null when the split cannot be trusted: 2..6
+ * spans, each a non-empty verbatim substring carrying at least one letter, located in order
+ * without overlap, with every gap (leading, between, trailing) free of letters and digits — only
+ * whitespace, punctuation, symbols, emoji and formatting may sit between clauses. A null result
+ * means the caller falls back to a display-only seed rather than trusting a rewritten sentence.
+ */
+fun studyMeshClauseSpans(sentence: String, spans: List<String>): List<String>? {
+    val cleaned = spans.map { it.trim() }
+    if (cleaned.size !in 2..6) return null
+    if (cleaned.any { it.isEmpty() || it.none { c -> c.isLetter() } }) return null
+    var cursor = 0
+    var prevEnd = 0
+    for (span in cleaned) {
+        val start = sentence.indexOf(span, cursor)
+        if (start < 0) return null
+        if (!studyMeshGapNonLexical(sentence, prevEnd, start)) return null
+        cursor = start + span.length
+        prevEnd = cursor
+    }
+    if (!studyMeshGapNonLexical(sentence, prevEnd, sentence.length)) return null
+    return cleaned
+}
+
+private fun studyMeshGapNonLexical(text: String, from: Int, to: Int): Boolean =
+    (from until to).none { text[it].isLetterOrDigit() }
+
 /** Whitespace-safe re-alignment of extracted pieces against the original study-text surface. */
 fun studyMeshAlignChunks(chunks: List<StudyMeshChunk>, raw: String): List<StudyMeshChunk> {
     var cursor = 0
@@ -126,8 +154,10 @@ private fun studyMeshPredicateSeed(seed: StudyMeshSeed): StudyMeshSeed {
  *    matching cell wins outright, so a circumfix, an auxiliary chain, a fused ending
  *    and a suppletive word are all the same data and none needs a special case.
  *
- * Every state, including the seeds themselves, is composed from those cells. Nothing
- * short-circuits to a stored surface, so a defect can never hide behind a real sentence.
+ * Every playable state, including the seeds themselves, is composed from those cells, so a
+ * defect can never hide behind a real sentence. An [StudyMeshSeed.embedded] seed is the one
+ * exception: a clause the slot layer cannot decompose is shown verbatim as written and never
+ * degraded, so a messy study sentence still reads correctly instead of failing the build.
  */
 class StudyMeshEngine(val world: StudyMeshWorld) {
 
@@ -229,6 +259,10 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         val normalized = normalize(state)
         val key = studyMeshStateKey(normalized)
         renderCache[key]?.let { return it }
+        seedsByKey[key]?.takeIf { it.embedded }?.let { seed ->
+            renderCache[key] = seed.chunks
+            return seed.chunks
+        }
         val chunks = compose(normalized)
         renderCache[key] = chunks
         return chunks

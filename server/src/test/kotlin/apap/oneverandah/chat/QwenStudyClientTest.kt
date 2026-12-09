@@ -1665,9 +1665,9 @@ class QwenStudyClientTest {
         assertContains(sentBody, "A verbless sentence is a label or a nominal predicate, not an event")
         assertContains(sentBody, "its noun goes in subject with role subject and time stays null")
         assertContains(sentBody, "A time word locates an event in time, so it only exists alongside a verb.")
-        assertEquals("", result.seed.slots.verb)
-        assertEquals("monday", result.seed.slots.subject)
-        assertNull(result.seed.slots.time)
+        assertEquals("", result.seeds.single().slots.verb)
+        assertEquals("monday", result.seeds.single().slots.subject)
+        assertNull(result.seeds.single().slots.time)
         client.close()
     }
 
@@ -1702,8 +1702,8 @@ class QwenStudyClientTest {
         assertContains(sentBody, "is its own words entry with role modal and its own chunk beside the verb")
         assertContains(sentBody, "Name its id in slots.modal; slots.verb stays the main verb.")
         assertContains(sentBody, "Negation attaches to the finite element of that complex, not to the bare main verb.")
-        assertEquals("must", result.seed.slots.modal)
-        assertEquals("eat", result.seed.slots.verb)
+        assertEquals("must", result.seeds.single().slots.modal)
+        assertEquals("eat", result.seeds.single().slots.verb)
         assertEquals(StudyMeshRole.MODAL, result.words.single().role)
         assertEquals(listOf("must", "must"), result.realizations.map { it.modal })
         client.close()
@@ -1764,6 +1764,101 @@ class QwenStudyClientTest {
         val grammarBody = requestBodies[1]
         assertContains(grammarBody, "Modal lexemes: use these exact ids in modal")
         assertContains(grammarBody, "must | must | must")
+        client.close()
+    }
+
+    @Test
+    fun `mesh clause split prompt demands verbatim reading-order spans and uses the heavy model`() = runBlocking {
+        val models = mutableListOf<String>()
+        val requestBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            requestBodies += body
+            models += Json.parseToJsonElement(body).jsonObject["model"]?.jsonPrimitive?.content.orEmpty()
+            respond(
+                content = qwenChatResponse("""{"clauses":["if it rains","I stay home"]}"""),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        val spans = ai.splitStudyMeshClauses(
+            StudyMeshExtractRequest(
+                text = "if it rains I stay home",
+                textLanguageTag = "en",
+                languageTag = "en",
+                sentence = "if it rains I stay home",
+                sentenceIndex = 0,
+            ),
+        )
+
+        val sentBody = requestBodies.single()
+        assertContains(sentBody, "contiguous verbatim spans")
+        assertContains(sentBody, "EXACT substring of the sentence, copied character for character in reading order")
+        assertContains(sentBody, "Never rewrite, translate, normalize, reorder or add words")
+        assertContains(sentBody, "Do NOT split a single clause: a serial-verb chain, an auxiliary chain")
+        assertContains(sentBody, "only whitespace, punctuation, symbols and emoji may fall between them")
+        assertContains(sentBody, "Give 2 to 6 spans")
+        assertContains(sentBody, "if it rains I stay home")
+        assertEquals(listOf("qwen4-max"), models)
+        assertEquals(listOf("if it rains", "I stay home"), spans)
+        client.close()
+    }
+
+    @Test
+    fun `clause split parser preserves order and repeats and accepts the spans alias`() {
+        assertEquals(
+            listOf("I eat", "I eat", "rice"),
+            QwenStudyMeshParser.parseClauseSplit("""{"clauses":["I eat","I eat","rice"]}"""),
+            "repeats and reading order survive: the splitter never dedups",
+        )
+        assertEquals(
+            listOf("first", "second"),
+            QwenStudyMeshParser.parseClauseSplit("""{"spans":["  first  ","second"]}"""),
+            "trims each span and reads the spans alias",
+        )
+        assertEquals(
+            listOf("kept"),
+            QwenStudyMeshParser.parseClauseSplit("""{"clauses":["","  ","kept"]}"""),
+            "drops only blank spans",
+        )
+        assertFailsWith<IllegalArgumentException> {
+            QwenStudyMeshParser.parseClauseSplit("""{"words":[]}""")
+        }
+    }
+
+    @Test
+    fun `mesh extract prompt flags conditional reason and coordinate clauses as embedded`() = runBlocking {
+        val requestBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            respond(
+                content = qwenChatResponse(
+                    """{"seed":{"gloss":"I eat rice.","embedded":false,"slots":{"subject":"i","verb":"eat","object":"rice"},"chunks":[{"text":"I ","role":"subject","wordId":"i"},{"text":"eat ","role":"verb","wordId":"eat"},{"text":"rice","role":"object","wordId":"rice"},{"text":".","role":"punct"}]},"words":[{"id":"i","surface":"I","gloss":"I","role":"subject"},{"id":"eat","surface":"eat","gloss":"eat","role":"verb","transitive":true},{"id":"rice","surface":"rice","gloss":"rice","role":"object"}],"realizations":[{"template":"{v}"}]}""",
+                ),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        ai.extractStudyMesh(
+            StudyMeshExtractRequest(
+                text = "I eat rice.",
+                textLanguageTag = "en",
+                languageTag = "en",
+                sentence = "I eat rice.",
+                sentenceIndex = 0,
+            ),
+        )
+
+        val sentBody = requestBodies.single()
+        assertContains(sentBody, "a conditional, reason or coordinate clause chained onto the main clause")
+        assertContains(sentBody, "A single clause with a serial-verb or auxiliary chain is NOT embedded.")
+        assertContains(sentBody, "shows it as written or splits it into clauses")
         client.close()
     }
 

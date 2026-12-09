@@ -14,7 +14,7 @@ const val STUDY_MESH_SCHEMA_VERSION = 4
  * Bumped whenever the mesh prompts change, invalidating cached AI output. A stored world is
  * never rebuilt for this: only [STUDY_MESH_SCHEMA_VERSION] makes one stale.
  */
-const val STUDY_MESH_PROMPT_VERSION = 6
+const val STUDY_MESH_PROMPT_VERSION = 7
 
 /** Expansion and grammar-card batch size, matching the other batched study steps. */
 const val STUDY_MESH_BATCH_SIZE = 8
@@ -341,7 +341,7 @@ data class StudyMeshExtractRequest(
 
 @Serializable
 data class StudyMeshExtractResult(
-    val seed: StudyMeshSeed,
+    val seeds: List<StudyMeshSeed>,
     val words: List<StudyMeshWord> = emptyList(),
     /** Cells observed in this sentence, including its negative counterpart. */
     val realizations: List<StudyMeshRealization> = emptyList(),
@@ -428,8 +428,8 @@ fun studyMeshMoodFromWire(value: String): StudyMeshMood? =
 /** Additive merge: expansion and grammar steps must never discard extracted study-text content. */
 fun mergeStudyMeshWorlds(existing: StudyMeshWorld?, incoming: StudyMeshWorld): StudyMeshWorld {
     if (existing == null) return incoming
-    val seeds = (existing.seeds + incoming.seeds.filter { seed -> existing.seeds.none { it.sentenceIndex == seed.sentenceIndex } })
-        .distinctBy { it.sentenceIndex }
+    val seeds = (existing.seeds + incoming.seeds.filter { seed -> existing.seeds.none { it.sentenceIndex == seed.sentenceIndex && it.id == seed.id } })
+        .distinctBy { it.sentenceIndex to it.id }
     val incomingById = incoming.lexicon.associateBy { it.id }
     val lexicon = existing.lexicon.map { word ->
         val extra = incomingById[word.id] ?: return@map word

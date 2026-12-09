@@ -1742,12 +1742,31 @@ class DashScopeStudyAiClient(
         )
         val payload = QwenStudyMeshParser.parseExtract(content, request.sentence, request.sentenceIndex)
         return StudyMeshExtractResult(
-            seed = payload.seed,
+            seeds = listOf(payload.seed),
             words = payload.words,
             realizations = payload.realizations,
             glossHints = payload.glossHints,
             inflects = payload.inflects,
         )
+    }
+
+    override suspend fun splitStudyMeshClauses(request: StudyMeshExtractRequest): List<String> {
+        val userContent = buildString {
+            appendLine("Study language: ${languageName(request.textLanguageTag)} (${request.textLanguageTag})")
+            appendLine()
+            appendLine("Sentence to split into clauses:")
+            append(request.sentence)
+        }
+        val content = complete(
+            systemPrompt = meshClauseSplitSystemPrompt(request.textLanguageTag),
+            userContent = userContent,
+            label = "study mesh clause split",
+            model = config.chatHeavyModel,
+            temperature = 0.2,
+            enableThinking = true,
+            includeThinkingFlag = true,
+        )
+        return QwenStudyMeshParser.parseClauseSplit(content)
     }
 
     override suspend fun expandStudyMeshLexicon(request: StudyMeshExpandRequest): List<StudyMeshWord> {
@@ -3067,7 +3086,7 @@ class DashScopeStudyAiClient(
         - A verb chunk contains ONLY the verb. A noun bound to it — a tied or cognate object, a light-verb complement — is its own chunk with its own words entry and role object, even when the language writes it fused to the verb with no space. Split Burmese "ခရီးထွက်" into ခရီး + ထွက် and "ဈေးသွား" into ဈေး + သွား, Hindi conjunct verbs, Turkish "yardım etmek", English "take a walk". Negation and other verb markers reach the verb alone, so swallowing the noun into the verb makes them land in the wrong place.
         - A modal — a word or particle expressing necessity, permission, ability or obligation ("must", "နိုင်", "phải", "can") — is its own words entry with role modal and its own chunk beside the verb, whether the language writes it before the verb, after it or fused around it. Name its id in slots.modal; slots.verb stays the main verb. Never give a modal role verb and never fold it into the verb chunk.
         - When slots.modal is set, every realization for this sentence carries that same id in modal, names its mood, and realizes the WHOLE verb complex including the modal: "must {v}" and "must not {v}", "မ{v}နိုင်" and "မ{v}နိုင်ဘူး". Negation attaches to the finite element of that complex, not to the bare main verb.
-        - embedded is true when the sentence contains a clause the four slots cannot represent — a subordinate or complement clause with its own subject and verb ("Я хочу, чтобы ты пришёл", "I want you to come"). Still fill the slots from the main clause and still chunk the whole sentence; the flag only tells the program to show this sentence as written instead of letting a learner swap parts of it away. A single clause with a serial-verb or auxiliary chain is NOT embedded.
+        - embedded is true when the sentence contains a clause the four slots cannot represent — a subordinate or complement clause with its own subject and verb ("Я хочу, чтобы ты пришёл", "I want you to come"), or a conditional, reason or coordinate clause chained onto the main clause ("if ... then ...", "... because ...", Burmese "...ရင် ...", "...လို့ ..."). Still fill the slots from the main clause and still chunk the whole sentence; the flag tells the program this sentence is more than one clause, so it shows it as written or splits it into clauses instead of letting a learner swap parts of it away. A single clause with a serial-verb or auxiliary chain is NOT embedded.
         - chunks must cover the sentence in reading order and concatenate back to it exactly, including punctuation. Set spaceAfter true only where a space follows that piece in the original sentence.
         - Give particles, auxiliaries and endings their own chunk with role particle and wordId null unless the piece is one of the listed words.
         - verbMarker is true on a particle chunk that belongs to the verb complex: tense, aspect, mood, polarity or politeness markers, including ones written before the verb or fused onto it. It is false for case markers, topic markers, conjunctions and punctuation.
@@ -3087,6 +3106,16 @@ class DashScopeStudyAiClient(
         - {v} is filled with the verb's citation form unchanged. Whenever that substitution would not reproduce the observed word, write the observed word as a hole-free template instead: "хочу" not "{v}у", "пришёл" not "{v}ёл", "食べます" not "{v}ます". A hole-free entry is REQUIRED for every observed form whose stem the language mutates.
         - Set mood, neg and soft to the values that entry realizes; leave a feature null only when the form genuinely does not depend on it. reading, when present, is a parallel template carrying the same hole.
         - inflects is false when this language marks no inflection or agreement on these words.
+    """.trimIndent()
+
+    private fun meshClauseSplitSystemPrompt(textLanguageTag: String): String = """
+        Split one sentence of the study text into its clauses, as contiguous verbatim spans. Study language: ${languageName(textLanguageTag)}. Return only JSON: {"clauses":["...","..."]}.
+        Rules:
+        - Each clause is an EXACT substring of the sentence, copied character for character in reading order. Never rewrite, translate, normalize, reorder or add words, and never drop a connective or a punctuation mark that belongs to a clause.
+        - A clause is a span with its own predicate — a finite verb, or a nominal/verbless predicate. Keep a connective, complementizer or conditional marker ("if", "because", "that", "ရင်", "လို့", "чтобы") attached to the clause it introduces.
+        - Do NOT split a single clause: a serial-verb chain, an auxiliary chain, a verb with its object, or a modal complex stays one span.
+        - Together the spans must cover every lexical word of the sentence in order; only whitespace, punctuation, symbols and emoji may fall between them.
+        - Give 2 to 6 spans. If the sentence is genuinely a single clause, return it as one span: {"clauses":["the whole sentence"]}.
     """.trimIndent()
 
     private fun meshExpandSystemPrompt(learnerLanguageTag: String, textLanguageTag: String): String = """
