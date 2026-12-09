@@ -27,6 +27,7 @@ import apap.oneverandah.api.StudyMeshWord
 import apap.oneverandah.api.StudyMeshWordSource
 import apap.oneverandah.api.StudyMeshWorld
 import apap.oneverandah.api.StudySentence
+import apap.oneverandah.api.studyMeshHoleOf
 import apap.oneverandah.api.studyMeshStateKey
 import apap.oneverandah.api.StudySessionResponse
 import kotlinx.coroutines.CancellationException
@@ -751,10 +752,30 @@ class StudyMeshBuildTest {
         val orphan = russianResult(russianCells.map { if (it.template == "хочу") it.copy(wordId = "w-ghost") else it })
         val harness = harness(sentences = listOf(russianSentence), extractOverride = orphan)
 
-        val failure = assertFailsWith<IllegalArgumentException> { harness.tasks.execute(extractTask()) }
+        harness.tasks.execute(extractTask())
 
-        assertTrue(failure.message.orEmpty().contains("citation form"), failure.message.orEmpty())
-        assertEquals(null, assertNotNull(harness.store.findById("mesh-build")).session.meshWorld)
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertTrue(world.paradigm.realizations.none { it.wordId == "w-ghost" })
+        assertTrue(
+            world.paradigm.realizations.none { it.wordId == null && studyMeshHoleOf(it.template) == null },
+            "${world.paradigm.realizations}",
+        )
+        assertEquals(russianSentence, StudyMeshEngine(world).surface(world.seeds.single().slots))
+    }
+
+    @Test
+    fun `a mutated citation form composes without a model-supplied whole form`() = runBlocking {
+        val bare = russianResult(listOf(StudyMeshRealization("не {v}", neg = true)))
+        val harness = harness(sentences = listOf(russianSentence), extractOverride = bare)
+
+        harness.tasks.execute(extractTask())
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals("хотеть", world.lexicon.single { it.id == "w-khotet" }.surface)
+        val seed = world.seeds.single()
+        val engine = StudyMeshEngine(world)
+        assertEquals(russianSentence, engine.surface(seed.slots))
+        assertEquals("Я не хочу книгу.", engine.surface(seed.slots.copy(neg = true)))
     }
 
     @Test

@@ -840,17 +840,13 @@ class StudyService(
             chunks = chunks,
         )
         val realizations = sanitizeMeshCells(result.realizations, byId)
-        val citation = byId.getValue(slots.verb).surface
         val verbChunk = chunks.firstOrNull { it.role == StudyMeshRole.VERB && it.wordId == slots.verb }
         require(verbChunk != null) { "Study Mesh seed verb must have its own surface chunk" }
+        val citation = words.first { it.id == slots.verb }.surface
         val run = studyMeshVerbRun(seed, studyMeshMarkerTexts(realizations))
-        val recorded = realizations.any {
-            it.wordId == slots.verb && studyMeshHoleOf(it.template) == null && it.template == run
-        }
-        require(run.split(citation).size == 2 || recorded) {
-            "Study Mesh verb surface must be the citation form, occurring exactly once in the verb complex, " +
-                "or the observed form must be recorded as a whole-form realization for that verb; " +
-                "surface ${meshDiagnostic(citation)}, observed ${meshDiagnostic(run)}"
+        require(run == citation || !citation.contains(run)) {
+            "Study Mesh verb surface must be the citation form, not an inflected expansion of the " +
+                "observed word; surface ${meshDiagnostic(citation)}, observed ${meshDiagnostic(run)}"
         }
         val probe = StudyMeshWorld(
             schemaVersion = STUDY_MESH_SCHEMA_VERSION,

@@ -72,15 +72,19 @@ verb then gave `Я пришёлу…`.
 
 Two mechanisms carry the languages where the citation form does not survive inflection:
 
-* **Per-lexeme whole forms.** Extraction records the observed wordform as a zero-hole cell stamped
-  with that `wordId` (`хочу`, `пришёл`, `食べます`). Specificity `wordId 16` beats any language-level
-  cell, so an ending learned on one lexeme can never reach another.
+* **Per-lexeme whole forms, derived not requested.** Where the language mutates the citation form
+  away (`хотеть` → `хочу`), `studyMeshAttestedCells` records the whole observed complex as a zero-hole
+  cell stamped with that `wordId`. The sentence is its own evidence, so extraction never depends on
+  the model restating a form the text already shows. Specificity `wordId 16` beats any language-level
+  cell, so an ending learned on one lexeme can never reach another. A model-supplied whole form
+  (`пришёл`, `食べます`) is still accepted and simply agrees with the derivation.
 * **The stem-mutation filter** — `studyMeshStemMutating(world)`. When *no* seed's verb run contains
-  its own citation form, yet some verb has a whole form on record, the language mutates its citation
-  forms: language-level cells that **fuse** `{v}` to letters (`fusesStem`) are dropped. `{v}у` and
-  `{v}ます` go; whole forms and separate-word chains (`не {v}`, `did not {v}`) stay. With no whole
-  form on record there is no evidence, so nothing is dropped — a generated lexeme is never starved,
-  and English keeps `{v}ed` even though `ate` is suppletive.
+  its own citation form, the language mutates its citation forms: language-level cells that **fuse**
+  `{v}` to letters (`fusesStem`) are dropped. `{v}у` and `{v}ます` go; whole forms and separate-word
+  chains (`не {v}`, `did not {v}`) stay. The verdict is read from the **observed runs**, never from
+  derived cells — otherwise every language would look stem-preserving the moment attestation filled
+  in a whole form. With no mutation evidence nothing is dropped — a generated lexeme is never
+  starved, and English keeps `{v}ed` even though `ate` is suppletive.
 
 `studyMeshGrammarGaps(world, verbs)` turns that verdict into the grammar call's ask: in a
 stem-mutating language every fused language-level bundle is listed per verb (`present affirmative`)
@@ -105,9 +109,10 @@ alike.
 **The grid is filled without demanding 32 AI cells**, in three tiers:
 
 1. **Attested cells, zero AI** — `studyMeshAttestedCells(world)` takes each seed's observed verb
-   complex (`studyMeshVerbRun`) and replaces the citation form with `{v}`. A seed whose citation form
-   does not occur exactly once, or whose complex is nothing but that form, yields nothing rather than
-   a guess — which is exactly the signal the stem-mutation filter reads.
+   complex (`studyMeshVerbRun`) and replaces the citation form with `{v}`. Where the form does not
+   survive — it is absent, or occurs twice so no unique hole placement exists — the whole complex is
+   recorded for that lexeme instead of guessing. A complex that *is* nothing but the citation form
+   proves nothing and yields no cell.
 2. **Minimal AI ask** — the paradigm step must emit at least one affirmative and one negative cell
    for the default mood, plus the moods the text does not attest. Two cells, not thirty-two.
 3. **Conservative analogy** — `studyMeshDerivedCells(cells)` transfers an attested one-feature
@@ -160,10 +165,12 @@ never be silently cancelled by a borrowed sentence. Everything else survives:
   records the word the seed put there; only the one the seed's slots name is re-filled from the state,
   the rest render their own word. Re-filling every occurrence produced `bên cạnh đây` and a doubled
   `သွားမလဲ`.
-* **Material outside the attested verb run is kept.** A degree word (`quá`) or a sentence-final
-  particle (`nhé`, `နည်း`) is not inflection; deleting it changes what the sentence says. Only the run
-  itself and declared markers are dropped, and a particle already inside the rebuilt verb complex is
-  not emitted twice.
+* **Only the attested verb run is dropped.** A degree word (`quá`) or a sentence-final particle
+  (`nhé`, `နည်း`, `ပါ`) is not inflection; deleting it changes what the sentence says. The run is
+  adjacency-only, so a politeness particle sitting on the last noun of the sentence is *outside* it
+  and must stay in the frame — dropping every chunk that merely looked like a marker lost the `ပါ`
+  of `အဆင်ပြေသွားပြီဗျကျေးဇူးပါ`. Duplication is prevented at composition instead: a frame particle is
+  skipped when the winning verb cell already emits it, or when the winning clause cell does.
 * **The verb cell inherits the run's trailing space**, not the stem's, so a marker that ended the run
   does not take the word separator with it when it is replaced.
 * **Terminal punctuation keeps the seed's own spacing.** French-style `space + .` is preserved;
@@ -266,9 +273,9 @@ produced contradictory markers; asking once produces one coherent paradigm.
   sides of the comparison look identical in the log.
 * `StudyService` validates extraction before it is accepted — the chunks must reproduce the study
   sentence under that key, slot ids must reference collected words of the right role, and at least
-  one verb must exist. On top of that, two mechanical invariants: the verb's lexicon surface must be
-  the **citation form** occurring exactly once in the observed verb run, **or** the observed form must
-  be recorded as a zero-hole realization stamped with that verb's id; and
+  one verb must exist. On top of that, two mechanical invariants: the verb's lexicon surface must not
+  be an **inflected expansion of the observed word** (`wanted` declared for an observed `want`) — a
+  citation form the language mutates away is fine, since attestation records the observed form; and
   `StudyMeshEngine(probe).surface(seed.slots)` must equal the sentence under the same key,
   **through composition**. A
   world that cannot rebuild its own seed is rejected at build time instead of shipping a broken tab.
@@ -375,8 +382,8 @@ paints only while on-screen and the document is visible, and renders a static fr
 
 | Suite | Location | Covers |
 | --- | --- | --- |
-| `StudyMeshEngineTest` (63) | `core/src/commonTest` | Citation forms carrying fusional and agglutinative verbs, per-lexeme whole forms blocking a transferred ending, the stem-mutation filter dropping fused cells but never starving a generated lexeme, moodless modifier cells wrapping the resolved form, tied nouns negating on the verb, `embedded` seeds offering no tweaks, `unnaturalKeys` pruning exactly one chip, mechanical gloss completeness, seed round-trip through composition, a second occurrence of a role keeping its own word (two objects, two verbs), degree and final particles surviving composition, a seed using its own frame when another shares its roles, spaced readings in an unspaced script, gloss separators keeping their spaces, spaced sentence terminators, normalize branches + idempotence, 1000 random walks per fixture, one-slot moves, no-op filtering, unrealizable moods and softeners withheld, study-language chip labels, connectivity between all seed pairs, bare-verb hubs, ripple reporting, circumfix negation with no ordering field, suppletion and agreement blocking general cells, clause-level softeners, analogy transfer and refusal, stem-leak repair (both leak shapes, parallel reading, auxiliaries left intact), sentence-shaped glosses, invisible format characters ignored by surface keys and alignment, coverage, node cap, merge additivity, seeds keyed by sentence so a reused id never drops one. |
-| `StudyMeshBuildTest` (23) | `server/src/test` | One call per sentence, one seed per sentence even when the model reuses a seed id, citation-form and compose round-trip rejection, a whole form recorded for a mutated citation form, an orphan `wordId` dropped rather than promoted to a wildcard, computed grammar gaps only where the language mutates its citation form, persisted validator rejections pruning exactly those tweaks, zero-width tolerance, rejected answers re-asked rather than replayed, cache placement above validation, five-step ordering, the paradigm as one language-level call carrying every seed and the whole lexicon, both-polarity requirement, paradigm failure keeping steps 1–2 complete, grammar failure and cancellation checkpoints, gloss-only cards for isolating languages, validation scope, total optional failure, stale-schema rebuild, the architecture guard. |
+| `StudyMeshEngineTest` (71) | `core/src/commonTest` | Citation forms carrying fusional and agglutinative verbs, per-lexeme whole forms blocking a transferred ending, a mutated citation form composing with no model-supplied whole form, the stem-mutation filter dropping fused cells but never starving a generated lexeme, moodless modifier cells wrapping the resolved form, tied nouns negating on the verb, `embedded` seeds offering no tweaks, `unnaturalKeys` pruning exactly one chip, mechanical gloss completeness, seed round-trip through composition, a second occurrence of a role keeping its own word (two objects, two verbs), degree and final particles surviving composition, a marker outside the verb run kept in both spaced and unspaced scripts and never doubled by its clause cell, a seed using its own frame when another shares its roles, spaced readings in an unspaced script, gloss separators keeping their spaces, spaced sentence terminators, normalize branches + idempotence, 1000 random walks per fixture, one-slot moves, no-op filtering, unrealizable moods and softeners withheld, study-language chip labels, connectivity between all seed pairs, bare-verb hubs, ripple reporting, circumfix negation with no ordering field, suppletion and agreement blocking general cells, clause-level softeners, analogy transfer and refusal, stem-leak repair (both leak shapes, parallel reading, auxiliaries left intact), sentence-shaped glosses, invisible format characters ignored by surface keys and alignment, coverage, node cap, merge additivity, seeds keyed by sentence so a reused id never drops one. |
+| `StudyMeshBuildTest` (24) | `server/src/test` | One call per sentence, one seed per sentence even when the model reuses a seed id, inflected-expansion and compose round-trip rejection, a mutated citation form composing with no model-supplied whole form, an orphan `wordId` dropped rather than promoted to a wildcard, computed grammar gaps only where the language mutates its citation form, persisted validator rejections pruning exactly those tweaks, zero-width tolerance, rejected answers re-asked rather than replayed, cache placement above validation, five-step ordering, the paradigm as one language-level call carrying every seed and the whole lexicon, both-polarity requirement, paradigm failure keeping steps 1–2 complete, grammar failure and cancellation checkpoints, gloss-only cards for isolating languages, validation scope, total optional failure, stale-schema rebuild, the architecture guard. |
 | `StudyMeshLogicTest` (10) | `app/web/src/jsTest` | Progress opens on the seed, no-op applies, redo-tail truncation, undo/redo bounds, seeded Surprise walks, piece diffing (only the swapped slot animates and reconciling twice is a no-op, a dropped slot lingers then returns as an enter, negation enters markers while the ending replaces), the still-building verdict, an embedded specimen reporting a partial translation. |
 | `StudyMeshTabTest` (16) | `app/web/src/jsTest` | Tab registration in Exposure, first-seed render, seed switching, tap/undo/redo/reset, long-press preview, auto-speak on every change (and silence on open/preview), selected-chip highlighting, pinned specimen + localized deck, single dissected specimen with shaded markers and plain punctuation, toggles (including survival across new mesh data), unchanged chunks keeping their DOM nodes, a removed chunk playing its exit then leaving, retry wiring, partial banner, blank-text state. |
 

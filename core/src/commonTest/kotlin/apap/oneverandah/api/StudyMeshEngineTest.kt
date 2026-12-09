@@ -879,20 +879,26 @@ class StudyMeshEngineTest {
         }
     }
 
-    @Test
-    fun randomWalksAlwaysRenderAndStayNormalized() {
+    // One test per fixture: 4000 walks in a single case overruns the browser runner's per-test budget.
+    @Test fun randomWalksAlwaysRenderAndStayNormalizedJapanese() = assertWalksStayNormalized(japanese)
+
+    @Test fun randomWalksAlwaysRenderAndStayNormalizedEnglish() = assertWalksStayNormalized(english)
+
+    @Test fun randomWalksAlwaysRenderAndStayNormalizedBurmese() = assertWalksStayNormalized(burmese)
+
+    @Test fun randomWalksAlwaysRenderAndStayNormalizedProgressive() = assertWalksStayNormalized(progressive)
+
+    private fun assertWalksStayNormalized(engine: StudyMeshEngine) {
         val random = Random(20260812)
-        engines.forEach { engine ->
-            repeat(1000) {
-                var state = engine.seeds.random(random).slots
-                repeat(6) {
-                    val tweaks = engine.getTweaks(state).flatMap { it.tweaks }
-                    assertTrue(tweaks.isNotEmpty())
-                    state = tweaks.random(random).apply(state)
-                    assertTrue(engine.render(state).isNotEmpty(), "rendered empty for $state")
-                    assertTrue(engine.surface(state).isNotBlank())
-                    assertEquals(state, engine.normalize(state), "walk reached a non-normalized state")
-                }
+        repeat(1000) {
+            var state = engine.seeds.random(random).slots
+            repeat(6) {
+                val tweaks = engine.getTweaks(state).flatMap { it.tweaks }
+                assertTrue(tweaks.isNotEmpty())
+                state = tweaks.random(random).apply(state)
+                assertTrue(engine.render(state).isNotEmpty(), "rendered empty for $state")
+                assertTrue(engine.surface(state).isNotBlank())
+                assertEquals(state, engine.normalize(state), "walk reached a non-normalized state")
             }
         }
     }
@@ -1252,9 +1258,13 @@ class StudyMeshEngineTest {
                 ),
             ),
         )
-        // The stem occurs twice: no unique hole placement exists.
-        assertTrue(studyMeshAttestedCells(world("စား", "စားစားတယ်")).isEmpty())
-        // The stem is the whole complex: an already-inflected lexicon surface proves nothing.
+        // The citation form occurs twice: no unique hole placement exists, so the observed form
+        // is recorded whole for this lexeme instead of guessing where the hole goes.
+        val doubled = studyMeshAttestedCells(world("စား", "စားစားတယ်")).single()
+        assertEquals("စားစားတယ်", doubled.template)
+        assertEquals("v", doubled.wordId)
+        assertNull(studyMeshHoleOf(doubled.template))
+        // The citation form is the whole complex: an already-inflected lexicon surface proves nothing.
         assertTrue(studyMeshAttestedCells(world("စားတယ်", "စားတယ်")).isEmpty())
         assertEquals("{v}တယ်", studyMeshAttestedCells(world("စား", "စားတယ်")).single().template)
     }
@@ -1719,5 +1729,148 @@ class StudyMeshEngineTest {
             !StudyMeshEngine(stripped).glossComplete(past),
             "nothing carries the past, so the dictionary phrase would read as present",
         )
+    }
+
+    /**
+     * Russian mutates the citation form away: "хотеть" is observed as "хочу". The study text
+     * itself proves that form, so the sentence must compose even when the extraction returned
+     * no whole-form entry — and the fused ending it learned must not reach another verb.
+     */
+    private fun mutatedStemWorld(declaredWholeForm: Boolean): StudyMeshWorld {
+        val cells = buildList {
+            add(StudyMeshRealization(STUDY_MESH_VERB_HOLE + "у", mood = StudyMeshMood.PRESENT))
+            if (declaredWholeForm) {
+                add(StudyMeshRealization("хочу", mood = StudyMeshMood.PRESENT, wordId = "hotet"))
+            }
+        }
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                StudyMeshSeed(
+                    id = "ru",
+                    raw = "Я хочу.",
+                    gloss = "I want.",
+                    slots = StudyMeshSlots(subject = "ya", verb = "hotet"),
+                    chunks = listOf(
+                        StudyMeshChunk("Я", null, StudyMeshRole.SUBJECT, "ya", spaceAfter = true),
+                        StudyMeshChunk("хочу", null, StudyMeshRole.VERB, "hotet"),
+                        StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+                    ),
+                ),
+            ),
+            lexicon = listOf(
+                StudyMeshWord("ya", "я", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("hotet", "хотеть", null, "want", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("chitat", "читать", null, "read", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED),
+            ),
+            paradigm = StudyMeshParadigm(realizations = cells),
+        )
+    }
+
+    @Test
+    fun aMutatedCitationFormComposesWithoutAModelSuppliedWholeForm() {
+        listOf(false, true).forEach { declared ->
+            val world = mutatedStemWorld(declaredWholeForm = declared)
+            assertEquals(
+                "Я хочу.",
+                StudyMeshEngine(world).surface(world.seeds[0].slots),
+                "the observed form was not realized (declared=$declared)",
+            )
+        }
+    }
+
+    @Test
+    fun aMutatedStemStillBlocksTheFusedEndingFromAnotherVerb() {
+        val world = mutatedStemWorld(declaredWholeForm = false)
+        assertTrue(studyMeshStemMutating(world), "the language mutates stems, so fused cells cannot transfer")
+        val engine = StudyMeshEngine(world)
+        val other = world.seeds[0].slots.copy(verb = "chitat")
+        assertEquals(
+            "Я читать.",
+            engine.surface(other),
+            "an ending learned on хотеть was carried onto читать",
+        )
+    }
+
+    /**
+     * A politeness particle can sit on the last noun of a sentence, far from the verb it
+     * belongs to. Only the verb's own run is rebuilt from a cell, so a marker outside that
+     * run has to stay in the frame or the sentence loses it.
+     */
+    private fun distantMarkerWorld(
+        spaced: Boolean,
+        flagged: Boolean,
+        clauseCell: Boolean,
+        soft: Boolean,
+    ): StudyMeshWorld {
+        val verb = if (spaced) "ka" else "အဆင်ပြေ"
+        val aspect = if (spaced) "ti" else "သွားပြီဗျ"
+        val noun = if (spaced) "nu" else "ကျေးဇူး"
+        val polite = if (spaced) "pa" else "ပါ"
+        val gap = if (spaced) " " else ""
+        val raw = verb + gap + aspect + gap + noun + gap + polite
+        val chunks = listOf(
+            StudyMeshChunk(verb, null, StudyMeshRole.VERB, "v", spaceAfter = spaced),
+            StudyMeshChunk(aspect, null, StudyMeshRole.PARTICLE, null, spaceAfter = spaced, verbMarker = true),
+            StudyMeshChunk(noun, null, StudyMeshRole.OBJECT, "n", spaceAfter = spaced),
+            StudyMeshChunk(polite, null, StudyMeshRole.PARTICLE, null, verbMarker = flagged),
+        )
+        val cells = buildList {
+            add(StudyMeshRealization(STUDY_MESH_VERB_HOLE + gap + aspect, mood = StudyMeshMood.PRESENT))
+            if (clauseCell) add(StudyMeshRealization(STUDY_MESH_CLAUSE_HOLE + gap + polite, soft = true))
+        }
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                StudyMeshSeed(
+                    id = "distant",
+                    raw = raw,
+                    gloss = "It is fine, thanks.",
+                    slots = StudyMeshSlots(verb = "v", objectSlot = "n", soft = soft),
+                    chunks = chunks,
+                ),
+            ),
+            lexicon = listOf(
+                StudyMeshWord("v", verb, null, "be fine", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("n", noun, null, "thanks", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+            ),
+            paradigm = StudyMeshParadigm(realizations = cells),
+        )
+    }
+
+    @Test
+    fun aVerbMarkerOutsideTheVerbRunStaysInTheSentence() {
+        listOf(false, true).forEach { spaced ->
+            val world = distantMarkerWorld(spaced = spaced, flagged = true, clauseCell = false, soft = false)
+            assertEquals(
+                world.seeds[0].raw,
+                StudyMeshEngine(world).surface(world.seeds[0].slots),
+                "a distant marker was dropped (spaced=$spaced)",
+            )
+        }
+    }
+
+    @Test
+    fun aDistantMarkerMatchingAnUnselectedClauseCellStaysInTheSentence() {
+        listOf(false, true).forEach { spaced ->
+            val world = distantMarkerWorld(spaced = spaced, flagged = false, clauseCell = true, soft = false)
+            assertEquals(
+                world.seeds[0].raw,
+                StudyMeshEngine(world).surface(world.seeds[0].slots),
+                "an unselected clause cell stole a literal marker (spaced=$spaced)",
+            )
+        }
+    }
+
+    @Test
+    fun aDistantMarkerIsNotDoubledWhenItsClauseCellWins() {
+        listOf(false, true).forEach { spaced ->
+            val world = distantMarkerWorld(spaced = spaced, flagged = false, clauseCell = true, soft = true)
+            assertEquals(
+                world.seeds[0].raw,
+                StudyMeshEngine(world).surface(world.seeds[0].slots),
+                "the clause cell and the frame both emitted the marker (spaced=$spaced)",
+            )
+        }
     }
 }

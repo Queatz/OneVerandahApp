@@ -147,6 +147,10 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
 
     private val markerTexts: Set<String> = studyMeshMarkerTexts(declaredCells)
 
+    /** Literal tokens per clause cell, so compose can drop the seed's own copy without re-parsing. */
+    private val clauseMarkerTexts: Map<String, Set<String>> =
+        clauseCells.associate { it.template to studyMeshMarkerTexts(listOf(it)) }
+
     /** Combinations the study text itself attests, so repairs never rewrite a real sentence. */
     private val attestedObjects: Set<Pair<String, String>> =
         world.seeds.mapNotNull { seed -> seed.slots.objectSlot?.let { seed.slots.verb to it } }.toSet()
@@ -597,6 +601,8 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         }
         val chunks = ArrayList<StudyMeshChunk>()
         val verbTokens = verbChunks(state, tailSpace = false).map { it.text }.toSet()
+        val clauseCell = selectClauseCell(state)
+        val clauseTokens = clauseCell?.let { clauseMarkerTexts[it.template] } ?: emptySet()
         parts.forEach { part ->
             if (part.role != null) {
                 if (!part.live) {
@@ -615,13 +621,13 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             } else {
                 if (part.attachTo != null && slotValue(state, part.attachTo) == null) return@forEach
                 if (part.attachTo == StudyMeshRole.VERB && part.text.trim() in verbTokens) return@forEach
+                if (clauseTokens.isNotEmpty() && part.text.trim() in clauseTokens) return@forEach
                 chunks += StudyMeshChunk(part.text, part.reading, StudyMeshRole.PARTICLE, null, part.spaceAfter)
             }
         }
         if (chunks.isEmpty()) {
             chunks += verbChunks(state, tailSpace = false)
         }
-        val clauseCell = selectClauseCell(state)
         val body = if (clauseCell != null) wrapMarkers(chunks, clauseCell, STUDY_MESH_CLAUSE_HOLE) else chunks
         val out = ArrayList(body)
         if (frame.tail.isNotEmpty()) {
@@ -952,7 +958,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
                 tail += MeshPart(role = null, text = chunk.text, reading = chunk.reading, spaceAfter = chunk.spaceAfter)
                 return@forEachIndexed
             }
-            if (chunkIndex in verbRun || chunk.verbMarker || chunk.text.trim() in markerTexts) return@forEachIndexed
+            if (chunkIndex in verbRun) return@forEachIndexed
             parts += MeshPart(
                 role = null,
                 text = chunk.text,
@@ -1079,10 +1085,20 @@ private fun seedVerbRunIndexes(seed: StudyMeshSeed, markerTexts: Set<String>): L
  * no whole form on record is given the benefit of the doubt rather than starved.
  */
 fun studyMeshStemMutating(world: StudyMeshWorld): Boolean {
-    if (studyMeshAttestedCells(world).isNotEmpty()) return false
+    val markerTexts = studyMeshMarkerTexts(
+        world.paradigm.realizations + world.grammar.flatMap { it.realizations },
+    )
+    val verbs = world.lexicon.filter { it.role == StudyMeshRole.VERB }.associateBy { it.id }
+    val runs = world.seeds.mapNotNull { seed ->
+        val citation = verbs[seed.slots.verb]?.surface?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val run = studyMeshVerbRun(seed, markerTexts).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        run to citation
+    }
+    if (runs.any { (run, citation) -> run != citation && run.split(citation).size == 2 }) return false
     val declared = world.paradigm.realizations +
         world.grammar.flatMap { card -> card.realizations.map { it.copy(wordId = card.wordId) } }
-    return declared.any { it.wordId != null && studyMeshHoleOf(it.template) == null }
+    return runs.any { (run, citation) -> run.split(citation).size != 2 } ||
+        declared.any { it.wordId != null && studyMeshHoleOf(it.template) == null }
 }
 
 /**
@@ -1116,9 +1132,11 @@ fun studyMeshVerbRun(seed: StudyMeshSeed, markerTexts: Set<String>): String {
 }
 
 /**
- * Cells the study text itself proves, derived mechanically with no AI involvement:
- * replace the stem inside the observed verb complex with a hole. A seed whose stem does
- * not occur exactly once yields nothing rather than a guess.
+ * Cells the study text itself proves, derived mechanically with no AI involvement. Where the
+ * citation form survives inside the observed verb complex it is replaced with a hole; where the
+ * language mutates it away ("хотеть" → "хочу") the whole complex is recorded for that lexeme.
+ * Either way the sentence is its own evidence, so an extraction never depends on the model
+ * remembering to restate a form the text already shows.
  */
 fun studyMeshAttestedCells(world: StudyMeshWorld): List<StudyMeshRealization> {
     val markerTexts = studyMeshMarkerTexts(
@@ -1133,9 +1151,19 @@ fun studyMeshAttestedCells(world: StudyMeshWorld): List<StudyMeshRealization> {
         val aligned = studyMeshAlignChunks(seed.chunks, seed.raw)
         val run = indexes.map { aligned[it] }
         val text = studyMeshVerbRun(seed, markerTexts)
-        if (text.split(stem).size != 2) return@forEach
-        // A stem that fills the whole complex proves nothing and would outrank real cells.
+        // A citation form that fills the whole complex proves nothing and would outrank real cells.
         if (text == stem) return@forEach
+        if (text.split(stem).size != 2) {
+            cells += StudyMeshRealization(
+                template = text,
+                mood = seed.slots.mood,
+                neg = seed.slots.neg,
+                soft = seed.slots.soft,
+                agreesWith = seed.slots.subject,
+                wordId = seed.slots.verb,
+            )
+            return@forEach
+        }
         val stemReading = stems[seed.slots.verb]?.reading?.takeIf { it.isNotBlank() }
         val reading = if (stemReading != null && run.all { !it.reading.isNullOrBlank() }) {
             run.joinToString("") { if (it.spaceAfter) "${it.reading} " else it.reading.orEmpty() }
