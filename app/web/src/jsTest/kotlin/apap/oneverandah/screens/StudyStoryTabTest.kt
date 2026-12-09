@@ -54,6 +54,7 @@ class StudyStoryTabTest {
                 StudySessionMode.ACT,
                 StudySessionMode.RECALL,
                 StudySessionMode.CUES,
+                StudySessionMode.CHECK,
                 StudySessionMode.WRITE,
                 StudySessionMode.EXPRESS,
                 StudySessionMode.EMPHASIS,

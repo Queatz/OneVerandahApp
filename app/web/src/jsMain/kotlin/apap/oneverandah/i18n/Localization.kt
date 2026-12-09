@@ -119,6 +119,14 @@ class StudyCuesStrings(
     val progress: (current: Int, total: Int) -> String,
 )
 
+class StudyCheckStrings(
+    val tab: String,
+    val hint: String,
+    val next: String,
+    val reset: String,
+    val empty: String,
+)
+
 class StudySessionTabGroupsStrings(
     val start: String,
     val exposure: String,
@@ -1096,6 +1104,7 @@ data class UiStrings(
     val chatSkillListening: String = "Listening",
     val chatSkillReading: String = "Reading",
     val chatSkillReadingRecall: String = "Reading, Recall",
+    val chatSkillRecallSpeaking: String = "Recall, Speaking",
     val chatSkillRecall: String = "Recall",
     val chatSkillSpeaking: String = "Speaking",
     val chatSkillWriting: String = "Writing",
@@ -1105,6 +1114,7 @@ data class UiStrings(
     val chatComprehend: StudyComprehendStrings get() = studyComprehendStrings(languageName)
     val chatAct: StudyActStrings get() = studyActStrings(languageName)
     val chatCues: StudyCuesStrings get() = studyCuesStrings(languageName)
+    val chatCheck: StudyCheckStrings get() = studyCheckStrings(languageName)
     val chatFluency: StudyFluencyStrings get() = studyFluencyStrings(languageName)
     val chatBubbles: StudyBubblesStrings get() = studyBubblesStrings(languageName)
     val chatGarden: StudyGardenStrings get() = studyGardenStrings(languageName)
@@ -1124,6 +1134,7 @@ data class UiStrings(
     val chatListenSkill: String get() = chatSkillListening
     val chatSpeakSkill: String get() = chatSkillSpeaking
     val chatRecallSkill: String get() = chatSkillRecall
+    val chatCheckSkill: String get() = chatSkillRecallSpeaking
     val chatReadSkill: String get() = chatSkillReading
     val chatWriteSkill: String get() = chatSkillWriting
     val chatExpressSkill: String get() = chatSkillRecall
@@ -1277,6 +1288,49 @@ private fun studyCuesStrings(languageName: String): StudyCuesStrings = when (lan
         reveal = "Reveal", continueLabel = "Continue", restart = "Practice again", complete = "Complete!",
         missingWord = "missing word", playWord = { word -> "Play $word" },
         progress = { current, total -> "$current / $total" },
+    )
+}
+
+private fun studyCheckStrings(languageName: String): StudyCheckStrings = when (languageName) {
+    "Tiếng Việt" -> StudyCheckStrings(
+        tab = "Kiểm tra", hint = "Đọc to câu dựa vào gợi ý hình ảnh và nghĩa.",
+        next = "Tiếp", reset = "Đặt lại", empty = "Chưa có câu nào để luyện tập.",
+    )
+    "中文" -> StudyCheckStrings(
+        tab = "检查", hint = "根据视觉提示和含义大声说出句子。",
+        next = "下一步", reset = "重置", empty = "暂无可练习的句子。",
+    )
+    "日本語" -> StudyCheckStrings(
+        tab = "チェック", hint = "視覚的な手がかりと意味を頼りに、文を声に出して言いましょう。",
+        next = "次へ", reset = "リセット", empty = "練習できる文がまだありません。",
+    )
+    "한국어" -> StudyCheckStrings(
+        tab = "체크", hint = "시각적인 단서와 의미를 보고 문장을 소리 내어 말하세요.",
+        next = "다음", reset = "초기화", empty = "아직 연습할 문장이 없습니다.",
+    )
+    "Русский" -> StudyCheckStrings(
+        tab = "Проверка", hint = "Произнесите предложение вслух, опираясь на визуальные подсказки и значения.",
+        next = "Далее", reset = "Сброс", empty = "Пока нет предложений для практики.",
+    )
+    "Español" -> StudyCheckStrings(
+        tab = "Comprobar", hint = "Di la frase en voz alta guiándote por las pistas visuales y los significados.",
+        next = "Siguiente", reset = "Reiniciar", empty = "Todavía no hay frases para practicar.",
+    )
+    "Français" -> StudyCheckStrings(
+        tab = "Vérification", hint = "Dites la phrase à voix haute en vous aidant des indices visuels et des sens.",
+        next = "Suivant", reset = "Réinitialiser", empty = "Aucune phrase n’est encore prête.",
+    )
+    "Deutsch" -> StudyCheckStrings(
+        tab = "Check", hint = "Sprich den Satz anhand der visuellen Hinweise und Bedeutungen laut aus.",
+        next = "Weiter", reset = "Zurücksetzen", empty = "Noch keine Sätze zum Üben verfügbar.",
+    )
+    "မြန်မာစာ" -> StudyCheckStrings(
+        tab = "စစ်ဆေး", hint = "မြင်သာသော အရိပ်အမြွက်များနှင့် အဓိပ္ပာယ်များကို ကြည့်ပြီး ဝါကျကို အသံထွက် ပြောပါ။",
+        next = "ရှေ့ဆက်", reset = "ပြန်စမည်", empty = "လေ့ကျင့်ရန် ဝါကျ မရှိသေးပါ။",
+    )
+    else -> StudyCheckStrings(
+        tab = "Check", hint = "Speak the sentence aloud from the visual cues and meanings.",
+        next = "Next", reset = "Reset", empty = "No sentences are ready to practice yet.",
     )
 }
 
@@ -3066,6 +3120,7 @@ private val English = UiStrings(
     chatSkillListening = "Listening",
     chatSkillReading = "Reading",
     chatSkillReadingRecall = "Reading, Recall",
+    chatSkillRecallSpeaking = "Recall, Speaking",
     chatSkillRecall = "Recall",
     chatSkillSpeaking = "Speaking",
     chatSkillWriting = "Writing",
@@ -3852,6 +3907,7 @@ private val Vietnamese = UiStrings(
     chatSkillListening = "Nghe hiểu",
     chatSkillReading = "Đọc hiểu",
     chatSkillReadingRecall = "Đọc, Gợi nhớ",
+    chatSkillRecallSpeaking = "Gợi nhớ, Nói",
     chatSkillRecall = "Gợi nhớ",
     chatSkillSpeaking = "Nói",
     chatSkillWriting = "Viết",
@@ -4637,6 +4693,7 @@ private val Chinese = UiStrings(
     chatSkillListening = "听力理解",
     chatSkillReading = "阅读",
     chatSkillReadingRecall = "阅读、回忆",
+    chatSkillRecallSpeaking = "回忆、口语",
     chatSkillRecall = "回忆",
     chatSkillSpeaking = "口语表达",
     chatSkillWriting = "写作",
@@ -5422,6 +5479,7 @@ private val Japanese = UiStrings(
     chatSkillListening = "リスニング",
     chatSkillReading = "読解",
     chatSkillReadingRecall = "読解、想起",
+    chatSkillRecallSpeaking = "想起、スピーキング",
     chatSkillRecall = "想起",
     chatSkillSpeaking = "スピーキング",
     chatSkillWriting = "ライティング",
@@ -6207,6 +6265,7 @@ private val Korean = UiStrings(
     chatSkillListening = "듣기",
     chatSkillReading = "읽기",
     chatSkillReadingRecall = "읽기, 회상",
+    chatSkillRecallSpeaking = "회상, 말하기",
     chatSkillRecall = "회상",
     chatSkillSpeaking = "말하기",
     chatSkillWriting = "쓰기",
@@ -6992,6 +7051,7 @@ private val Russian = UiStrings(
     chatSkillListening = "Аудирование",
     chatSkillReading = "Чтение",
     chatSkillReadingRecall = "Чтение, воспоминание",
+    chatSkillRecallSpeaking = "Воспоминание, говорение",
     chatSkillRecall = "Воспоминание",
     chatSkillSpeaking = "Говорение",
     chatSkillWriting = "Письмо",
@@ -7778,6 +7838,7 @@ private val Spanish = UiStrings(
     chatSkillListening = "Comprensión auditiva",
     chatSkillReading = "Lectura",
     chatSkillReadingRecall = "Lectura, recuerdo",
+    chatSkillRecallSpeaking = "Recuerdo, expresión oral",
     chatSkillRecall = "Recuerdo",
     chatSkillSpeaking = "Expresión oral",
     chatSkillWriting = "Escritura",
@@ -8564,6 +8625,7 @@ private val German = UiStrings(
     chatSkillListening = "Hörverstehen",
     chatSkillReading = "Leseverstehen",
     chatSkillReadingRecall = "Lesen, Erinnern",
+    chatSkillRecallSpeaking = "Erinnern, Sprechen",
     chatSkillRecall = "Erinnern",
     chatSkillSpeaking = "Sprechen",
     chatSkillWriting = "Schreiben",
@@ -9350,6 +9412,7 @@ private val Burmese = UiStrings(
     chatSkillListening = "နားထောင်ခြင်း",
     chatSkillReading = "စာဖတ်ခြင်း",
     chatSkillReadingRecall = "စာဖတ်ခြင်း၊ ပြန်သတိရခြင်း",
+    chatSkillRecallSpeaking = "ပြန်သတိရခြင်း၊ စကားပြောခြင်း",
     chatSkillRecall = "ပြန်သတိရခြင်း",
     chatSkillSpeaking = "စကားပြောခြင်း",
     chatSkillWriting = "စာရေးခြင်း",

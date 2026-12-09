@@ -524,6 +524,21 @@ object Styles {
     const val studyCuesArrow = "study-cues-arrow"
     const val studyCuesButton = "study-cues-button"
     const val studyCuesComplete = "study-cues-complete"
+    const val studyCheckShell = "study-check-shell"
+    const val studyCheckList = "study-check-list"
+    const val studyCheckSentence = "study-check-sentence"
+    const val studyCheckWords = "study-check-words"
+    const val studyCheckWord = "study-check-word"
+    const val studyCheckBlank = "study-check-blank"
+    const val studyCheckRevealFade = "study-check-reveal-fade"
+    const val studyCheckPlain = "study-check-plain"
+    const val studyCheckPhoto = "study-check-photo"
+    const val studyCheckPhotoImage = "study-check-photo-image"
+    const val studyCheckEmojiRow = "study-check-emoji-row"
+    const val studyCheckMeaning = "study-check-meaning"
+    const val studyCheckMeaningLine = "study-check-meaning-line"
+    const val studyCheckContextMeaning = "study-check-context-meaning"
+    const val studyCheckNext = "study-check-next"
     const val studyVisualizeShell = "study-visualize-shell"
     const val studyVisualizeFullscreen = "study-visualize-fullscreen"
     const val studyVisualizeHeader = "study-visualize-header"
@@ -4714,6 +4729,110 @@ object Styles {
         .${studyCuesRevealed} {
             transform-origin: center bottom;
             animation: study-cues-reveal 460ms cubic-bezier(.2,.8,.25,1.15) both;
+        }
+        .${studyCheckShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .${studyCheckList} {
+            display: flex;
+            flex-direction: column;
+            gap: 22px;
+        }
+        .${studyCheckSentence} {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .${studyCheckWords} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-start;
+            gap: 6px 8px;
+        }
+        .${studyCheckWord} {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            width: 108px;
+        }
+        .${studyCheckBlank} {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 6ch;
+            min-height: 42px;
+            margin: 0;
+            padding: 4px 10px;
+            border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent);
+            border-radius: 12px;
+            background: var(--md-sys-color-surface-variant);
+            color: var(--md-sys-color-on-surface);
+            font: inherit;
+            font-size: 17px;
+            font-weight: 700;
+            overflow-wrap: anywhere;
+            cursor: pointer;
+        }
+        @keyframes study-check-fade {
+            0% { opacity: 1; }
+            100% { opacity: 0; }
+        }
+        .${studyCheckRevealFade} {
+            animation: study-check-fade 2s ease-out forwards;
+        }
+        .${studyCheckPlain} {
+            display: inline-flex;
+            align-items: center;
+            min-height: 42px;
+            font-size: 17px;
+            white-space: pre;
+        }
+        .${studyCheckPhoto} {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 96px;
+            height: 72px;
+            border-radius: 10px;
+            overflow: hidden;
+            background: var(--md-sys-color-surface-variant);
+            color: var(--md-sys-color-on-surface-variant);
+        }
+        .${studyCheckPhoto} .${materialSymbols} { font-size: 22px; }
+        .${studyCheckPhotoImage} {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .${studyCheckEmojiRow} {
+            margin: 0;
+            gap: 3px;
+            font-size: 18px;
+        }
+        .${studyCheckMeaning} {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .${studyCheckMeaningLine} {
+            margin: 0;
+            color: var(--md-sys-color-on-surface);
+            font-size: 12.5px;
+            line-height: 1.35;
+            text-align: center;
+            overflow-wrap: anywhere;
+        }
+        .${studyCheckContextMeaning} {
+            color: var(--md-sys-color-on-surface-variant);
+            font-size: 12px;
+        }
+        .${studyCheckNext} {
+            width: 100%;
+            margin-top: 6px;
         }
         button.${studyCuesRevealed}:hover { filter: brightness(1.12); }
         button.${studyCuesRevealed}:active { transform: scale(.97); }

@@ -2874,7 +2874,8 @@ private fun StudySessionContent(
                                 if (tabMode == StudySessionMode.GROUPS) onOpenGroups()
                                 if (tabMode == StudySessionMode.STRUCTURES) onOpenStructures()
                                 if (tabMode == StudySessionMode.WALK || tabMode == StudySessionMode.RECALL ||
-                                    tabMode == StudySessionMode.CUES || tabMode == StudySessionMode.VISUALIZE ||
+                                    tabMode == StudySessionMode.CUES || tabMode == StudySessionMode.CHECK ||
+                                    tabMode == StudySessionMode.VISUALIZE ||
                                     tabMode == StudySessionMode.IDENTIFY || tabMode == StudySessionMode.WORDS ||
                                     tabMode == StudySessionMode.STORY || tabMode == StudySessionMode.STUDY ||
                                     tabMode == StudySessionMode.EMPHASIS
@@ -3373,6 +3374,19 @@ private fun StudySessionContent(
                     keyboardEnabled = mode == StudySessionMode.CUES,
                 )
             }
+            StudySessionMode.CHECK -> {
+                StudyCheckTab(
+                    session = session,
+                    anyLoading = anyLoading,
+                    messageId = messageId,
+                    wordImageFailed = wordImageFailed,
+                    strings = strings,
+                    onPlayToken = { sentenceIndex, tokenIndex, tokenText ->
+                        selectedRef = StudyTokenRef(sentenceIndex, tokenIndex)
+                        playStudyToken(sentenceIndex, tokenIndex, tokenText)
+                    },
+                )
+            }
             StudySessionMode.READ -> {
                 val readClipUrls = speechItems.mapNotNull { (key, _) -> sentenceAudio[key]?.url }
                 val readAudioReady = speechItems.isNotEmpty() && readClipUrls.size == speechItems.size
@@ -3585,7 +3599,7 @@ internal fun StudySentenceVisual(
 
 internal enum class StudySessionMode {
     ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, STRUCTURES, GARDEN, SCENES, READ, IDENTIFY,
-    LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
+    LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, CHECK, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
     WALK, MESH,
 }
 
@@ -3671,6 +3685,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.ACT,
             StudySessionMode.RECALL,
             StudySessionMode.CUES,
+            StudySessionMode.CHECK,
             StudySessionMode.WRITE,
             StudySessionMode.EXPRESS,
             StudySessionMode.EMPHASIS,
@@ -5114,6 +5129,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.ACT -> "🎭"
     StudySessionMode.RECALL -> "🧠"
     StudySessionMode.CUES -> "💡"
+    StudySessionMode.CHECK -> "🎤"
     StudySessionMode.READ -> "👀"
     StudySessionMode.WRITE -> "✍️"
     StudySessionMode.EXPRESS -> "💖"
@@ -5150,6 +5166,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.ACT -> strings.chatAct.tab
         StudySessionMode.RECALL -> strings.chatAdventure.recall.tab
         StudySessionMode.CUES -> strings.chatCues.tab
+        StudySessionMode.CHECK -> strings.chatCheck.tab
         StudySessionMode.READ -> strings.chatReadTab
         StudySessionMode.WRITE -> strings.chatWriteTab
         StudySessionMode.EXPRESS -> strings.chatExpressTab
@@ -5187,6 +5204,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.ACT -> strings.chatSpeakSkill
     StudySessionMode.RECALL -> strings.chatRecallSkill
     StudySessionMode.CUES -> strings.chatRecallSkill
+    StudySessionMode.CHECK -> strings.chatCheckSkill
     StudySessionMode.READ -> strings.chatReadSkill
     StudySessionMode.WRITE -> strings.chatWriteSkill
     StudySessionMode.EXPRESS -> strings.chatExpressSkill
