@@ -4756,13 +4756,13 @@ object Styles {
             flex-direction: column;
             align-items: center;
             gap: 6px;
-            width: 108px;
+            width: 160px;
         }
         .${studyCheckBlank} {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            min-width: 6ch;
+            min-width: 100%;
             min-height: 42px;
             margin: 0;
             padding: 4px 10px;
@@ -4771,7 +4771,7 @@ object Styles {
             background: var(--md-sys-color-surface-variant);
             color: var(--md-sys-color-on-surface);
             font: inherit;
-            font-size: 17px;
+            font-size: 14px;
             font-weight: 700;
             overflow-wrap: anywhere;
             cursor: pointer;
@@ -4794,8 +4794,8 @@ object Styles {
             display: flex;
             align-items: center;
             justify-content: center;
-            width: 96px;
-            height: 72px;
+            width: 100%;
+            aspect-ratio: 1;
             border-radius: 10px;
             overflow: hidden;
             background: var(--md-sys-color-surface-variant);
