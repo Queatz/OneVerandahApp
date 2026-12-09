@@ -45,6 +45,7 @@ internal fun studyMeshRoleColor(role: StudyMeshRole): String = when (role) {
     StudyMeshRole.SUBJECT -> "#a9e0be"
     StudyMeshRole.VERB -> "#f2c795"
     StudyMeshRole.OBJECT -> "#d9b7f0"
+    StudyMeshRole.MODAL -> "#f0b3c2"
     StudyMeshRole.PARTICLE -> "#b3c0d8"
     StudyMeshRole.PUNCT -> "#9aa6c0"
 }
@@ -54,6 +55,7 @@ internal fun studyMeshRoleClass(role: StudyMeshRole): String = when (role) {
     StudyMeshRole.SUBJECT -> Styles.studyMeshRoleSubject
     StudyMeshRole.VERB -> Styles.studyMeshRoleVerb
     StudyMeshRole.OBJECT -> Styles.studyMeshRoleObject
+    StudyMeshRole.MODAL -> Styles.studyMeshRoleModal
     StudyMeshRole.PARTICLE -> Styles.studyMeshRoleParticle
     StudyMeshRole.PUNCT -> Styles.studyMeshRolePunct
 }

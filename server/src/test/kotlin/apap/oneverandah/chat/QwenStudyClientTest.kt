@@ -5,6 +5,14 @@ import apap.oneverandah.api.StudyExamBeatKind
 import apap.oneverandah.api.StudyExampleSentence
 import apap.oneverandah.api.StudyDescribeRequest
 import apap.oneverandah.api.StudyGroupsRequest
+import apap.oneverandah.api.StudyMeshExtractRequest
+import apap.oneverandah.api.StudyMeshGrammarRequest
+import apap.oneverandah.api.StudyMeshParadigmRequest
+import apap.oneverandah.api.StudyMeshRole
+import apap.oneverandah.api.StudyMeshSeed
+import apap.oneverandah.api.StudyMeshSlots
+import apap.oneverandah.api.StudyMeshWord
+import apap.oneverandah.api.StudyMeshWordSource
 import apap.oneverandah.api.StudyStructuresRequest
 import apap.oneverandah.api.StudyWordGroup
 import apap.oneverandah.api.StudyWordGroupItem
@@ -1624,6 +1632,138 @@ class QwenStudyClientTest {
         assertEquals("image_url", userContent.last().jsonObject["type"]!!.jsonPrimitive.content)
         assertContains(userContent.last().toString(), "https://images.example.test/cafe.png")
         assertEquals(0.2f, bubbles.single().x)
+        client.close()
+    }
+
+    @Test
+    fun `mesh extract prompt puts a verbless label noun in subject and never in time`() = runBlocking {
+        val requestBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            respond(
+                content = qwenChatResponse(
+                    """{"seed":{"gloss":"Monday.","slots":{"subject":"monday","verb":null},"chunks":[{"text":"Monday","role":"subject","wordId":"monday"},{"text":".","role":"punct"}]},"words":[{"id":"monday","surface":"Monday","gloss":"Monday","role":"subject"}],"realizations":[]}""",
+                ),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        val result = ai.extractStudyMesh(
+            StudyMeshExtractRequest(
+                text = "Monday. Tuesday.",
+                textLanguageTag = "en",
+                languageTag = "en",
+                sentence = "Monday.",
+                sentenceIndex = 0,
+            ),
+        )
+
+        val sentBody = requestBodies.single()
+        assertContains(sentBody, "A verbless sentence is a label or a nominal predicate, not an event")
+        assertContains(sentBody, "its noun goes in subject with role subject and time stays null")
+        assertContains(sentBody, "A time word locates an event in time, so it only exists alongside a verb.")
+        assertEquals("", result.seed.slots.verb)
+        assertEquals("monday", result.seed.slots.subject)
+        assertNull(result.seed.slots.time)
+        client.close()
+    }
+
+    @Test
+    fun `mesh extract prompt makes a modal its own lexeme and keeps negation on the complex`() = runBlocking {
+        val requestBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            respond(
+                content = qwenChatResponse(
+                    """{"seed":{"gloss":"I must eat rice.","slots":{"subject":"i","verb":"eat","object":"rice","modal":"must"},"chunks":[{"text":"I ","role":"subject","wordId":"i"},{"text":"must ","role":"modal","wordId":"must"},{"text":"eat ","role":"verb","wordId":"eat"},{"text":"rice","role":"object","wordId":"rice"},{"text":".","role":"punct"}]},"words":[{"id":"must","surface":"must","gloss":"must","role":"modal"}],"realizations":[{"template":"must {v}","mood":"present","neg":false,"modal":"must"},{"template":"must not {v}","mood":"present","neg":true,"modal":"must"}]}""",
+                ),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+
+        val result = ai.extractStudyMesh(
+            StudyMeshExtractRequest(
+                text = "I must eat rice.",
+                textLanguageTag = "en",
+                languageTag = "en",
+                sentence = "I must eat rice.",
+                sentenceIndex = 0,
+            ),
+        )
+
+        val sentBody = requestBodies.single()
+        assertContains(sentBody, "\\\"modal\\\":\\\"id-or-null\\\"")
+        assertContains(sentBody, "is its own words entry with role modal and its own chunk beside the verb")
+        assertContains(sentBody, "Name its id in slots.modal; slots.verb stays the main verb.")
+        assertContains(sentBody, "Negation attaches to the finite element of that complex, not to the bare main verb.")
+        assertEquals("must", result.seed.slots.modal)
+        assertEquals("eat", result.seed.slots.verb)
+        assertEquals(StudyMeshRole.MODAL, result.words.single().role)
+        assertEquals(listOf("must", "must"), result.realizations.map { it.modal })
+        client.close()
+    }
+
+    @Test
+    fun `mesh paradigm and grammar prompts scope modal cells to the whole complex`() = runBlocking {
+        val requestBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            requestBodies += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val content = if (requestBodies.last().contains("Declare the verb paradigm")) {
+                """{"paradigm":{"realizations":[{"template":"{v}","mood":"present","neg":false},{"template":"do not {v}","mood":"present","neg":true},{"template":"must {v}","mood":"present","neg":false,"modal":"must"},{"template":"must not {v}","mood":"present","neg":true,"modal":"must"}],"glossCells":[{"template":"{v}","mood":"present","neg":false}],"punctuation":"."}}"""
+            } else {
+                """{"grammar":[{"wordId":"eat","note":"Regular.","realizations":[],"glossCells":[{"template":"eat","mood":"present","neg":false}]}]}"""
+            }
+            respond(
+                content = qwenChatResponse(content),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(engine)
+        val ai = DashScopeStudyAiClient(qwenConfig(), client)
+        val must = StudyMeshWord("must", "must", null, "must", StudyMeshRole.MODAL, StudyMeshWordSource.STUDY_TEXT)
+        val eat = StudyMeshWord("eat", "eat", null, "eat", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT)
+
+        ai.generateStudyMeshParadigm(
+            StudyMeshParadigmRequest(
+                text = "I must eat rice.",
+                textLanguageTag = "en",
+                languageTag = "en",
+                words = listOf(eat, must),
+                seeds = listOf(
+                    StudyMeshSeed(
+                        id = "en-0",
+                        raw = "I must eat rice.",
+                        gloss = "I must eat rice.",
+                        slots = StudyMeshSlots(verb = "eat", modal = "must"),
+                    ),
+                ),
+            ),
+        )
+        ai.generateStudyMeshGrammar(
+            StudyMeshGrammarRequest(
+                text = "I must eat rice.",
+                textLanguageTag = "en",
+                languageTag = "en",
+                words = listOf(eat),
+                modals = listOf(must),
+            ),
+        )
+
+        val paradigmBody = requestBodies[0]
+        assertContains(paradigmBody, "\\\"modal\\\":null}")
+        assertContains(paradigmBody, "A modal cell must contain the modal itself, name its mood")
+        assertContains(paradigmBody, "each modal named in the seeds needs its own affirmative AND negative cells")
+        assertContains(paradigmBody, "must | I must eat rice.")
+        val grammarBody = requestBodies[1]
+        assertContains(grammarBody, "Modal lexemes: use these exact ids in modal")
+        assertContains(grammarBody, "must | must | must")
         client.close()
     }
 

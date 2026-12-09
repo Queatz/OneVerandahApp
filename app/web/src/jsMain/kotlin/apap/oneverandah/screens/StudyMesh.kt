@@ -528,6 +528,7 @@ private fun studyMeshGroupLabel(strings: StudyMeshStrings, key: String): String 
     "subject" -> strings.groupSubject
     "verb" -> strings.groupVerb
     "object" -> strings.groupObject
+    "modal" -> strings.groupModal
     "mood" -> strings.groupMood
     "negation" -> strings.groupNegation
     "soft" -> strings.groupSoft
@@ -540,6 +541,7 @@ internal fun studyMeshChipRoleClass(groupKey: String): String? = when (groupKey)
     "subject" -> studyMeshRoleClass(StudyMeshRole.SUBJECT)
     "verb" -> studyMeshRoleClass(StudyMeshRole.VERB)
     "object" -> studyMeshRoleClass(StudyMeshRole.OBJECT)
+    "modal" -> studyMeshRoleClass(StudyMeshRole.MODAL)
     "mood", "negation", "soft" -> studyMeshRoleClass(StudyMeshRole.PARTICLE)
     else -> null
 }
@@ -562,7 +564,7 @@ internal fun studyMeshStarTweaks(groups: List<StudyMeshTweakGroup>): Map<String,
     return byWordId
 }
 
-private val STUDY_MESH_SLOT_KEYS = setOf("time", "subject", "verb", "object")
+private val STUDY_MESH_SLOT_KEYS = setOf("time", "subject", "verb", "object", "modal")
 private val STUDY_MESH_STAR_KINDS = setOf("add", "replace")
 
 private fun studyMeshChipSublabel(strings: StudyMeshStrings, groupKey: String, tweak: StudyMeshTweak): String = when {

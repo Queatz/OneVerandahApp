@@ -1791,6 +1791,11 @@ class DashScopeStudyAiClient(
                 appendLine("Agreement targets: use these exact ids in agreesWith when a form depends on the subject.")
                 request.subjects.forEach { word -> appendLine("${word.id} | ${word.surface} | ${word.gloss}") }
             }
+            if (request.modals.isNotEmpty()) {
+                appendLine()
+                appendLine("Modal lexemes: use these exact ids in modal when a form realizes the verb complex carrying one.")
+                request.modals.forEach { word -> appendLine("${word.id} | ${word.surface} | ${word.gloss}") }
+            }
             if (request.paradigm.realizations.isNotEmpty()) {
                 appendLine()
                 appendLine("Declared verb paradigm (already known; do not restate these forms):")
@@ -1831,10 +1836,11 @@ class DashScopeStudyAiClient(
             appendLine("Study language: ${languageName(request.textLanguageTag)} (${request.textLanguageTag})")
             appendLine("Learner language: ${languageName(request.languageTag)} (${request.languageTag})")
             appendLine()
-            appendLine("Sentences already extracted from the study text (surface | mood | negated | softened | gloss):")
+            appendLine("Sentences already extracted from the study text (surface | mood | negated | softened | modal | gloss):")
             request.seeds.forEach { seed ->
                 appendLine(
-                    "${seed.raw} | ${seed.slots.mood.wireName()} | ${seed.slots.neg} | ${seed.slots.soft} | ${seed.gloss}",
+                    "${seed.raw} | ${seed.slots.mood.wireName()} | ${seed.slots.neg} | ${seed.slots.soft} | " +
+                        "${seed.slots.modal ?: "-"} | ${seed.gloss}",
                 )
                 appendLine("  pieces: " + seed.chunks.joinToString(" ") { chunk ->
                     val tag = chunk.wordId ?: chunk.role.name.lowercase()
@@ -3025,12 +3031,12 @@ class DashScopeStudyAiClient(
     }
 
     private val meshRealizationDoc =
-        """{"template":"...","reading":null,"mood":"present","neg":false,"soft":null,"agreesWith":null} """ +
+        """{"template":"...","reading":null,"mood":"present","neg":false,"soft":null,"agreesWith":null,"modal":null} """ +
             "where template is one whole realized form carrying at most one hole: {v} stands for the bare verb stem, " +
             "{clause} for a finished clause, and no hole at all means the template IS the whole form."
 
     private fun meshGlossCellDoc(learnerLanguageTag: String) =
-        """{"template":"...","mood":"present","neg":false,"soft":null,"agreesWith":null} """ +
+        """{"template":"...","mood":"present","neg":false,"soft":null,"agreesWith":null,"modal":null} """ +
             "where template is a complete natural ${languageName(learnerLanguageTag)} verb phrase carrying at most one hole: " +
             "{v} stands for the feature-resolved verb phrase from the grammar card, {base} for the plain uninflected meaning, " +
             "and no hole at all means the template is the whole phrase."
@@ -3042,21 +3048,25 @@ class DashScopeStudyAiClient(
                 cell.neg?.let { if (it) "negative" else "affirmative" },
                 cell.soft?.let { if (it) "softened" else null },
                 cell.agreesWith?.let { "agrees $it" },
+                cell.modal?.let { "modal $it" },
             ).joinToString(", ").ifBlank { "any" }
             "${cell.template} [$features]"
         }.ifBlank { "none" }
 
     private fun meshExtractSystemPrompt(learnerLanguageTag: String, textLanguageTag: String): String = """
         Decompose exactly one sentence of the study text into a language-agnostic slot mesh. Study language: ${languageName(textLanguageTag)}. Learner language: ${languageName(learnerLanguageTag)}. Work only from the supplied sentence; never invent sentences or import vocabulary from outside the text. Return only JSON with this shape:
-        {"seed":{"reading":"...","gloss":"...","embedded":false,"slots":{"time":"id-or-null","subject":"id-or-null","verb":"verb-id","object":"id-or-null","soft":false,"neg":false,"mood":"present"},"chunks":[{"text":"...","reading":"...","role":"subject","wordId":"id-or-null","spaceAfter":true,"verbMarker":false}]},"words":[{"id":"...","surface":"...","reading":"...","gloss":"...","role":"subject","transitive":false,"accepts":[],"classes":[],"moods":[],"glossByVerb":{}}],"realizations":[],"glossHints":{"moods":{"past":"...","will":"..."},"neg":"not","soft":"please"},"inflects":true}
+        {"seed":{"reading":"...","gloss":"...","embedded":false,"slots":{"time":"id-or-null","subject":"id-or-null","verb":"verb-id","object":"id-or-null","modal":"id-or-null","soft":false,"neg":false,"mood":"present"},"chunks":[{"text":"...","reading":"...","role":"subject","wordId":"id-or-null","spaceAfter":true,"verbMarker":false}]},"words":[{"id":"...","surface":"...","reading":"...","gloss":"...","role":"subject","transitive":false,"accepts":[],"classes":[],"moods":[],"glossByVerb":{}}],"realizations":[],"glossHints":{"moods":{"past":"...","will":"..."},"neg":"not","soft":"please"},"inflects":true}
         Rules:
         - Slots hold word ids, never surface text. Use null for a slot the sentence does not have.
-        - Roles are time, subject, object, verb, particle, punct. Every id used in a slot needs a words entry with that same role.
+        - Roles are time, subject, object, verb, modal, particle, punct. Every id used in a slot needs a words entry with that same role.
         - surface is the citation form — the dictionary entry a learner would look up — and is what the tweak deck shows; chunks carry the actual text as it appears in the sentence.
         - A time, subject or object word is a WHOLE phrase: its surface and its chunk both include every determiner, numeral, classifier, measure word and adjective that travels with the noun ("three flowers", "သစ်ပင်တစ်ပင်", "hai con chim"). Never split a quantity off into a particle chunk — a learner swapping that slot must swap the quantity with it. Only function words the language writes as separate case markers, topic markers or adpositions stay outside the phrase.
         - Two sentences of the text that differ only in quantity must therefore differ in a slot id, not in a particle.
+        - A verbless sentence is a label or a nominal predicate, not an event: its noun goes in subject with role subject and time stays null, even when the noun names a day, date, season or place ("Monday.", "Three flowers.", "ဒါ စာအုပ်ပါ။"). A time word locates an event in time, so it only exists alongside a verb.
         - For a verb, surface MUST be the whole citation form: the infinitive where the language has one ("хотеть", "прийти", "читать"), the dictionary form otherwise ("食べる", "eat", "ထွက်"). Never invent a stem by cutting letters off it: "хоч", "приш" and "食べ" are not words and must never be a surface. The citation form need NOT appear inside the inflected chunk — when the language changes the stem, give the whole observed form as a realization entry instead.
         - A verb chunk contains ONLY the verb. A noun bound to it — a tied or cognate object, a light-verb complement — is its own chunk with its own words entry and role object, even when the language writes it fused to the verb with no space. Split Burmese "ခရီးထွက်" into ခရီး + ထွက် and "ဈေးသွား" into ဈေး + သွား, Hindi conjunct verbs, Turkish "yardım etmek", English "take a walk". Negation and other verb markers reach the verb alone, so swallowing the noun into the verb makes them land in the wrong place.
+        - A modal — a word or particle expressing necessity, permission, ability or obligation ("must", "နိုင်", "phải", "can") — is its own words entry with role modal and its own chunk beside the verb, whether the language writes it before the verb, after it or fused around it. Name its id in slots.modal; slots.verb stays the main verb. Never give a modal role verb and never fold it into the verb chunk.
+        - When slots.modal is set, every realization for this sentence carries that same id in modal, names its mood, and realizes the WHOLE verb complex including the modal: "must {v}" and "must not {v}", "မ{v}နိုင်" and "မ{v}နိုင်ဘူး". Negation attaches to the finite element of that complex, not to the bare main verb.
         - embedded is true when the sentence contains a clause the four slots cannot represent — a subordinate or complement clause with its own subject and verb ("Я хочу, чтобы ты пришёл", "I want you to come"). Still fill the slots from the main clause and still chunk the whole sentence; the flag only tells the program to show this sentence as written instead of letting a learner swap parts of it away. A single clause with a serial-verb or auxiliary chain is NOT embedded.
         - chunks must cover the sentence in reading order and concatenate back to it exactly, including punctuation. Set spaceAfter true only where a space follows that piece in the original sentence.
         - Give particles, auxiliaries and endings their own chunk with role particle and wordId null unless the piece is one of the listed words.
@@ -3100,6 +3110,7 @@ class DashScopeStudyAiClient(
         - A null feature is a wildcard meaning "any value"; only set features that actually change the form or the wording. The most specific matching entry wins outright, so an entry naming a mood beats one that does not.
         - mood is one of will, present, past, progressive, want, wanted, lets, please.
         - agreesWith must be one of the supplied agreement target ids, or null when the entry works with any subject.
+        - modal names one of the supplied modal ids when the entry realizes the verb complex carrying that modal, and is null otherwise. Such an entry realizes the whole complex including the modal itself, with negation on its finite element ("must not {v}", "မ{v}နိုင်ဘူး"); keep agreesWith on it when this verb still agrees with the subject.
         - realizations entries have this shape: $meshRealizationDoc
         - realizations are for THIS verb only: irregular and suppletive forms ("ate"), verb-specific stems, and per-verb agreement. Each is one whole form, never a marker fragment. If the paradigm already covers this verb completely, return an empty list — do not restate the paradigm.
         - The paradigm's {v} templates are filled with this verb's CITATION form unchanged. For every bundle you were asked to cover, check that substitution: if it does not produce the real word, you MUST supply the whole observed form here ("хочу" for хотеть, "食べます" for 食べる, "пришёл" for прийти). This is the only place a stem-mutating language can get its forms, so an empty list there leaves the verb with no form at all.
@@ -3122,6 +3133,9 @@ class DashScopeStudyAiClient(
         - A template with no mood that sets only neg or soft is a MODIFIER: {v} is filled with the form the mood already resolved, not with the citation form. Use this shape for a polarity or politeness word that sits beside an otherwise finished verb ("не {v}", "không {v}"). A template that names a mood realizes the whole bundle itself, so {v} there is the citation form.
         - A form that wraps the entire clause rather than the verb uses {clause} instead: "please {clause}", "{clause}, please". Use this for politeness devices that sit outside the verb complex.
         - At least one affirmative and one negative realization for the default mood are REQUIRED; a moodless negation modifier counts as the negative. If the language marks no negation on the verb at all, say so by giving the affirmative only.
+        - modal names a modal id from the supplied seeds when the cell realizes the verb complex carrying that modal; it is null for cells that do not involve one. A modal cell must contain the modal itself, name its mood, and put negation on the finite element of the complex: "must {v}" / "must not {v}", "မ{v}နိုင်" / "မ{v}နိုင်ဘူး". Never express a modal's negation as a moodless modifier on the bare verb.
+        - A modal cell outranks every cell that does not name that modal, so each modal named in the seeds needs its own affirmative AND negative cells, and the plain cells must stay usable on their own for sentences with no modal. Give matching glossCells for every modal cell, with the modal's meaning inside them ("must {base}", "must not {base}").
+        - Keep agreesWith on a modal cell when the main verb still agrees with the subject.
         - Set agreesWith to a supplied subject id when the form changes with the subject, and also give the default form with agreesWith null. The most specific matching entry wins outright, so a subject-specific entry fully replaces the general one.
         - reading, when present, is a parallel pronunciation template carrying the same hole as template.
         - punctuation is the sentence-final mark used by the study language, or an empty string if it uses none.

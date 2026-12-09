@@ -696,6 +696,61 @@ internal object StudyMeshFixtures {
     }
 
     /**
+     * The reported weekday text: seven identical labels whose noun extraction called a time word
+     * in some sentences and a subject in others, splitting one deck into two.
+     */
+    fun dayLabels(): StudyMeshWorld {
+        val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        val words = days.mapIndexed { index, day ->
+            StudyMeshWord(
+                day.lowercase(), day, null, day,
+                if (index % 2 == 0) StudyMeshRole.TIME else StudyMeshRole.SUBJECT,
+                StudyMeshWordSource.STUDY_TEXT,
+            )
+        }
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = words.map { word ->
+                seed(
+                    "day-" + word.id, word.surface + ".", word.gloss + ".",
+                    if (word.role == StudyMeshRole.TIME) {
+                        StudyMeshSlots(time = word.id, verb = "")
+                    } else {
+                        StudyMeshSlots(subject = word.id, verb = "")
+                    },
+                    listOf(
+                        StudyMeshChunk(word.surface, null, word.role, word.id),
+                        StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+                    ),
+                )
+            },
+            lexicon = words,
+            paradigm = StudyMeshParadigm(punctuation = "."),
+            expanded = true,
+            paradigmReady = true,
+        )
+    }
+
+    /** The same labels beside a sentence where a weekday really does locate an event in time. */
+    fun dayLabelsMixed(): StudyMeshWorld {
+        val base = dayLabels()
+        val i = StudyMeshWord("i", "I", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT)
+        val go = StudyMeshWord("go", "go", null, "go", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT)
+        val verbal = seed(
+            "day-verbal", "On Monday I go.", "On Monday I go.",
+            StudyMeshSlots(time = "monday", subject = "i", verb = "go"),
+            listOf(
+                StudyMeshChunk("On", null, StudyMeshRole.PARTICLE, null, spaceAfter = true),
+                StudyMeshChunk("Monday", null, StudyMeshRole.TIME, "monday", spaceAfter = true),
+                StudyMeshChunk("I", null, StudyMeshRole.SUBJECT, "i", spaceAfter = true),
+                StudyMeshChunk("go", null, StudyMeshRole.VERB, "go"),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return base.copy(seeds = base.seeds + verbal, lexicon = base.lexicon + listOf(i, go))
+    }
+
+    /**
      * The same language stored as citation forms: 食べる never survives inside 食べます,
      * so the language-level -ます template is unusable and each verb carries its own forms.
      */
@@ -814,6 +869,632 @@ internal object StudyMeshFixtures {
                 punctuation = "။",
             ),
             inflecting = false,
+            expanded = true,
+            paradigmReady = true,
+            grammarReady = true,
+        )
+    }
+
+    /**
+     * A polar question in two scripts. Neither language has a question mood the slot layer
+     * could name, so the question particle sits outside the verb complex and the terminator
+     * is the question mark rather than the full stop.
+     */
+    fun polarQuestion(spaced: Boolean): StudyMeshWorld {
+        if (spaced) {
+            val lexicon = listOf(
+                StudyMeshWord("anh", "Anh", null, "you", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("toi", "Tôi", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.GENERATED),
+                StudyMeshWord("an", "ăn", null, "eat", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+                StudyMeshWord("uong", "uống", null, "drink", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED, transitive = true),
+                StudyMeshWord("com", "cơm", null, "rice", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("nuoc", "nước", null, "water", StudyMeshRole.OBJECT, StudyMeshWordSource.GENERATED),
+            )
+            fun pieces(subject: StudyMeshWord, verb: StudyMeshWord, obj: StudyMeshWord) = listOf(
+                StudyMeshChunk(subject.surface, null, StudyMeshRole.SUBJECT, subject.id, spaceAfter = true),
+                StudyMeshChunk(verb.surface, null, StudyMeshRole.VERB, verb.id, spaceAfter = true),
+                StudyMeshChunk(obj.surface, null, StudyMeshRole.OBJECT, obj.id, spaceAfter = true),
+                StudyMeshChunk("à", null, StudyMeshRole.PARTICLE),
+                StudyMeshChunk("?", null, StudyMeshRole.PUNCT),
+            )
+            return StudyMeshWorld(
+                schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+                seeds = listOf(
+                    seed(
+                        "vi-q0", "Anh ăn cơm à?", "Do you eat rice?",
+                        StudyMeshSlots(subject = "anh", verb = "an", objectSlot = "com"),
+                        pieces(lexicon[0], lexicon[2], lexicon[4]),
+                    ),
+                    seed(
+                        "vi-q1", "Tôi uống nước à?", "Do I drink water?",
+                        StudyMeshSlots(subject = "toi", verb = "uong", objectSlot = "nuoc"),
+                        pieces(lexicon[1], lexicon[3], lexicon[5]),
+                    ),
+                ),
+                lexicon = lexicon,
+                paradigm = StudyMeshParadigm(
+                    realizations = listOf(
+                        StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                        StudyMeshRealization("không {v}", mood = StudyMeshMood.PRESENT, neg = true),
+                        StudyMeshRealization("đã {v}", mood = StudyMeshMood.PAST, neg = false),
+                        StudyMeshRealization("đã không {v}", mood = StudyMeshMood.PAST, neg = true),
+                    ),
+                    glossCells = listOf(
+                        StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                        StudyMeshRealization("do not {base}", mood = StudyMeshMood.PRESENT, neg = true),
+                        StudyMeshRealization("did {base}", mood = StudyMeshMood.PAST, neg = false),
+                        StudyMeshRealization("did not {base}", mood = StudyMeshMood.PAST, neg = true),
+                    ),
+                    punctuation = "?",
+                ),
+                glossHints = StudyMeshGlossHints(moods = mapOf("past" to "did"), neg = "not"),
+                expanded = true,
+                paradigmReady = true,
+            )
+        }
+        val lexicon = listOf(
+            StudyMeshWord("watashi", "私", "わたし", "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("dare", "だれ", null, "who", StudyMeshRole.SUBJECT, StudyMeshWordSource.GENERATED),
+            StudyMeshWord("gohan", "ごはん", null, "rice", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("taberu", "食べ", "たべ", "eat", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+            StudyMeshWord("nomu", "飲み", "のみ", "drink", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED, transitive = true),
+        )
+        fun pieces(subject: StudyMeshWord, marker: String, verb: StudyMeshWord, form: String, reading: String) = listOf(
+            StudyMeshChunk(subject.surface, subject.reading, StudyMeshRole.SUBJECT, subject.id),
+            StudyMeshChunk(marker, null, StudyMeshRole.PARTICLE),
+            StudyMeshChunk("ごはん", null, StudyMeshRole.OBJECT, "gohan"),
+            StudyMeshChunk("を", null, StudyMeshRole.PARTICLE),
+            StudyMeshChunk(form, reading, StudyMeshRole.VERB, verb.id),
+            StudyMeshChunk("か", null, StudyMeshRole.PARTICLE),
+            StudyMeshChunk("。", null, StudyMeshRole.PUNCT),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                seed(
+                    "ja-q0", "私はごはんを食べますか。", "Do I eat rice?",
+                    StudyMeshSlots(subject = "watashi", verb = "taberu", objectSlot = "gohan"),
+                    pieces(lexicon[0], "は", lexicon[3], "食べます", "たべます"),
+                ),
+                seed(
+                    "ja-q1", "だれがごはんを飲みますか。", "Who drinks rice?",
+                    StudyMeshSlots(subject = "dare", verb = "nomu", objectSlot = "gohan"),
+                    pieces(lexicon[1], "が", lexicon[4], "飲みます", "のみます"),
+                ),
+            ),
+            lexicon = lexicon,
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}ます", "{v}ます", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("{v}ません", "{v}ません", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("{v}ました", "{v}ました", mood = StudyMeshMood.PAST, neg = false),
+                    StudyMeshRealization("{v}ませんでした", "{v}ませんでした", mood = StudyMeshMood.PAST, neg = true),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("do not {base}", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("did {base}", mood = StudyMeshMood.PAST, neg = false),
+                    StudyMeshRealization("did not {base}", mood = StudyMeshMood.PAST, neg = true),
+                ),
+                punctuation = "。",
+            ),
+            glossHints = StudyMeshGlossHints(moods = mapOf("past" to "did"), neg = "not"),
+            expanded = true,
+            paradigmReady = true,
+        )
+    }
+
+    /** A question seed in a text that also contains a statement with the same role set. */
+    fun questionAmongStatements(): StudyMeshWorld {
+        val questions = polarQuestion(spaced = false)
+        val question = questions.seeds.first()
+        val statement = question.copy(
+            id = "ja-s0",
+            raw = "私はごはんを食べました。",
+            gloss = "I ate rice.",
+            sentenceIndex = question.sentenceIndex + 1,
+            slots = question.slots.copy(mood = StudyMeshMood.PAST),
+            chunks = question.chunks.filter { it.text != "か" }.map {
+                if (it.role == StudyMeshRole.VERB) it.copy(text = "食べました", reading = "たべました") else it
+            },
+        )
+        return questions.copy(seeds = listOf(statement) + questions.seeds)
+    }
+
+    /** A counting existential whose numeral and classifier travel inside the noun slot. */
+    fun burmeseExistential(): StudyMeshWorld {
+        val tree = StudyMeshWord("thitpin-titpin", "သစ်ပင်တစ်ပင်", null, "one tree", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT)
+        val birds = StudyMeshWord("hngak-hnkaung", "ငှက်နှစ်ကောင်", null, "two birds", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT)
+        val exist = StudyMeshWord("shi", "ရှိ", null, "exist / have", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT)
+        fun pieces(noun: StudyMeshWord) = listOf(
+            StudyMeshChunk(noun.surface, null, StudyMeshRole.SUBJECT, noun.id),
+            StudyMeshChunk("ရှိသည်", null, StudyMeshRole.VERB, "shi"),
+            StudyMeshChunk("။", null, StudyMeshRole.PUNCT),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                seed(
+                    "my-ex-0", tree.surface + "ရှိသည်။", "There is one tree.",
+                    StudyMeshSlots(subject = tree.id, verb = "shi"),
+                    pieces(tree),
+                ),
+                seed(
+                    "my-ex-1", birds.surface + "ရှိသည်။", "There are two birds.",
+                    StudyMeshSlots(subject = birds.id, verb = "shi"),
+                    pieces(birds),
+                ),
+            ),
+            lexicon = listOf(tree, birds, exist),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}သည်", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("မ{v}ဘူး", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("{v}ခဲ့သည်", mood = StudyMeshMood.PAST, neg = false),
+                    StudyMeshRealization("မ{v}ခဲ့ဘူး", mood = StudyMeshMood.PAST, neg = true),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("do not {base}", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("did {base}", mood = StudyMeshMood.PAST, neg = false),
+                    StudyMeshRealization("did not {base}", mood = StudyMeshMood.PAST, neg = true),
+                ),
+                punctuation = "။",
+            ),
+            glossHints = StudyMeshGlossHints(moods = mapOf("past" to "did"), neg = "not"),
+            expanded = true,
+            paradigmReady = true,
+        )
+    }
+
+    /**
+     * The reported coarser extraction of the same counting text: one flower lexeme, and the
+     * numeral-plus-classifier left outside the slot as a particle. Two different quantities
+     * are then the same slot state.
+     */
+    fun burmeseCountingSplit(): StudyMeshWorld {
+        val flower = StudyMeshWord("pan", "ပန်း", null, "flower", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT)
+        val exist = StudyMeshWord("shi", "ရှိ", null, "exist / have", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT)
+        fun pieces(quantity: String) = listOf(
+            StudyMeshChunk(flower.surface, null, StudyMeshRole.SUBJECT, flower.id),
+            StudyMeshChunk(quantity, null, StudyMeshRole.PARTICLE),
+            StudyMeshChunk("ရှိသည်", null, StudyMeshRole.VERB, "shi"),
+            StudyMeshChunk("။", null, StudyMeshRole.PUNCT),
+        )
+        val slots = StudyMeshSlots(subject = flower.id, verb = "shi")
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                seed("my-count-1", "ပန်းတစ်ပင်ရှိသည်။", "There is one flower.", slots, pieces("တစ်ပင်")),
+                seed("my-count-3", "ပန်းသုံးပန်းရှိသည်။", "There are three flowers.", slots, pieces("သုံးပန်း")),
+            ),
+            lexicon = listOf(flower, exist),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}သည်", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("မ{v}ဘူး", mood = StudyMeshMood.PRESENT, neg = true),
+                ),
+                punctuation = "။",
+            ),
+            glossHints = StudyMeshGlossHints(neg = "not"),
+            expanded = true,
+            paradigmReady = true,
+        )
+    }
+
+    /** Russian past agrees with the subject's gender and number, not with its person. */
+    fun russianPastAgreement(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("ya", "Я", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("ona", "Она", null, "she", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("my", "Мы", null, "we", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("priti", "прийти", null, "come", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+        )
+        fun sentence(subject: StudyMeshWord, form: String, gloss: String) = seed(
+            "ru-past-" + subject.id, subject.surface + " " + form + ".", gloss,
+            StudyMeshSlots(subject = subject.id, verb = "priti", mood = StudyMeshMood.PAST),
+            listOf(
+                StudyMeshChunk(subject.surface, null, StudyMeshRole.SUBJECT, subject.id, spaceAfter = true),
+                StudyMeshChunk(form, null, StudyMeshRole.VERB, "priti"),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                sentence(lexicon[0], "пришёл", "I came."),
+                sentence(lexicon[1], "пришла", "She came."),
+                sentence(lexicon[2], "пришли", "We came."),
+            ),
+            lexicon = lexicon,
+            grammar = listOf(
+                StudyMeshGrammarCard(
+                    wordId = "priti",
+                    note = "Past agrees in gender and number with the subject.",
+                    realizations = listOf(
+                        StudyMeshRealization("пришёл", mood = StudyMeshMood.PAST, neg = false, agreesWith = "ya"),
+                        StudyMeshRealization("пришла", mood = StudyMeshMood.PAST, neg = false, agreesWith = "ona"),
+                        StudyMeshRealization("пришли", mood = StudyMeshMood.PAST, neg = false, agreesWith = "my"),
+                    ),
+                    glossCells = listOf(
+                        StudyMeshRealization("come", mood = StudyMeshMood.PRESENT),
+                        StudyMeshRealization("came", mood = StudyMeshMood.PAST),
+                    ),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(StudyMeshRealization("не {v}", neg = true)),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", neg = false),
+                    StudyMeshRealization("do not {base}", neg = true),
+                ),
+                punctuation = ".",
+            ),
+            expanded = true,
+            paradigmReady = true,
+            grammarReady = true,
+        )
+    }
+
+    /** Agreement inside a progressive bundle, affirmative and negative. */
+    fun englishProgressiveAgreement(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("i", "I", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("she", "She", null, "she", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("eat", "eat", null, "eat", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+            StudyMeshWord("rice", "rice", null, "rice", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+        )
+        fun pieces(subject: StudyMeshWord, auxiliary: String) = listOf(
+            StudyMeshChunk(subject.surface, null, StudyMeshRole.SUBJECT, subject.id, spaceAfter = true),
+            StudyMeshChunk(auxiliary, null, StudyMeshRole.PARTICLE, null, spaceAfter = true, verbMarker = true),
+            StudyMeshChunk("eating", null, StudyMeshRole.VERB, "eat", spaceAfter = true),
+            StudyMeshChunk("rice", null, StudyMeshRole.OBJECT, "rice"),
+            StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                seed(
+                    "en-prog-i", "I am eating rice.", "I am eating rice.",
+                    StudyMeshSlots(subject = "i", verb = "eat", objectSlot = "rice", mood = StudyMeshMood.PROGRESSIVE),
+                    pieces(lexicon[0], "am"),
+                ),
+                seed(
+                    "en-prog-she", "She is eating rice.", "She is eating rice.",
+                    StudyMeshSlots(subject = "she", verb = "eat", objectSlot = "rice", mood = StudyMeshMood.PROGRESSIVE),
+                    pieces(lexicon[1], "is"),
+                ),
+                seed(
+                    "en-prog-i-neg", "I am not eating rice.", "I am not eating rice.",
+                    StudyMeshSlots(subject = "i", verb = "eat", objectSlot = "rice", mood = StudyMeshMood.PROGRESSIVE, neg = true),
+                    pieces(lexicon[0], "am not"),
+                ),
+            ),
+            lexicon = lexicon,
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("{v}s", mood = StudyMeshMood.PRESENT, neg = false, agreesWith = "she"),
+                    StudyMeshRealization("am {v}ing", mood = StudyMeshMood.PROGRESSIVE, neg = false, agreesWith = "i"),
+                    StudyMeshRealization("is {v}ing", mood = StudyMeshMood.PROGRESSIVE, neg = false, agreesWith = "she"),
+                    StudyMeshRealization("am not {v}ing", mood = StudyMeshMood.PROGRESSIVE, neg = true, agreesWith = "i"),
+                    StudyMeshRealization("is not {v}ing", mood = StudyMeshMood.PROGRESSIVE, neg = true, agreesWith = "she"),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("am {v}ing", mood = StudyMeshMood.PROGRESSIVE, neg = false, agreesWith = "i"),
+                    StudyMeshRealization("is {v}ing", mood = StudyMeshMood.PROGRESSIVE, neg = false, agreesWith = "she"),
+                    StudyMeshRealization("am not {v}ing", mood = StudyMeshMood.PROGRESSIVE, neg = true, agreesWith = "i"),
+                    StudyMeshRealization("is not {v}ing", mood = StudyMeshMood.PROGRESSIVE, neg = true, agreesWith = "she"),
+                ),
+                punctuation = ".",
+            ),
+            expanded = true,
+            paradigmReady = true,
+        )
+    }
+
+    /**
+     * Objects stored in the case their verb governs: читать takes the accusative, помогать
+     * the dative. The case is a compatibility class, the same opaque tag the engine already
+     * uses for semantic selection.
+     */
+    fun russianCase(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("ya", "Я", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord(
+                "chitat", "читать", null, "read", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT,
+                transitive = true, accepts = listOf("accusative"),
+            ),
+            StudyMeshWord(
+                "pomogat", "помогать", null, "help", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT,
+                transitive = true, accepts = listOf("dative"),
+            ),
+            StudyMeshWord(
+                "knigu", "книгу", null, "a book", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT,
+                classes = listOf("accusative"),
+            ),
+            StudyMeshWord(
+                "drugu", "другу", null, "a friend", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT,
+                classes = listOf("dative"),
+            ),
+        )
+        fun sentence(verb: StudyMeshWord, form: String, obj: StudyMeshWord, gloss: String) = seed(
+            "ru-case-" + verb.id, "Я " + form + " " + obj.surface + ".", gloss,
+            StudyMeshSlots(subject = "ya", verb = verb.id, objectSlot = obj.id),
+            listOf(
+                StudyMeshChunk("Я", null, StudyMeshRole.SUBJECT, "ya", spaceAfter = true),
+                StudyMeshChunk(form, null, StudyMeshRole.VERB, verb.id, spaceAfter = true),
+                StudyMeshChunk(obj.surface, null, StudyMeshRole.OBJECT, obj.id),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                sentence(lexicon[1], "читаю", lexicon[3], "I read a book."),
+                sentence(lexicon[2], "помогаю", lexicon[4], "I help a friend."),
+            ),
+            lexicon = lexicon,
+            grammar = listOf(
+                StudyMeshGrammarCard(
+                    wordId = "chitat",
+                    realizations = listOf(StudyMeshRealization("читаю", mood = StudyMeshMood.PRESENT, neg = false, agreesWith = "ya")),
+                    glossCells = listOf(StudyMeshRealization("read", mood = StudyMeshMood.PRESENT)),
+                ),
+                StudyMeshGrammarCard(
+                    wordId = "pomogat",
+                    realizations = listOf(StudyMeshRealization("помогаю", mood = StudyMeshMood.PRESENT, neg = false, agreesWith = "ya")),
+                    glossCells = listOf(StudyMeshRealization("help", mood = StudyMeshMood.PRESENT)),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(StudyMeshRealization("не {v}", neg = true)),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", neg = false),
+                    StudyMeshRealization("do not {base}", neg = true),
+                ),
+                punctuation = ".",
+            ),
+            expanded = true,
+            paradigmReady = true,
+            grammarReady = true,
+        )
+    }
+
+    /** A subject case marker written as its own word: it belongs to the noun, not the verb. */
+    fun burmeseSubjectMarker(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("nga", "ငါ", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("thu", "သူ", null, "they", StudyMeshRole.SUBJECT, StudyMeshWordSource.GENERATED),
+            StudyMeshWord("htamin", "ထမင်း", null, "rice", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("sa", "စား", null, "eat", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+        )
+        fun sentence(subject: StudyMeshWord) = seed(
+            "my-k-" + subject.id, subject.surface + "က ထမင်းစားတယ်။", subject.gloss + " eat rice.",
+            StudyMeshSlots(subject = subject.id, verb = "sa", objectSlot = "htamin"),
+            listOf(
+                StudyMeshChunk(subject.surface, null, StudyMeshRole.SUBJECT, subject.id),
+                StudyMeshChunk("က", null, StudyMeshRole.PARTICLE, null, spaceAfter = true),
+                StudyMeshChunk("ထမင်း", null, StudyMeshRole.OBJECT, "htamin"),
+                StudyMeshChunk("စားတယ်", null, StudyMeshRole.VERB, "sa"),
+                StudyMeshChunk("။", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(sentence(lexicon[0]), sentence(lexicon[1])),
+            lexicon = lexicon,
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}တယ်", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("မ{v}ဘူး", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("{v}ခဲ့တယ်", mood = StudyMeshMood.PAST, neg = false),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("do not {base}", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("did {base}", mood = StudyMeshMood.PAST, neg = false),
+                ),
+                punctuation = "။",
+            ),
+            glossHints = StudyMeshGlossHints(moods = mapOf("past" to "did"), neg = "not"),
+            expanded = true,
+            paradigmReady = true,
+        )
+    }
+
+    /**
+     * A separate-word modal, addressed by `slots.modal`. [asSecondVerb] tags the same lexeme's
+     * chunk as a second verb, the way a serial-verb language is extracted; only the tagging
+     * differs, so both must reach the same cells.
+     */
+    fun englishModal(asSecondVerb: Boolean = false): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("i", "I", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("eat", "eat", null, "eat", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+            StudyMeshWord("rice", "rice", null, "rice", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("must", "must", null, "must", StudyMeshRole.MODAL, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("can", "can", null, "can", StudyMeshRole.MODAL, StudyMeshWordSource.STUDY_TEXT),
+        )
+        val modalChunk = if (asSecondVerb) {
+            StudyMeshChunk("must", null, StudyMeshRole.VERB, "must", spaceAfter = true)
+        } else {
+            StudyMeshChunk("must", null, StudyMeshRole.MODAL, "must", spaceAfter = true)
+        }
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                seed(
+                    "en-modal-0", "I must eat rice.", "I must eat rice.",
+                    StudyMeshSlots(subject = "i", verb = "eat", objectSlot = "rice", modal = "must"),
+                    listOf(
+                        StudyMeshChunk("I", null, StudyMeshRole.SUBJECT, "i", spaceAfter = true),
+                        modalChunk,
+                        StudyMeshChunk("eat", null, StudyMeshRole.VERB, "eat", spaceAfter = true),
+                        StudyMeshChunk("rice", null, StudyMeshRole.OBJECT, "rice"),
+                        StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+                    ),
+                ),
+                seed(
+                    "en-modal-1", "I ate rice.", "I ate rice.",
+                    StudyMeshSlots(subject = "i", verb = "eat", objectSlot = "rice", mood = StudyMeshMood.PAST),
+                    listOf(
+                        StudyMeshChunk("I", null, StudyMeshRole.SUBJECT, "i", spaceAfter = true),
+                        StudyMeshChunk("ate", null, StudyMeshRole.VERB, "eat", spaceAfter = true),
+                        StudyMeshChunk("rice", null, StudyMeshRole.OBJECT, "rice"),
+                        StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+                    ),
+                ),
+            ),
+            lexicon = lexicon,
+            grammar = listOf(
+                StudyMeshGrammarCard(
+                    wordId = "eat",
+                    realizations = listOf(StudyMeshRealization("ate", mood = StudyMeshMood.PAST, neg = false)),
+                    glossCells = listOf(
+                        StudyMeshRealization("eat", mood = StudyMeshMood.PRESENT),
+                        StudyMeshRealization("ate", mood = StudyMeshMood.PAST),
+                    ),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("do not {v}", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("will {v}", mood = StudyMeshMood.WILL, neg = false),
+                    StudyMeshRealization("must {v}", mood = StudyMeshMood.PRESENT, neg = false, modal = "must"),
+                    StudyMeshRealization("must not {v}", mood = StudyMeshMood.PRESENT, neg = true, modal = "must"),
+                    StudyMeshRealization("can {v}", mood = StudyMeshMood.PRESENT, neg = false, modal = "can"),
+                    StudyMeshRealization("cannot {v}", mood = StudyMeshMood.PRESENT, neg = true, modal = "can"),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("do not {base}", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("will {base}", mood = StudyMeshMood.WILL, neg = false),
+                    StudyMeshRealization("must {base}", mood = StudyMeshMood.PRESENT, neg = false, modal = "must"),
+                    StudyMeshRealization("must not {base}", mood = StudyMeshMood.PRESENT, neg = true, modal = "must"),
+                    StudyMeshRealization("can {base}", mood = StudyMeshMood.PRESENT, neg = false, modal = "can"),
+                    StudyMeshRealization("cannot {base}", mood = StudyMeshMood.PRESENT, neg = true, modal = "can"),
+                ),
+                punctuation = ".",
+            ),
+            glossHints = StudyMeshGlossHints(moods = mapOf("past" to "did", "will" to "will"), neg = "not"),
+            expanded = true,
+            paradigmReady = true,
+            grammarReady = true,
+        )
+    }
+
+    /**
+     * The same modal dimension with the modal AFTER the verb and negation split around both:
+     * မ{v}နိုင်ဘူး. One cell carries the whole complex, so no per-language branch is needed.
+     */
+    fun burmeseModal(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("nga", "ငါ", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("htamin", "ထမင်း", null, "rice", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("sa", "စား", null, "eat", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+            StudyMeshWord("naing", "နိုင်", null, "can", StudyMeshRole.MODAL, StudyMeshWordSource.STUDY_TEXT),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                seed(
+                    "my-modal-0", "ငါ ထမင်းစားနိုင်တယ်။", "I can eat rice.",
+                    StudyMeshSlots(subject = "nga", verb = "sa", objectSlot = "htamin", modal = "naing"),
+                    listOf(
+                        StudyMeshChunk("ငါ", null, StudyMeshRole.SUBJECT, "nga", spaceAfter = true),
+                        StudyMeshChunk("ထမင်း", null, StudyMeshRole.OBJECT, "htamin"),
+                        StudyMeshChunk("စား", null, StudyMeshRole.VERB, "sa"),
+                        StudyMeshChunk("နိုင်", null, StudyMeshRole.MODAL, "naing"),
+                        StudyMeshChunk("တယ်", null, StudyMeshRole.PARTICLE, null, verbMarker = true),
+                        StudyMeshChunk("။", null, StudyMeshRole.PUNCT),
+                    ),
+                ),
+            ),
+            lexicon = lexicon,
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}တယ်", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("မ{v}ဘူး", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("{v}နိုင်တယ်", mood = StudyMeshMood.PRESENT, neg = false, modal = "naing"),
+                    StudyMeshRealization("မ{v}နိုင်ဘူး", mood = StudyMeshMood.PRESENT, neg = true, modal = "naing"),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("do not {base}", mood = StudyMeshMood.PRESENT, neg = true),
+                    StudyMeshRealization("can {base}", mood = StudyMeshMood.PRESENT, neg = false, modal = "naing"),
+                    StudyMeshRealization("cannot {base}", mood = StudyMeshMood.PRESENT, neg = true, modal = "naing"),
+                ),
+                punctuation = "။",
+            ),
+            glossHints = StudyMeshGlossHints(neg = "not"),
+            expanded = true,
+            paradigmReady = true,
+        )
+    }
+
+    /** Negation of a constituent, not of the clause: the verb stays affirmative. */
+    fun englishConstituentNegation(): StudyMeshWorld {
+        val base = english()
+        val contrast = seed(
+            "en-constituent", "She eats bread, not rice.", "She eats bread, not rice.",
+            StudyMeshSlots(subject = "she", verb = "eat", objectSlot = "bread"),
+            listOf(
+                StudyMeshChunk("She", null, StudyMeshRole.SUBJECT, "she", spaceAfter = true),
+                StudyMeshChunk("eats", null, StudyMeshRole.VERB, "eat", spaceAfter = true),
+                StudyMeshChunk("bread", null, StudyMeshRole.OBJECT, "bread"),
+                StudyMeshChunk(",", null, StudyMeshRole.PUNCT, null, spaceAfter = true),
+                StudyMeshChunk("not", null, StudyMeshRole.PARTICLE, null, spaceAfter = true),
+                StudyMeshChunk("rice", null, StudyMeshRole.OBJECT, "rice"),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return base.copy(seeds = base.seeds + contrast)
+    }
+
+    /** Negative concord: the object is itself negative, yet the clause carries one marker. */
+    fun spanishNegativeConcord(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("yo", "Yo", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("ver", "ver", null, "see", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+            StudyMeshWord("nada", "nada", null, "nothing", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("libro", "el libro", null, "the book", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+        )
+        fun sentence(obj: StudyMeshWord, negative: Boolean, gloss: String) = seed(
+            "es-" + obj.id, "Yo " + (if (negative) "no " else "") + "veo " + obj.surface + ".", gloss,
+            StudyMeshSlots(subject = "yo", verb = "ver", objectSlot = obj.id, neg = negative),
+            buildList {
+                add(StudyMeshChunk("Yo", null, StudyMeshRole.SUBJECT, "yo", spaceAfter = true))
+                if (negative) add(StudyMeshChunk("no", null, StudyMeshRole.PARTICLE, null, spaceAfter = true, verbMarker = true))
+                add(StudyMeshChunk("veo", null, StudyMeshRole.VERB, "ver", spaceAfter = true))
+                add(StudyMeshChunk(obj.surface, null, StudyMeshRole.OBJECT, obj.id))
+                add(StudyMeshChunk(".", null, StudyMeshRole.PUNCT))
+            },
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                sentence(lexicon[2], true, "I see nothing."),
+                sentence(lexicon[3], false, "I see the book."),
+            ),
+            lexicon = lexicon,
+            grammar = listOf(
+                StudyMeshGrammarCard(
+                    wordId = "ver",
+                    realizations = listOf(StudyMeshRealization("veo", mood = StudyMeshMood.PRESENT, neg = false, agreesWith = "yo")),
+                    glossCells = listOf(StudyMeshRealization("see", mood = StudyMeshMood.PRESENT)),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(StudyMeshRealization("no {v}", neg = true)),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", neg = false),
+                    StudyMeshRealization("do not {base}", neg = true),
+                ),
+                punctuation = ".",
+            ),
             expanded = true,
             paradigmReady = true,
             grammarReady = true,
@@ -954,6 +1635,9 @@ class StudyMeshEngineTest {
 
     @Test fun randomWalksAlwaysRenderAndStayNormalizedVerbless() =
         assertWalksStayNormalized(StudyMeshEngine(StudyMeshFixtures.verbless()))
+
+    @Test fun randomWalksAlwaysRenderAndStayNormalizedDayLabels() =
+        assertWalksStayNormalized(StudyMeshEngine(StudyMeshFixtures.dayLabels()))
 
     private fun assertWalksStayNormalized(engine: StudyMeshEngine) {
         val random = Random(20260812)
@@ -2208,5 +2892,320 @@ class StudyMeshEngineTest {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------- a label's noun is never a time adjunct
+
+    @Test
+    fun everyWeekdayLabelCompetesForTheOneNounSlot() {
+        val world = StudyMeshFixtures.dayLabels()
+        val engine = StudyMeshEngine(world)
+        val ids = world.lexicon.map { it.id }.toSet()
+        assertEquals(ids.size, engine.seeds.size)
+        engine.seeds.forEach { seed ->
+            assertNull(seed.slots.time, "${seed.id} locates an event in time that it does not have")
+            assertTrue(seed.slots.subject in ids, "${seed.id} lost its noun")
+            assertEquals(seed.raw, engine.surface(seed.slots), "round-trip failed for ${seed.id}")
+            assertEquals(seed.gloss, engine.gloss(seed.slots))
+            val groups = engine.getTweaks(seed.slots)
+            assertEquals(listOf("subject"), groups.map { it.key }, "${seed.id} is split across two decks")
+            val offered = groups.single().tweaks.map { it.code.substringAfterLast(':') }.toSet()
+            assertEquals(ids, offered, "${seed.id} cannot reach every other day")
+        }
+    }
+
+    @Test
+    fun aWeekdaySwapIsOneMoveAndNeverAddsASecondNoun() {
+        val world = StudyMeshFixtures.dayLabels()
+        val engine = StudyMeshEngine(world)
+        val rawMonday = world.seeds.first { it.id == "day-monday" }.slots
+        val rawTuesday = world.seeds.first { it.id == "day-tuesday" }.slots
+        assertEquals("monday", rawMonday.time, "the stored world still carries the split")
+        assertEquals("tuesday", rawTuesday.subject)
+        world.seeds.forEach { from ->
+            world.seeds.filter { it.id != from.id }.forEach { to ->
+                assertNotNull(engine.oneMove(from.slots, to.slots), "${from.id}→${to.id} is not a one-slot move")
+            }
+        }
+        val tweak = engine.tweakByCode(rawMonday, "subject:replace:tuesday")
+        assertNotNull(tweak, "Tuesday is not offered from Monday")
+        val moved = tweak.apply(rawMonday)
+        assertEquals("Tuesday.", engine.surface(moved), "the swap added a noun instead of replacing one")
+        assertEquals("Tuesday.", engine.gloss(moved))
+        assertEquals(engine.normalize(rawTuesday), moved)
+        assertEquals(
+            engine.normalize(rawTuesday),
+            engine.normalize(rawMonday.copy(subject = "tuesday")),
+            "a verbless clause kept two noun slots",
+        )
+    }
+
+    @Test
+    fun aVerbalSeedKeepsItsGenuineTimeAdjunct() {
+        val engine = StudyMeshEngine(StudyMeshFixtures.dayLabelsMixed())
+        val verbal = engine.seeds.first { it.id == "day-verbal" }
+        assertEquals("monday", verbal.slots.time)
+        assertEquals("On Monday I go.", engine.surface(verbal.slots))
+        assertTrue(engine.getTweaks(verbal.slots).map { it.key }.contains("time"))
+        val swapped = engine.tweakByCode(verbal.slots, "time:replace:wednesday")!!.apply(verbal.slots)
+        assertEquals("On Wednesday I go.", engine.surface(swapped))
+
+        val label = engine.seeds.first { it.id == "day-monday" }
+        assertNull(label.slots.time)
+        assertEquals("Monday.", engine.surface(label.slots))
+        assertEquals(listOf("subject"), engine.getTweaks(label.slots).map { it.key })
+    }
+
+    // ------------------------------------------------------------ questions
+
+    @Test
+    fun anUnspacedQuestionParticleIsNeitherStrandedNorDoubled() {
+        val world = StudyMeshFixtures.polarQuestion(spaced = false)
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "question round-trip failed for ${it.id}") }
+        val base = world.seeds.first().slots
+        assertEquals("私はごはんを食べましたか。", engine.surface(base.copy(mood = StudyMeshMood.PAST)))
+        assertEquals("私はごはんを食べませんか。", engine.surface(base.copy(neg = true)))
+        assertEquals("私はごはんを食べませんでしたか。", engine.surface(base.copy(mood = StudyMeshMood.PAST, neg = true)))
+        assertEquals("私はごはんを飲みますか。", engine.surface(base.copy(verb = "nomu")))
+        assertEquals(1, engine.render(base.copy(mood = StudyMeshMood.PAST)).count { it.text == "か" })
+    }
+
+    @Test
+    fun aSpacedQuestionKeepsItsParticleAndItsTerminator() {
+        val world = StudyMeshFixtures.polarQuestion(spaced = true)
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "question round-trip failed for ${it.id}") }
+        val base = world.seeds.first().slots
+        assertEquals("Anh đã ăn cơm à?", engine.surface(base.copy(mood = StudyMeshMood.PAST)))
+        assertEquals("Anh không ăn cơm à?", engine.surface(base.copy(neg = true)))
+        assertEquals("Anh uống nước à?", engine.surface(base.copy(verb = "uong", objectSlot = "nuoc")))
+        assertEquals("?", engine.render(base.copy(neg = true)).last().text)
+        assertEquals(1, engine.render(base.copy(mood = StudyMeshMood.PAST)).count { it.text == "à" })
+    }
+
+    @Test
+    fun aQuestionStaysAQuestionWhenTheTextAlsoHasStatements() {
+        val world = StudyMeshFixtures.questionAmongStatements()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "round-trip failed for ${it.id}") }
+        val question = world.seeds.first { it.id == "ja-q0" }.slots
+        assertEquals(
+            "私はごはんを食べませんか。",
+            engine.surface(question.copy(neg = true)),
+            "negating a question turned it into a statement: the question particle is not in the slot layer",
+        )
+    }
+
+    // ------------------------------------------------------------ numerals and classifiers
+
+    @Test
+    fun aQuantityInsideTheNounTravelsWithTheSlot() {
+        val world = StudyMeshFixtures.burmeseExistential()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "round-trip failed for ${it.id}") }
+        val one = world.seeds.first().slots
+        val two = world.seeds[1].slots
+        assertTrue(engine.stateKey(one) != engine.stateKey(two), "two quantities must not share one state key")
+        assertEquals(world.seeds[1], engine.seedFor(two))
+        val swapped = one.copy(subject = "hngak-hnkaung")
+        assertEquals("ငှက်နှစ်ကောင်ရှိသည်။", engine.surface(swapped))
+        assertEquals("There are two birds.", engine.gloss(swapped))
+        assertEquals("သစ်ပင်တစ်ပင်မရှိဘူး။", engine.surface(one.copy(neg = true)))
+        assertEquals("ငှက်နှစ်ကောင်မရှိဘူး။", engine.surface(swapped.copy(neg = true)))
+    }
+
+    @Test
+    fun aQuantityOutsideTheNounIsGranularityNotALanguageBranch() {
+        val world = StudyMeshFixtures.burmeseCountingSplit()
+        val engine = StudyMeshEngine(world)
+        val one = world.seeds.first()
+        val three = world.seeds[1]
+        assertEquals(
+            engine.stateKey(one.slots),
+            engine.stateKey(three.slots),
+            "a quantity left in a particle makes two sentences one state",
+        )
+        assertEquals(one, engine.seedFor(three.slots), "the reported mis-activation: seed 3 selects seed 1")
+        assertEquals(
+            one.raw,
+            engine.surface(three.slots),
+            "the coarser lexicon cannot show the second quantity at all; the fix is extraction granularity, not a Burmese branch",
+        )
+    }
+
+    // ------------------------------------------------------------ agreement outside the present
+
+    @Test
+    fun pastAgreementFollowsTheSubjectOutsideThePresent() {
+        val world = StudyMeshFixtures.russianPastAgreement()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "round-trip failed for ${it.id}") }
+        val masculine = world.seeds.first().slots
+        assertEquals("Она пришла.", engine.surface(masculine.copy(subject = "ona")))
+        assertEquals("Мы пришли.", engine.surface(masculine.copy(subject = "my")))
+        assertEquals("Она не пришла.", engine.surface(masculine.copy(subject = "ona", neg = true)))
+        assertEquals("Мы не пришли.", engine.surface(masculine.copy(subject = "my", neg = true)))
+        assertEquals(
+            StudyMeshMoveType.RIPPLE,
+            engine.oneMove(masculine, masculine.copy(subject = "ona")),
+            "a subject swap that changes the verb's form is a ripple, not a solid move",
+        )
+    }
+
+    @Test
+    fun agreementHoldsInsideAProgressiveAndItsNegative() {
+        val world = StudyMeshFixtures.englishProgressiveAgreement()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "round-trip failed for ${it.id}") }
+        val base = world.seeds.first().slots
+        assertEquals("She is eating rice.", engine.surface(base.copy(subject = "she")))
+        assertEquals("I am not eating rice.", engine.surface(base.copy(neg = true)))
+        assertEquals("She is not eating rice.", engine.surface(base.copy(subject = "she", neg = true)))
+        assertEquals("She eats rice.", engine.surface(base.copy(subject = "she", mood = StudyMeshMood.PRESENT)))
+    }
+
+    // ------------------------------------------------------------ case marking
+
+    @Test
+    fun aSwappedObjectKeepsTheCaseItsVerbGoverns() {
+        val world = StudyMeshFixtures.russianCase()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "round-trip failed for ${it.id}") }
+        val read = world.seeds.first().slots
+        assertTrue(
+            engine.getTweaks(read).first { it.key == "object" }.tweaks.none { !it.selected && it.label == "другу" },
+            "a dative object must not be offered to an accusative verb",
+        )
+        assertEquals("Я не читаю книгу.", engine.surface(read.copy(neg = true)))
+        assertEquals(
+            "Я помогаю.",
+            engine.surface(read.copy(verb = "pomogat")),
+            "an object the new verb cannot govern is dropped, not left in the wrong case",
+        )
+    }
+
+    @Test
+    fun aSubjectCaseMarkerIsNeitherStrandedNorDoubled() {
+        val world = StudyMeshFixtures.burmeseSubjectMarker()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "round-trip failed for ${it.id}") }
+        val base = world.seeds.first().slots
+        assertEquals("သူက ထမင်းစားတယ်။", engine.surface(base.copy(subject = "thu")))
+        assertEquals("ငါက ထမင်းမစားဘူး။", engine.surface(base.copy(neg = true)))
+        assertEquals("ထမင်းစားတယ်။", engine.surface(base.copy(subject = null)), "a case marker cannot outlive its noun")
+        assertEquals(1, engine.render(base.copy(subject = "thu")).count { it.text == "က" })
+    }
+
+    // ------------------------------------------------------------ separate-word modals
+
+    @Test
+    fun aSeparateWordModalSurvivesComposition() {
+        val world = StudyMeshFixtures.englishModal()
+        val engine = StudyMeshEngine(world)
+        assertEquals("I must eat rice.", engine.surface(world.seeds.first().slots))
+        val chain = StudyMeshFixtures.englishModal(asSecondVerb = true)
+        assertEquals("I must eat rice.", StudyMeshEngine(chain).surface(chain.seeds.first().slots))
+    }
+
+    @Test
+    fun negatingAModalParticleNegatesTheModalNotTheMainVerb() {
+        val world = StudyMeshFixtures.englishModal()
+        val engine = StudyMeshEngine(world)
+        assertEquals(
+            "I must not eat rice.",
+            engine.surface(world.seeds.first().slots.copy(neg = true)),
+            "negation dropped the modal and negated the main verb instead",
+        )
+    }
+
+    @Test
+    fun negatingAModalStoredAsASecondVerbNegatesTheModalNotTheMainVerb() {
+        val chain = StudyMeshFixtures.englishModal(asSecondVerb = true)
+        assertEquals(
+            "I must not eat rice.",
+            StudyMeshEngine(chain).surface(chain.seeds.first().slots.copy(neg = true)),
+            "negation landed inside the modal chain instead of on the modal",
+        )
+    }
+
+    @Test
+    fun aPostVerbalModalInsideACircumfixNegatesTheWholeComplex() {
+        val world = StudyMeshFixtures.burmeseModal()
+        val engine = StudyMeshEngine(world)
+        val base = world.seeds.single().slots
+        assertEquals(world.seeds.single().raw, engine.surface(base))
+        assertEquals("ငါ ထမင်းမစားနိုင်ဘူး။", engine.surface(base.copy(neg = true)))
+        assertEquals("ငါ ထမင်းစားတယ်။", engine.surface(base.copy(modal = null)))
+        assertEquals(
+            listOf("နိုင်ဘူး"),
+            engine.render(base.copy(neg = true)).filter { it.role == StudyMeshRole.MODAL }.map { it.text },
+            "the modal is emitted once, by the cell, and keeps the marker fused to it in this script",
+        )
+        assertEquals("naing", engine.render(base).single { it.role == StudyMeshRole.MODAL }.wordId)
+        assertEquals("I cannot eat rice.", engine.gloss(base.copy(neg = true)))
+    }
+
+    @Test
+    fun theModalDeckSwapsAndRemovesTheModal() {
+        val world = StudyMeshFixtures.englishModal()
+        val engine = StudyMeshEngine(world)
+        val base = world.seeds.first().slots
+        val group = engine.getTweaks(base).single { it.key == "modal" }
+        assertEquals(
+            setOf("modal:replace:must", "modal:replace:can", "modal:remove"),
+            group.tweaks.map { it.code }.toSet(),
+        )
+        assertTrue(group.tweaks.single { it.code == "modal:replace:must" }.selected)
+        assertEquals("I can eat rice.", engine.surface(base.copy(modal = "can")))
+        assertEquals("I cannot eat rice.", engine.surface(base.copy(modal = "can", neg = true)))
+        assertEquals("I eat rice.", engine.surface(base.copy(modal = null)))
+        assertEquals(
+            "I eat rice.",
+            engine.surface(group.tweaks.single { it.kind == StudyMeshTweakKind.REMOVE }.apply(base)),
+        )
+    }
+
+    @Test
+    fun aMoodTheModalCannotExpressIsNotOffered() {
+        val world = StudyMeshFixtures.englishModal()
+        val engine = StudyMeshEngine(world)
+        val withModal = world.seeds.first().slots
+        val moods = { state: StudyMeshSlots ->
+            engine.getTweaks(state).single { it.key == "mood" }.tweaks.map { it.code }.toSet()
+        }
+        assertEquals(setOf("mood:replace:present"), moods(withModal))
+        assertTrue("mood:replace:will" in moods(withModal.copy(modal = null)))
+    }
+
+    @Test fun randomWalksAlwaysRenderAndStayNormalizedModal() =
+        assertWalksStayNormalized(StudyMeshEngine(StudyMeshFixtures.englishModal()))
+
+    // ------------------------------------------------------------ negation scope
+
+    @Test
+    fun constituentNegationIsIndependentOfClauseNegation() {
+        val world = StudyMeshFixtures.englishConstituentNegation()
+        val engine = StudyMeshEngine(world)
+        val seed = world.seeds.first { it.id == "en-constituent" }
+        assertEquals(seed.raw, engine.surface(seed.slots))
+        val negated = seed.slots.copy(neg = true)
+        assertEquals("She does not eat bread, not rice.", engine.surface(negated))
+        assertEquals(
+            2,
+            engine.render(negated).count { it.text == "not" },
+            "the clause marker and the constituent marker are two different negations",
+        )
+    }
+
+    @Test
+    fun negativeConcordMarksTheClauseExactlyOnce() {
+        val world = StudyMeshFixtures.spanishNegativeConcord()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots), "round-trip failed for ${it.id}") }
+        val concord = world.seeds.first().slots
+        assertEquals(1, engine.surface(concord).split(" ").count { it == "no" }, "the clause is marked once")
+        assertEquals("Yo no veo el libro.", engine.surface(concord.copy(objectSlot = "libro")))
+        assertEquals("Yo veo el libro.", engine.surface(concord.copy(objectSlot = "libro", neg = false)))
     }
 }

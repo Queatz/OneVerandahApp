@@ -115,6 +115,40 @@ internal fun studyMeshTestWorld(): StudyMeshWorld {
     )
 }
 
+/** The same mesh carrying a separate-word modal, so the deck grows a modal group. */
+internal fun studyMeshModalTestWorld(): StudyMeshWorld {
+    val base = studyMeshTestWorld()
+    return base.copy(
+        seeds = listOf(
+            StudyMeshSeed(
+                id = "en-modal",
+                raw = "I must eat rice.",
+                gloss = "I must eat rice.",
+                sentenceIndex = 0,
+                slots = StudyMeshSlots(subject = "i", verb = "eat", objectSlot = "rice", modal = "must"),
+                chunks = listOf(
+                    StudyMeshChunk("I", null, StudyMeshRole.SUBJECT, "i", spaceAfter = true),
+                    StudyMeshChunk("must", null, StudyMeshRole.MODAL, "must", spaceAfter = true),
+                    StudyMeshChunk("eat", null, StudyMeshRole.VERB, "eat", spaceAfter = true),
+                    StudyMeshChunk("rice", null, StudyMeshRole.OBJECT, "rice"),
+                    StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+                ),
+            ),
+        ),
+        lexicon = base.lexicon + StudyMeshWord("must", "must", null, "must", StudyMeshRole.MODAL, StudyMeshWordSource.STUDY_TEXT),
+        paradigm = base.paradigm.copy(
+            realizations = base.paradigm.realizations + listOf(
+                StudyMeshRealization("must {v}", mood = StudyMeshMood.PRESENT, neg = false, modal = "must"),
+                StudyMeshRealization("must not {v}", mood = StudyMeshMood.PRESENT, neg = true, modal = "must"),
+            ),
+            glossCells = base.paradigm.glossCells + listOf(
+                StudyMeshRealization("must {base}", mood = StudyMeshMood.PRESENT, neg = false, modal = "must"),
+                StudyMeshRealization("must not {base}", mood = StudyMeshMood.PRESENT, neg = true, modal = "must"),
+            ),
+        ),
+    )
+}
+
 class StudyMeshLogicTest {
 
     private val engine = StudyMeshEngine(studyMeshTestWorld())
@@ -126,6 +160,7 @@ class StudyMeshLogicTest {
         assertEquals(Styles.studyMeshRoleSubject, studyMeshChipRoleClass("subject"))
         assertEquals(Styles.studyMeshRoleVerb, studyMeshChipRoleClass("verb"))
         assertEquals(Styles.studyMeshRoleObject, studyMeshChipRoleClass("object"))
+        assertEquals(Styles.studyMeshRoleModal, studyMeshChipRoleClass("modal"))
         listOf("mood", "negation", "soft").forEach {
             assertEquals(Styles.studyMeshRoleParticle, studyMeshChipRoleClass(it))
         }
@@ -140,6 +175,14 @@ class StudyMeshLogicTest {
         assertEquals("object:replace:bread", stars.getValue("bread").code)
         assertTrue(stars.getValue("rice").selected)
         assertFalse(stars.getValue("bread").selected)
+    }
+
+    @Test
+    fun `a modal owns a star like any other slot word`() {
+        val modalEngine = StudyMeshEngine(studyMeshModalTestWorld())
+        val stars = studyMeshStarTweaks(modalEngine.getTweaks(modalEngine.firstSeed!!.slots))
+        assertEquals("modal:replace:must", stars.getValue("must").code)
+        assertTrue(stars.getValue("must").selected)
     }
 
     @Test

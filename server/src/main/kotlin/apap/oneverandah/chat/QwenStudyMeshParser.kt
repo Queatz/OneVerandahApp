@@ -40,6 +40,7 @@ internal object QwenStudyMeshParser {
             subject = slotsObject.string("subject")?.trim()?.takeIf(String::isNotEmpty),
             verb = verb,
             objectSlot = slotsObject.string("object")?.trim()?.takeIf(String::isNotEmpty),
+            modal = slotsObject.string("modal")?.trim()?.takeIf(String::isNotEmpty),
             soft = seedObject.bool("soft") ?: slotsObject.bool("soft") ?: false,
             neg = seedObject.bool("neg") ?: slotsObject.bool("neg") ?: false,
             mood = (seedObject.string("mood") ?: slotsObject.string("mood"))
@@ -178,6 +179,7 @@ internal object QwenStudyMeshParser {
             soft = item.bool("soft"),
             agreesWith = item.string("agreesWith")?.trim()?.takeIf(String::isNotEmpty),
             wordId = item.string("wordId")?.trim()?.takeIf(String::isNotEmpty),
+            modal = item.string("modal")?.trim()?.takeIf(String::isNotEmpty),
         )
     }
 

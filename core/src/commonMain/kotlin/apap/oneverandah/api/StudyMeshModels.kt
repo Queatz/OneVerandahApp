@@ -3,11 +3,18 @@ package apap.oneverandah.api
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** Bumped whenever the extraction/expansion payload shape changes, invalidating cached AI output. */
+/**
+ * Bumped whenever the extraction/expansion payload shape changes, invalidating cached AI output.
+ * A field added with a default that leaves every stored world behaving as before does not bump
+ * it: only a stored world that would render differently needs a paid rebuild.
+ */
 const val STUDY_MESH_SCHEMA_VERSION = 4
 
-/** Bumped whenever the mesh prompts change, invalidating cached AI output. */
-const val STUDY_MESH_PROMPT_VERSION = 4
+/**
+ * Bumped whenever the mesh prompts change, invalidating cached AI output. A stored world is
+ * never rebuilt for this: only [STUDY_MESH_SCHEMA_VERSION] makes one stale.
+ */
+const val STUDY_MESH_PROMPT_VERSION = 6
 
 /** Expansion and grammar-card batch size, matching the other batched study steps. */
 const val STUDY_MESH_BATCH_SIZE = 8
@@ -27,6 +34,7 @@ enum class StudyMeshRole {
     @SerialName("subject") SUBJECT,
     @SerialName("object") OBJECT,
     @SerialName("verb") VERB,
+    @SerialName("modal") MODAL,
     @SerialName("particle") PARTICLE,
     @SerialName("punct") PUNCT,
 }
@@ -72,9 +80,12 @@ data class StudyMeshRealization(
     val agreesWith: String? = null,
     /** Verb this cell belongs to; null means it applies to the whole language. */
     val wordId: String? = null,
+    /** Modal lexeme this cell realizes; null means it applies with or without one. */
+    val modal: String? = null,
 ) {
     val specificity: Int
-        get() = (if (wordId != null) 16 else 0) +
+        get() = (if (modal != null) 32 else 0) +
+            (if (wordId != null) 16 else 0) +
             (if (agreesWith != null) 8 else 0) +
             (if (mood != null) 4 else 0) +
             (if (neg != null) 2 else 0) +
@@ -99,9 +110,10 @@ data class StudyMeshRealization(
      * than the citation form, which would give the infinitive "не хотеть".
      */
     val modifiesOnly: Boolean
-        get() = mood == null && (neg == true || soft == true)
+        get() = mood == null && modal == null && (neg == true || soft == true)
 
     fun matches(state: StudyMeshSlots, ignoreSoft: Boolean = false): Boolean {
+        if (modal != null && modal != state.modal) return false
         if (wordId != null && wordId != state.verb) return false
         if (agreesWith != null && agreesWith != state.subject) return false
         if (mood != null && mood != state.mood) return false
@@ -194,6 +206,12 @@ data class StudyMeshSlots(
     val soft: Boolean = false,
     val neg: Boolean = false,
     val mood: StudyMeshMood = StudyMeshMood.PRESENT,
+    /**
+     * Modal lexeme of the verb complex ("must", နိုင်, phải). A feature of the complex, not a
+     * frame position: the winning verb cell emits it, so a circumfix and an auxiliary chain
+     * are the same data.
+     */
+    val modal: String? = null,
 )
 
 /** Surface layer: one rendered piece of a sentence. */
@@ -348,6 +366,8 @@ data class StudyMeshGrammarRequest(
     val words: List<StudyMeshWord>,
     /** Agreement targets, supplied as context so cells can name a subject word id. */
     val subjects: List<StudyMeshWord> = emptyList(),
+    /** Modal lexemes, supplied as context so cells can name the modal they realize. */
+    val modals: List<StudyMeshWord> = emptyList(),
     val paradigm: StudyMeshParadigm = StudyMeshParadigm(),
     /** Per verb, the bundles the paradigm cannot realize for it, computed not guessed. */
     val gaps: Map<String, List<String>> = emptyMap(),
@@ -383,7 +403,10 @@ data class StudyMeshValidateRequest(
  * indexes stay stable across steps and can be checkpointed individually.
  */
 fun studyMeshExpansionBatches(world: StudyMeshWorld): List<List<StudyMeshWord>> =
-    world.lexicon.filter { it.source == StudyMeshWordSource.STUDY_TEXT }.chunked(STUDY_MESH_BATCH_SIZE)
+    world.lexicon
+        // A generated modal would need its own paradigm cells, which only the study text can prove.
+        .filter { it.source == StudyMeshWordSource.STUDY_TEXT && it.role != StudyMeshRole.MODAL }
+        .chunked(STUDY_MESH_BATCH_SIZE)
 
 /**
  * Grammar-card batches over verbs. Isolating languages need these too: the cards carry the
@@ -394,7 +417,7 @@ fun studyMeshGrammarBatches(world: StudyMeshWorld): List<List<StudyMeshWord>> =
 
 fun StudyMeshRole.isSlotRole(): Boolean = when (this) {
     StudyMeshRole.TIME, StudyMeshRole.SUBJECT, StudyMeshRole.OBJECT, StudyMeshRole.VERB -> true
-    StudyMeshRole.PARTICLE, StudyMeshRole.PUNCT -> false
+    StudyMeshRole.MODAL, StudyMeshRole.PARTICLE, StudyMeshRole.PUNCT -> false
 }
 
 fun StudyMeshMood.wireName(): String = name.lowercase()

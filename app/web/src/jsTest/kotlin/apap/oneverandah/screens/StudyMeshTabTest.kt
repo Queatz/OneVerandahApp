@@ -762,6 +762,38 @@ class StudyMeshTabTest {
     }
 
     @Test
+    fun `the modal group is labelled tinted and removable`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(world = studyMeshModalTestWorld(), text = "I must eat rice."),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            val headings = element.querySelectorAll(".${Styles.studyMeshDeckLabel}").let { labels ->
+                (0 until labels.length).map { labels.item(it)?.textContent.orEmpty() }
+            }
+            assertContains(headings, strings.chatMesh.groupModal)
+            assertEquals("I must eat rice.", element.specimen())
+            val chips = element.querySelectorAll(".${Styles.studyMeshChip}[data-code^='modal:']")
+            assertTrue(chips.length > 0, "no modal chips")
+            (0 until chips.length).forEach {
+                assertTrue((chips.item(it) as HTMLElement).classList.contains(Styles.studyMeshRoleModal))
+            }
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='modal:remove']") as HTMLButtonElement).click()
+            settle()
+            assertEquals("I eat rice.", element.specimen())
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
     fun `deck chips wear the tint their slot wears in the specimen`() = MainScope().promise {
         val element = host()
         val composition = renderComposable(root = element) {

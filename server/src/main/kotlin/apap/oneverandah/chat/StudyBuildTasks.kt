@@ -548,6 +548,7 @@ class StudyBuildTasks(
                     languageTag = started.languageTag,
                     words = batch,
                     subjects = world.lexicon.filter { it.role == StudyMeshRole.SUBJECT },
+                    modals = world.lexicon.filter { it.role == StudyMeshRole.MODAL },
                     paradigm = world.paradigm,
                     gaps = studyMeshGrammarGaps(world, batch),
                 ),

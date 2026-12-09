@@ -816,6 +816,7 @@ class StudyService(
             slots.time to StudyMeshRole.TIME,
             slots.subject to StudyMeshRole.SUBJECT,
             slots.objectSlot to StudyMeshRole.OBJECT,
+            slots.modal to StudyMeshRole.MODAL,
         ).forEach { (id, role) ->
             if (id != null) {
                 require(byId[id]?.role == role) { "Study Mesh seed slot must reference a collected ${role.name.lowercase()} word" }
@@ -903,12 +904,15 @@ class StudyService(
             val template = cell.template.trim().takeIf(::studyMeshTemplateValid) ?: return@mapNotNull null
             val wordId = cell.wordId?.trim()?.takeIf(String::isNotEmpty)
             if (wordId != null && wordId !in byId) return@mapNotNull null
+            val modal = cell.modal?.trim()?.takeIf(String::isNotEmpty)
+            if (modal != null && byId[modal]?.role != StudyMeshRole.MODAL) return@mapNotNull null
             val hole = studyMeshHoleOf(template)
             cell.copy(
                 template = template,
                 reading = cell.reading?.trim()?.takeIf { studyMeshHoleOf(it) == hole },
                 agreesWith = cell.agreesWith?.trim()?.takeIf { it in subjects },
                 wordId = wordId,
+                modal = modal,
             )
         }.distinct()
     }
@@ -951,7 +955,7 @@ class StudyService(
         )
         return meshCache.getOrPut(key) {
             val requested = request.words.mapTo(mutableSetOf()) { it.id }
-            val known = (request.words + request.subjects).associateBy { it.id }
+            val known = (request.words + request.subjects + request.modals).associateBy { it.id }
             aiClient.generateStudyMeshGrammar(request).mapNotNull { card ->
                 val wordId = card.wordId.trim()
                 if (wordId !in requested) return@mapNotNull null
@@ -986,11 +990,19 @@ class StudyService(
             val result = aiClient.generateStudyMeshParadigm(request)
             val realizations = sanitizeMeshCells(result.paradigm.realizations, byId)
             val hasVerbs = request.words.any { it.role == StudyMeshRole.VERB }
-            require(!hasVerbs || realizations.any { it.neg != true }) {
+            // A modal-scoped cell cannot serve the plain verb, so the floor is counted without them.
+            val plain = realizations.filter { it.modal == null }
+            require(!hasVerbs || plain.any { it.neg != true }) {
                 "Study Mesh paradigm must declare at least one affirmative realization"
             }
-            require(!hasVerbs || realizations.any { it.neg == true }) {
+            require(!hasVerbs || plain.any { it.neg == true }) {
                 "Study Mesh paradigm must declare at least one negative realization"
+            }
+            // The seed itself proves the affirmative modal form; only its negative has to be declared.
+            request.seeds.mapNotNull { it.slots.modal }.distinct().forEach { modal ->
+                require(realizations.any { it.modal == modal && it.neg == true }) {
+                    "Study Mesh paradigm must declare a negative realization for modal $modal"
+                }
             }
             val paradigm = result.paradigm.copy(
                 realizations = realizations,

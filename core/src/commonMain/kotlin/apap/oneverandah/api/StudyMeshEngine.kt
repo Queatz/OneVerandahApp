@@ -79,10 +79,40 @@ fun studyMeshStateKey(state: StudyMeshSlots): String = buildString {
     append("|f=").append(if (state.soft) 1 else 0)
     append("|n=").append(if (state.neg) 1 else 0)
     append("|m=").append(state.mood.wireName())
+    append("|md=").append(state.modal ?: "-")
 }
 
 fun studyMeshWordsIn(state: StudyMeshSlots): Set<String> =
-    listOfNotNull(state.time, state.subject, state.verb.takeIf { it.isNotBlank() }, state.objectSlot).toSet()
+    listOfNotNull(state.time, state.subject, state.verb.takeIf { it.isNotBlank() }, state.objectSlot, state.modal).toSet()
+
+/**
+ * A verbless clause has no event to locate in time, so it has one noun slot, not two: a time
+ * word alone is the predicate nominal (extraction may lexically call a weekday a time word),
+ * and a time word beside a subject is a leftover of that same reading.
+ */
+private fun studyMeshPredicateSlots(state: StudyMeshSlots): StudyMeshSlots =
+    if (state.verb.isBlank() && state.time != null) {
+        state.copy(time = null, subject = state.subject ?: state.time)
+    } else {
+        state
+    }
+
+/** The seed carries the same repair, chunk role included, so its frame marks that noun live. */
+private fun studyMeshPredicateSeed(seed: StudyMeshSeed): StudyMeshSeed {
+    val slots = studyMeshPredicateSlots(seed.slots)
+    if (slots == seed.slots) return seed
+    val moved = seed.slots.time.takeIf { seed.slots.subject == null }
+    return seed.copy(
+        slots = slots,
+        chunks = seed.chunks.map { chunk ->
+            if (moved != null && chunk.role == StudyMeshRole.TIME && chunk.wordId == moved) {
+                chunk.copy(role = StudyMeshRole.SUBJECT)
+            } else {
+                chunk
+            }
+        },
+    )
+}
 
 /**
  * The deterministic mesh engine. Everything the learner touches — sentences, tweaks,
@@ -106,15 +136,17 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     private val times: List<StudyMeshWord> = world.lexicon.filter { it.role == StudyMeshRole.TIME }
     private val subjects: List<StudyMeshWord> = world.lexicon.filter { it.role == StudyMeshRole.SUBJECT }
     private val objects: List<StudyMeshWord> = world.lexicon.filter { it.role == StudyMeshRole.OBJECT }
+    private val modals: List<StudyMeshWord> = world.lexicon.filter { it.role == StudyMeshRole.MODAL }
     private val grammarByWord: Map<String, StudyMeshGrammarCard> = world.grammar.associateBy { it.wordId }
+    private val canonicalSeeds: List<StudyMeshSeed> = world.seeds.map { studyMeshPredicateSeed(it) }
     private val seedsByKey: Map<String, StudyMeshSeed> = buildMap {
-        world.seeds.forEach { seed ->
+        canonicalSeeds.forEach { seed ->
             val key = studyMeshStateKey(seed.slots)
             if (!containsKey(key)) put(key, seed)
         }
     }
 
-    private val usesSpaces: Boolean = world.seeds.any { seed -> seed.chunks.any { it.spaceAfter } }
+    private val usesSpaces: Boolean = canonicalSeeds.any { seed -> seed.chunks.any { it.spaceAfter } }
 
     private val declaredCells: List<StudyMeshRealization> =
         world.grammar.flatMap { card -> card.realizations.map { it.copy(wordId = card.wordId) } } +
@@ -153,14 +185,14 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
 
     /** Combinations the study text itself attests, so repairs never rewrite a real sentence. */
     private val attestedObjects: Set<Pair<String, String>> =
-        world.seeds.mapNotNull { seed -> seed.slots.objectSlot?.let { seed.slots.verb to it } }.toSet()
+        canonicalSeeds.mapNotNull { seed -> seed.slots.objectSlot?.let { seed.slots.verb to it } }.toSet()
     private val attestedTimeMoods: Set<Pair<String, StudyMeshMood>> =
-        world.seeds.mapNotNull { seed -> seed.slots.time?.let { it to seed.slots.mood } }.toSet()
-    private val attestedSoft: Boolean = world.seeds.any { it.slots.soft }
+        canonicalSeeds.mapNotNull { seed -> seed.slots.time?.let { it to seed.slots.mood } }.toSet()
+    private val attestedSoft: Boolean = canonicalSeeds.any { it.slots.soft }
 
     /** Surface forms observed in the study text, keyed by word + feature bundle (+ agreeing subject). */
     private val observedForms: Map<String, StudyMeshChunk> = buildMap {
-        world.seeds.forEach { seed ->
+        canonicalSeeds.forEach { seed ->
             seed.chunks.forEach { chunk ->
                 val wordId = chunk.wordId ?: return@forEach
                 if (!chunk.role.isSlotRole()) return@forEach
@@ -179,9 +211,9 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
 
     private val renderCache = HashMap<String, List<StudyMeshChunk>>()
 
-    val seeds: List<StudyMeshSeed> get() = world.seeds
+    val seeds: List<StudyMeshSeed> get() = canonicalSeeds
 
-    val firstSeed: StudyMeshSeed? get() = world.seeds.firstOrNull()
+    val firstSeed: StudyMeshSeed? get() = canonicalSeeds.firstOrNull()
 
     fun word(wordId: String): StudyMeshWord? = wordsById[wordId]
 
@@ -236,7 +268,9 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     fun glossComplete(state: StudyMeshSlots): Boolean {
         val normalized = normalize(state)
         seedsByKey[studyMeshStateKey(normalized)]?.gloss?.takeIf { it.isNotBlank() }?.let { return true }
-        val represented = setOfNotNull(normalized.time, normalized.subject, normalized.verb, normalized.objectSlot)
+        val represented = setOfNotNull(
+            normalized.time, normalized.subject, normalized.verb, normalized.objectSlot, normalized.modal,
+        )
         if (render(normalized).any { it.wordId != null && it.wordId !in represented }) return false
         val pattern = glossPattern(normalized)
         if (normalized.time != null && "{time}" !in pattern) return false
@@ -295,7 +329,8 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     // ---------------------------------------------------------------- repairs
 
     /** Never rejects: repairs an impossible combination into a legal sentence. Idempotent. */
-    fun normalize(state: StudyMeshSlots): StudyMeshSlots {
+    fun normalize(raw: StudyMeshSlots): StudyMeshSlots {
+        val state = studyMeshPredicateSlots(raw)
         var verb = state.verb
         if (verb.isNotBlank()) {
             val verbWord = wordsById[verb]
@@ -308,7 +343,11 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             if (allowed.isNotEmpty() && state.mood !in allowed) time = null
         }
         var subject = state.subject
-        if (subject != null && wordsById[subject]?.role != StudyMeshRole.SUBJECT) subject = null
+        if (subject != null) {
+            val role = wordsById[subject]?.role
+            // A verbless predicate nominal may carry a time word's lexical role.
+            if (role != StudyMeshRole.SUBJECT && !(verb.isBlank() && role == StudyMeshRole.TIME)) subject = null
+        }
         var objectSlot = state.objectSlot
         if (objectSlot != null && wordsById[objectSlot]?.role != StudyMeshRole.OBJECT) objectSlot = null
         if (objectSlot != null && verb.isNotBlank() && verb to objectSlot !in attestedObjects) {
@@ -326,6 +365,9 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         }
         var soft = state.soft
         if (soft && !softSupported(state.copy(verb = verb))) soft = false
+        var modal = state.modal
+        if (modal != null && (verb.isBlank() || wordsById[modal]?.role != StudyMeshRole.MODAL)) modal = null
+        if (modal != null && !modalRealizable(state.copy(verb = verb, soft = soft), modal)) modal = null
         return StudyMeshSlots(
             time = time,
             subject = subject,
@@ -334,6 +376,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             soft = soft,
             neg = state.neg,
             mood = state.mood,
+            modal = modal,
         )
     }
 
@@ -364,8 +407,12 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         val groups = ArrayList<StudyMeshTweakGroup>()
         // A verbless clause has no verb complex to inflect, so only its noun slots stay live.
         val verbal = normalized.verb.isNotBlank()
-        groups += StudyMeshTweakGroup("time", keep(slotTweaks("time", times, normalized.time)))
-        groups += StudyMeshTweakGroup("subject", keep(slotTweaks("subject", subjects, normalized.subject)))
+        if (verbal) {
+            groups += StudyMeshTweakGroup("time", keep(slotTweaks("time", times, normalized.time)))
+        }
+        // A verbless clause has one noun slot, so every nominal word competes for it.
+        val subjectChoices = if (verbal) subjects else subjects + times
+        groups += StudyMeshTweakGroup("subject", keep(slotTweaks("subject", subjectChoices, normalized.subject)))
         val verbChoices = if (verbal) verbs.filter { it.id == normalized.verb || takesObject(it, normalized.objectSlot) } else emptyList()
         groups += StudyMeshTweakGroup("verb", keep(slotTweaks("verb", verbChoices, normalized.verb)))
         groups += StudyMeshTweakGroup(
@@ -373,6 +420,16 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             keep(slotTweaks("object", objects.filter { takesObject(wordsById[normalized.verb], it.id) }, normalized.objectSlot)),
         )
         if (verbal) {
+            groups += StudyMeshTweakGroup(
+                "modal",
+                keep(
+                    slotTweaks(
+                        "modal",
+                        modals.filter { it.id == normalized.modal || modalRealizable(normalized, it.id) },
+                        normalized.modal,
+                    ),
+                ),
+            )
             groups += StudyMeshTweakGroup(
                 "mood",
                 keep(
@@ -433,6 +490,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         if (from.subject != to.subject) changed += "subject"
         if (from.verb != to.verb) changed += "verb"
         if (from.objectSlot != to.objectSlot) changed += "object"
+        if (from.modal != to.modal) changed += "modal"
         if (from.mood != to.mood) changed += "mood"
         if (from.neg != to.neg) changed += "neg"
         if (from.soft != to.soft) changed += "soft"
@@ -527,6 +585,8 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         if (to.time == null) step(current.copy(time = null))
         if (to.subject == null) step(current.copy(subject = null))
         step(current.copy(verb = to.verb))
+        // After the verb: whether a modal can be carried depends on which verb is in place.
+        step(current.copy(modal = to.modal))
         step(current.copy(mood = to.mood))
         step(current.copy(neg = to.neg))
         step(current.copy(soft = to.soft))
@@ -580,7 +640,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     fun constellationEdges(nodes: List<StudyMeshNode>): List<Pair<Int, Int>> {
         val indexByWordId = nodes.withIndex().associate { (index, node) -> node.wordId to index }
         val edges = LinkedHashSet<Pair<Int, Int>>()
-        world.seeds.forEach { seed ->
+        canonicalSeeds.forEach { seed ->
             val present = studyMeshWordsIn(seed.slots).mapNotNull { indexByWordId[it] }
             present.forEachIndexed { order, from ->
                 present.drop(order + 1).forEach { to ->
@@ -674,10 +734,28 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         val postReading = reading?.substringAfter(STUDY_MESH_VERB_HOLE)
         val preTokens = literalTokens(pre)
         val postTokens = literalTokens(post)
+        val modalWord = state.modal?.let { wordsById[it] }
+        var modalNamed = false
+        // The cell emits the modal as a literal. A script that fuses it with the next marker keeps
+        // the whole token, the way a fused verb form keeps its ending: splitting would cut the reading.
+        fun marker(text: String, reading: String?, spaceAfter: Boolean): StudyMeshChunk =
+            if (modalWord != null && !modalNamed && modalWord.surface in text) {
+                modalNamed = true
+                StudyMeshChunk(
+                    text,
+                    reading ?: modalWord.reading?.takeIf { it.isNotBlank() },
+                    StudyMeshRole.MODAL,
+                    modalWord.id,
+                    spaceAfter,
+                    verbMarker = true,
+                )
+            } else {
+                markerChunk(text, reading, spaceAfter)
+            }
         val chunks = ArrayList<StudyMeshChunk>()
         preTokens.forEachIndexed { index, token ->
             val space = if (index < preTokens.lastIndex) true else pre.endsWithSpace()
-            chunks += markerChunk(token, preReading.takeIf { preTokens.size == 1 }, space)
+            chunks += marker(token, preReading.takeIf { preTokens.size == 1 }, space)
         }
         val stemSpace = if (postTokens.isNotEmpty()) post.startsWithSpace() else tailSpace
         chunks += StudyMeshChunk(
@@ -689,7 +767,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         )
         postTokens.forEachIndexed { index, token ->
             val space = if (index < postTokens.lastIndex) true else tailSpace
-            chunks += markerChunk(token, postReading.takeIf { postTokens.size == 1 }, space)
+            chunks += marker(token, postReading.takeIf { postTokens.size == 1 }, space)
         }
         return chunks
     }
@@ -755,6 +833,8 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     private fun moodRealizable(state: StudyMeshSlots, mood: StudyMeshMood): Boolean {
         val target = normalize(state.copy(mood = mood))
         val cell = selectVerbCell(target) ?: return false
+        // A cell that drops the modal would win on specificity alone; the mood must keep it.
+        if (target.modal != null && cell.modal != target.modal) return false
         return cell.mood != null || mood == StudyMeshMood.PRESENT
     }
 
@@ -764,6 +844,16 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         state.verb.isBlank() -> studyMeshWordsIn(state).isNotEmpty()
         verbCells.isEmpty() -> true
         else -> selectVerbCell(state) != null
+    }
+
+    /**
+     * A modal is only offerable when a cell realizes this verb complex carrying it. Reads the
+     * cells directly: going through [normalize] would ask this question again forever.
+     */
+    private fun modalRealizable(state: StudyMeshSlots, id: String): Boolean {
+        val target = state.copy(modal = id)
+        if (target.verb.isBlank()) return false
+        return selectVerbCell(target)?.modal == id
     }
 
     private fun softSupported(state: StudyMeshSlots): Boolean {
@@ -907,7 +997,8 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         StudyMeshRole.SUBJECT -> state.subject
         StudyMeshRole.VERB -> state.verb.takeIf { it.isNotBlank() }
         StudyMeshRole.OBJECT -> state.objectSlot
-        StudyMeshRole.PARTICLE, StudyMeshRole.PUNCT -> null
+        // The modal belongs to the verb complex a cell realizes, so it is never a frame position.
+        StudyMeshRole.MODAL, StudyMeshRole.PARTICLE, StudyMeshRole.PUNCT -> null
     }
 
     private fun formKey(wordId: String, state: StudyMeshSlots, subject: String?): String =
@@ -951,7 +1042,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             StudyMeshRole.VERB,
         )
         val votes = HashMap<Pair<StudyMeshRole, StudyMeshRole>, Int>()
-        world.seeds.forEach { seed ->
+        canonicalSeeds.forEach { seed ->
             val roles = seed.chunks.mapNotNull { it.role.takeIf { role -> role.isSlotRole() } }.distinct()
             roles.forEachIndexed { index, earlier ->
                 roles.drop(index + 1).forEach { later ->
@@ -980,7 +1071,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
      * A role can occur twice in one sentence while the slot layer addresses it once. Only the
      * occurrence the seed's slots name is live; the rest keep the word the seed put there.
      */
-    private fun buildFrames(): List<MeshFrame> = world.seeds.mapIndexed { index, seed ->
+    private fun buildFrames(): List<MeshFrame> = canonicalSeeds.mapIndexed { index, seed ->
         val aligned = studyMeshAlignChunks(seed.chunks, seed.raw)
         val slotIndexes = aligned.withIndex().filter { it.value.role.isSlotRole() && it.value.wordId != null }
         val verbRunIndexes = seedVerbRunIndexes(seed, markerTexts)
@@ -991,7 +1082,10 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         var tailStart = -1
         aligned.forEachIndexed { chunkIndex, chunk ->
             if (chunk.role.isSlotRole() && chunk.wordId != null) {
-                val live = chunk.wordId == slotValue(seed.slots, chunk.role) && liveRoles.add(chunk.role)
+                val named = chunk.wordId == slotValue(seed.slots, chunk.role)
+                // A second occurrence inside the run is rebuilt by the cell, not kept as a frame word.
+                if (!named && chunkIndex in verbRun) return@forEachIndexed
+                val live = named && liveRoles.add(chunk.role)
                 // The cell replaces the whole run, so it inherits the run's trailing space, not the stem's.
                 val spaceAfter = if (chunkIndex in verbRun) aligned[verbRunIndexes.last()].spaceAfter else chunk.spaceAfter
                 parts += MeshPart(
@@ -1023,36 +1117,46 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             parts = parts,
             tail = tail,
             key = studyMeshStateKey(seed.slots),
+            slots = seed.slots,
             tailSpaced = tailStart > 0 && aligned[tailStart - 1].spaceAfter,
         )
     }
 
+    /**
+     * A frame carries material the slot layer cannot address: a contrast phrase, a question
+     * particle, a distant marker. Among frames of the same shape the state's own words and
+     * bundle decide, or the first frame that happens to fit deletes that material.
+     */
     private fun selectFrame(state: StudyMeshSlots): MeshFrame {
         if (frames.isEmpty()) {
             return MeshFrame(
                 roles = emptySet(),
                 parts = roleOrder.map { MeshPart(role = it, spaceAfter = usesSpaces) },
                 tail = emptyList(),
+                slots = StudyMeshSlots(verb = ""),
             )
         }
         frames.firstOrNull { it.key == studyMeshStateKey(state) }?.let { return it }
         val roles = slotRoles.filter { slotValue(state, it) != null }.toSet()
-        var best = frames.first()
-        var bestScore = Int.MIN_VALUE
-        frames.forEach { frame ->
-            val score = when {
-                frame.roles == roles -> 4
-                frame.roles.containsAll(roles) -> 2
-                roles.containsAll(frame.roles) -> 1
-                else -> 0
-            }
-            if (score > bestScore) {
-                bestScore = score
-                best = frame
-            }
-        }
-        return best
+        return frames.maxWithOrNull(
+            compareBy(
+                { frame ->
+                    when {
+                        frame.roles == roles -> 4
+                        frame.roles.containsAll(roles) -> 2
+                        roles.containsAll(frame.roles) -> 1
+                        else -> 0
+                    }
+                },
+                { frame -> slotRoles.count { slotValue(state, it) != null && slotValue(state, it) == slotValue(frame.slots, it) } },
+                { frame -> -bundleDistance(state, frame.slots) },
+            ),
+        ) ?: frames.first()
     }
+
+    private fun bundleDistance(a: StudyMeshSlots, b: StudyMeshSlots): Int =
+        (if (a.mood == b.mood) 0 else 1) + (if (a.neg == b.neg) 0 else 1) + (if (a.soft == b.soft) 0 else 1) +
+            (if (a.modal == b.modal) 0 else 1)
 
     private fun slotTweaks(key: String, words: List<StudyMeshWord>, current: String?): List<StudyMeshTweak> {
         if (words.isEmpty()) return emptyList()
@@ -1081,6 +1185,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         "time" -> state.copy(time = wordId)
         "subject" -> state.copy(subject = wordId)
         "object" -> state.copy(objectSlot = wordId)
+        "modal" -> state.copy(modal = wordId)
         else -> state.copy(verb = wordId ?: state.verb)
     }
 
@@ -1119,6 +1224,10 @@ private fun seedVerbRunIndexes(seed: StudyMeshSeed, markerTexts: Set<String>): L
     if (verbIndex < 0) return emptyList()
     fun marks(index: Int): Boolean {
         val chunk = aligned.getOrNull(index) ?: return false
+        // A modal is part of the complex whether extraction called it a modal, a marker or a
+        // second verb, so the cell rebuilds it instead of the frame freezing it in place.
+        if (chunk.role == StudyMeshRole.MODAL) return true
+        if (chunk.role == StudyMeshRole.VERB) return chunk.wordId != null && chunk.wordId == seed.slots.modal
         if (chunk.role != StudyMeshRole.PARTICLE) return false
         return chunk.verbMarker || chunk.text.trim() in markerTexts
     }
@@ -1167,6 +1276,7 @@ fun studyMeshGrammarGaps(world: StudyMeshWorld, verbs: List<StudyMeshWord>): Map
                 cell.neg?.let { if (it) "negative" else "affirmative" },
                 cell.soft?.takeIf { it }?.let { "softened" },
                 cell.agreesWith?.let { "agrees with $it" },
+                cell.modal?.let { "modal $it" },
             ).joinToString(" ").ifBlank { "default" }
         }.distinct()
     if (bundles.isEmpty()) return emptyMap()
@@ -1212,6 +1322,7 @@ fun studyMeshAttestedCells(world: StudyMeshWorld): List<StudyMeshRealization> {
                 soft = seed.slots.soft,
                 agreesWith = seed.slots.subject,
                 wordId = seed.slots.verb,
+                modal = seed.slots.modal,
             )
             return@forEach
         }
@@ -1233,6 +1344,7 @@ fun studyMeshAttestedCells(world: StudyMeshWorld): List<StudyMeshRealization> {
             soft = seed.slots.soft,
             agreesWith = seed.slots.subject,
             wordId = seed.slots.verb,
+            modal = seed.slots.modal,
         )
     }
     return cells.distinct()
@@ -1249,17 +1361,17 @@ fun studyMeshDerivedCells(cells: List<StudyMeshRealization>): List<StudyMeshReal
     val usable = cells.filter {
         studyMeshHoleOf(it.template) == STUDY_MESH_VERB_HOLE && studyMeshTemplateValid(it.template) && it.mood != null
     }
-    val groups = usable.groupBy { it.wordId to it.agreesWith }
+    val groups = usable.groupBy { Triple(it.wordId, it.agreesWith, it.modal) }
     fun index(group: List<StudyMeshRealization>) = group.associateBy { Triple(it.mood, it.neg ?: false, it.soft ?: false) }
-    val language = index(groups[null to null].orEmpty())
+    val language = index(groups[Triple(null, null, null)].orEmpty())
     val derived = ArrayList<StudyMeshRealization>()
     groups.forEach { (_, group) ->
         val own = index(group)
         group.forEach { base ->
             listOf(true, false).forEach { negated ->
-                derived += deriveFeature(base, own, own, negated)
-                    ?: deriveFeature(base, own, language, negated)
-                    ?: return@forEach
+                // A modal complex borrows only inside its own modal: a plain donor's affixes would drop it.
+                val borrowed = if (base.modal == null) deriveFeature(base, own, language, negated) else null
+                derived += deriveFeature(base, own, own, negated) ?: borrowed ?: return@forEach
             }
         }
     }
@@ -1267,7 +1379,7 @@ fun studyMeshDerivedCells(cells: List<StudyMeshRealization>): List<StudyMeshReal
 }
 
 private fun sameBundle(a: StudyMeshRealization, b: StudyMeshRealization): Boolean =
-    a.wordId == b.wordId && a.agreesWith == b.agreesWith && a.mood == b.mood &&
+    a.wordId == b.wordId && a.agreesWith == b.agreesWith && a.mood == b.mood && a.modal == b.modal &&
         (a.neg ?: false) == (b.neg ?: false) && (a.soft ?: false) == (b.soft ?: false)
 
 /** [negated] picks which boolean feature to flip: polarity, or softness. */
@@ -1411,6 +1523,7 @@ private data class MeshFrame(
     val roles: Set<StudyMeshRole>,
     val parts: List<MeshPart>,
     val tail: List<MeshPart>,
+    val slots: StudyMeshSlots,
     val key: String = "",
     /** Whether the study text itself puts a space before the sentence terminator. */
     val tailSpaced: Boolean = false,

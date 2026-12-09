@@ -695,6 +695,7 @@ object Styles {
     const val studyMeshRoleSubject = "study-mesh-role-subject"
     const val studyMeshRoleVerb = "study-mesh-role-verb"
     const val studyMeshRoleObject = "study-mesh-role-object"
+    const val studyMeshRoleModal = "study-mesh-role-modal"
     const val studyMeshRoleParticle = "study-mesh-role-particle"
     const val studyMeshRolePunct = "study-mesh-role-punct"
     const val studyMeshDeck = "study-mesh-deck"
@@ -10276,6 +10277,7 @@ object Styles {
         .${studyMeshRoleSubject} { --mesh-tint: rgba(150, 214, 176, .16); --mesh-ink: #a9e0be; }
         .${studyMeshRoleVerb} { --mesh-tint: rgba(238, 186, 130, .18); --mesh-ink: #f2c795; }
         .${studyMeshRoleObject} { --mesh-tint: rgba(206, 166, 232, .16); --mesh-ink: #d9b7f0; }
+        .${studyMeshRoleModal} { --mesh-tint: rgba(232, 160, 184, .16); --mesh-ink: #f0b3c2; }
         .${studyMeshRoleParticle} { --mesh-tint: rgba(176, 190, 216, .16); --mesh-ink: #c3cee2; }
         .${studyMeshRolePunct} { --mesh-ink: #9aa6c0; }
         .${studyMeshChunk} { background: var(--mesh-tint, none); color: var(--mesh-ink, inherit); }
