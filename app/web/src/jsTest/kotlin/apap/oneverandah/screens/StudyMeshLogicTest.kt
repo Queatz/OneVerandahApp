@@ -1,5 +1,6 @@
 package apap.oneverandah.screens
 
+import apap.oneverandah.Styles
 import apap.oneverandah.api.STUDY_MESH_SCHEMA_VERSION
 import apap.oneverandah.api.StudyBuildElement
 import apap.oneverandah.api.StudyBuildElementKind
@@ -23,6 +24,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Small English mesh: agreement and suppletion on the verb, periphrastic negation, one expansion word. */
@@ -115,6 +117,18 @@ class StudyMeshLogicTest {
 
     private val engine = StudyMeshEngine(studyMeshTestWorld())
     private val firstSeed = engine.firstSeed!!
+
+    @Test
+    fun `deck groups map to the tint their slot wears in the specimen`() {
+        assertEquals(Styles.studyMeshRoleTime, studyMeshChipRoleClass("time"))
+        assertEquals(Styles.studyMeshRoleSubject, studyMeshChipRoleClass("subject"))
+        assertEquals(Styles.studyMeshRoleVerb, studyMeshChipRoleClass("verb"))
+        assertEquals(Styles.studyMeshRoleObject, studyMeshChipRoleClass("object"))
+        listOf("mood", "negation", "soft").forEach {
+            assertEquals(Styles.studyMeshRoleParticle, studyMeshChipRoleClass(it))
+        }
+        assertNull(studyMeshChipRoleClass("unknown"))
+    }
 
     @Test
     fun `progress opens on the seed and counts its words as touched`() {

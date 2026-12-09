@@ -703,6 +703,9 @@ object Styles {
     const val studyMeshChipReplace = "study-mesh-chip-replace"
     const val studyMeshChipPreview = "study-mesh-chip-preview"
     const val studyMeshChipSelected = "study-mesh-chip-selected"
+    const val studyMeshPiece = "study-mesh-piece"
+    const val studyMeshPieceEnter = "study-mesh-piece-enter"
+    const val studyMeshPieceExit = "study-mesh-piece-exit"
     const val studyMeshChunkEnter = "study-mesh-chunk-enter"
     const val studyMeshChunkReplace = "study-mesh-chunk-replace"
     const val studyMeshChunkExit = "study-mesh-chunk-exit"
@@ -10186,16 +10189,16 @@ object Styles {
             box-shadow: 0 10px 26px rgba(6, 9, 20, .34);
         }
         @keyframes study-mesh-chunk-enter {
-            from { opacity: 0; transform: translateY(-7px) scale(.86); }
-            to { opacity: 1; transform: none; }
+            from { opacity: 0; transform: translateY(-7px) scale(.86); padding-left: 0; padding-right: 0; }
+            to { opacity: 1; transform: none; padding-left: 5px; padding-right: 5px; }
         }
         @keyframes study-mesh-chunk-replace {
             from { opacity: 0; transform: perspective(240px) rotateX(-62deg); }
             to { opacity: 1; transform: none; }
         }
         @keyframes study-mesh-chunk-exit {
-            from { opacity: 1; transform: none; }
-            to { opacity: 0; transform: translateY(5px) scale(.84); }
+            from { opacity: 1; transform: none; padding-left: 5px; padding-right: 5px; }
+            to { opacity: 0; transform: translateY(5px) scale(.84); padding-left: 0; padding-right: 0; }
         }
         .${studyMeshReading} { color: #b9c6e6; font-size: 14px; }
         .${studyMeshGloss} { color: #cfd8ee; font-size: 14px; font-style: italic; }
@@ -10222,25 +10225,42 @@ object Styles {
             text-transform: uppercase;
         }
         .${studyMeshTagNegative} { border-color: rgba(238, 158, 158, .5); color: #f0bcbc; }
-        .${studyMeshXray} { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px; }
+        .${studyMeshXray} { display: flex; flex-wrap: wrap; align-items: baseline; }
+        /* An fr column animates to and from the word's own width, so neighbours slide instead of jumping.
+           Padding and spacing live outside that column, so they collapse alongside it. */
+        .${studyMeshPiece} { display: inline-grid; grid-template-columns: 1fr; margin-right: 2px; }
+        .${studyMeshPieceEnter} { animation: study-mesh-piece-open .22s cubic-bezier(.22, .9, .3, 1); }
+        .${studyMeshPieceExit} { animation: study-mesh-piece-close .18s ease forwards; }
+        @keyframes study-mesh-piece-open {
+            from { grid-template-columns: 0fr; margin-right: 0; }
+            to { grid-template-columns: 1fr; margin-right: 2px; }
+        }
+        @keyframes study-mesh-piece-close {
+            from { grid-template-columns: 1fr; margin-right: 2px; }
+            to { grid-template-columns: 0fr; margin-right: 0; }
+        }
         .${studyMeshChunk} {
+            min-width: 0;
             padding: 2px 5px;
+            overflow: hidden;
             border-radius: 7px;
             font-size: clamp(15px, 2.2vw, 20px);
             font-weight: 680;
+            white-space: pre;
         }
         .${studyMeshChunkEnter} { animation: study-mesh-chunk-enter .22s cubic-bezier(.22, .9, .3, 1); }
         .${studyMeshChunkReplace} { animation: study-mesh-chunk-replace .24s cubic-bezier(.22, .9, .3, 1); }
         .${studyMeshChunkExit} {
-            animation: study-mesh-chunk-exit .16s ease forwards;
+            animation: study-mesh-chunk-exit .18s ease forwards;
             pointer-events: none;
         }
-        .${studyMeshRoleTime} { background: rgba(148, 190, 226, .16); color: #a9d3f0; }
-        .${studyMeshRoleSubject} { background: rgba(150, 214, 176, .16); color: #a9e0be; }
-        .${studyMeshRoleVerb} { background: rgba(238, 186, 130, .18); color: #f2c795; }
-        .${studyMeshRoleObject} { background: rgba(206, 166, 232, .16); color: #d9b7f0; }
-        .${studyMeshRoleParticle} { background: rgba(176, 190, 216, .16); color: #c3cee2; }
-        .${studyMeshRolePunct} { color: #9aa6c0; }
+        .${studyMeshRoleTime} { --mesh-tint: rgba(148, 190, 226, .16); --mesh-ink: #a9d3f0; }
+        .${studyMeshRoleSubject} { --mesh-tint: rgba(150, 214, 176, .16); --mesh-ink: #a9e0be; }
+        .${studyMeshRoleVerb} { --mesh-tint: rgba(238, 186, 130, .18); --mesh-ink: #f2c795; }
+        .${studyMeshRoleObject} { --mesh-tint: rgba(206, 166, 232, .16); --mesh-ink: #d9b7f0; }
+        .${studyMeshRoleParticle} { --mesh-tint: rgba(176, 190, 216, .16); --mesh-ink: #c3cee2; }
+        .${studyMeshRolePunct} { --mesh-ink: #9aa6c0; }
+        .${studyMeshChunk} { background: var(--mesh-tint, none); color: var(--mesh-ink, inherit); }
         .${studyMeshDeck} { display: flex; flex-direction: column; gap: 10px; }
         .${studyMeshDeckGroup} { display: flex; flex-direction: column; gap: 5px; }
         .${studyMeshDeckLabel} {
@@ -10260,8 +10280,8 @@ object Styles {
             padding: 6px 13px;
             border: 1px solid rgba(170, 190, 232, .28);
             border-radius: 14px;
-            background: rgba(118, 140, 196, .14);
-            color: #e2e9fa;
+            background: var(--mesh-tint, rgba(118, 140, 196, .14));
+            color: var(--mesh-ink, #e2e9fa);
             font: inherit;
             text-align: left;
             cursor: pointer;
@@ -10353,7 +10373,8 @@ object Styles {
         @media (prefers-reduced-motion: reduce) {
             .${studyMeshChip}, .${studyMeshSeedChip} { transition: none; }
             .${studyMeshChip}:hover, .${studyMeshChipPreview} { transform: none; }
-            .${studyMeshChunkEnter}, .${studyMeshChunkReplace}, .${studyMeshChunkExit} { animation: none; }
+            .${studyMeshChunkEnter}, .${studyMeshChunkReplace}, .${studyMeshChunkExit},
+            .${studyMeshPieceEnter}, .${studyMeshPieceExit} { animation: none; }
         }
         .${studyGardenShell} {
             display: flex;

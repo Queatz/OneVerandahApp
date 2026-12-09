@@ -433,13 +433,109 @@ class StudyMeshTabTest {
             )
         }
         try {
+            fun punctLeft(): Double = assertNotNull(
+                element.querySelector(".${Styles.studyMeshXray} .${Styles.studyMeshRolePunct}") as? HTMLElement,
+            ).getBoundingClientRect().left
+
+            delay(340)
+            fun pieceOf(role: String): HTMLElement = assertNotNull(
+                element.querySelector(".${Styles.studyMeshXray} .${Styles.studyMeshPiece}:has(.$role)") as? HTMLElement,
+            )
+
+            val before = punctLeft()
+            val objectWidth = pieceOf(Styles.studyMeshRoleObject).getBoundingClientRect().width
             (element.querySelector(".${Styles.studyMeshChip}[data-code='object:remove']") as HTMLButtonElement).click()
             settle()
             assertEquals("I eat.", element.specimen())
             assertEquals(1, element.querySelectorAll(".${Styles.studyMeshChunkExit}").length)
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshPieceExit}").length)
+            assertTrue(
+                pieceOf(Styles.studyMeshRoleObject).getBoundingClientRect().width < objectWidth * .6,
+                "the removed word must shrink towards zero width, padding included",
+            )
+            assertTrue(punctLeft() < before, "the words after a removed word must slide over, not jump")
             delay(STUDY_MESH_EXIT_MS + 120)
             assertEquals(0, element.querySelectorAll(".${Styles.studyMeshChunkExit}").length)
             assertEquals(3, element.querySelectorAll(".${Styles.studyMeshXray} .${Styles.studyMeshChunk}").length)
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `an added word opens its own width so the words after it slide over`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            fun punctLeft(): Double = assertNotNull(
+                element.querySelector(".${Styles.studyMeshXray} .${Styles.studyMeshRolePunct}") as? HTMLElement,
+            ).getBoundingClientRect().left
+
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='object:remove']") as HTMLButtonElement).click()
+            delay(STUDY_MESH_EXIT_MS + 120)
+            val before = punctLeft()
+            val add = assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code^='object:add']") as? HTMLButtonElement,
+            )
+            add.click()
+            settle()
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshPieceEnter}").length)
+            assertTrue(punctLeft() > before, "the words after an added word must slide over, not jump")
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `deck chips wear the tint their slot wears in the specimen`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='negation:add']") as HTMLButtonElement).click()
+            settle()
+            listOf(
+                "subject" to Styles.studyMeshRoleSubject,
+                "verb" to Styles.studyMeshRoleVerb,
+                "object" to Styles.studyMeshRoleObject,
+                "mood" to Styles.studyMeshRoleParticle,
+                "negation" to Styles.studyMeshRoleParticle,
+                "soft" to Styles.studyMeshRoleParticle,
+            ).forEach { (group, role) ->
+                val chips = element.querySelectorAll(".${Styles.studyMeshChip}[data-code^='$group:']")
+                assertTrue(chips.length > 0, "no chips in group $group")
+                (0 until chips.length).forEach {
+                    val chip = assertNotNull(chips.item(it) as? HTMLElement)
+                    assertTrue(chip.classList.contains(role), "$group chip must wear $role")
+                }
+            }
+            fun background(selector: String): String = window.getComputedStyle(
+                assertNotNull(element.querySelector(selector) as? HTMLElement),
+            ).backgroundColor
+            listOf(Styles.studyMeshRoleSubject, Styles.studyMeshRoleObject, Styles.studyMeshRoleParticle).forEach { role ->
+                assertEquals(
+                    background(".${Styles.studyMeshXray} .$role"),
+                    background(".${Styles.studyMeshChip}.$role[data-selected='false']"),
+                    "$role chip must match its specimen tint",
+                )
+            }
         } finally {
             composition.dispose()
             element.remove()

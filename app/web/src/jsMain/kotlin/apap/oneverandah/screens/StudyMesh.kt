@@ -346,20 +346,29 @@ private fun StudyMeshPlayground(
             shownPieces.forEach { piece ->
                 key(piece.id, piece.revision) {
                     Span(attrs = {
-                        classes(Styles.studyMeshChunk, studyMeshRoleClass(piece.chunk.role))
+                        classes(Styles.studyMeshPiece)
                         when (piece.phase) {
-                            StudyMeshPiecePhase.ENTER -> classes(Styles.studyMeshChunkEnter)
-                            StudyMeshPiecePhase.REPLACE -> classes(Styles.studyMeshChunkReplace)
-                            StudyMeshPiecePhase.EXIT -> classes(Styles.studyMeshChunkExit)
-                            StudyMeshPiecePhase.STEADY -> Unit
+                            StudyMeshPiecePhase.ENTER -> classes(Styles.studyMeshPieceEnter)
+                            StudyMeshPiecePhase.EXIT -> classes(Styles.studyMeshPieceExit)
+                            else -> Unit
                         }
-                        if (piece.phase == StudyMeshPiecePhase.EXIT) attr("aria-hidden", "true")
-                        piece.chunk.wordId?.let { wordId ->
-                            engine.word(wordId)?.takeIf { it.source == StudyMeshWordSource.STUDY_TEXT }?.let {
-                                attr("data-source", "study_text")
+                    }) {
+                        Span(attrs = {
+                            classes(Styles.studyMeshChunk, studyMeshRoleClass(piece.chunk.role))
+                            when (piece.phase) {
+                                StudyMeshPiecePhase.ENTER -> classes(Styles.studyMeshChunkEnter)
+                                StudyMeshPiecePhase.REPLACE -> classes(Styles.studyMeshChunkReplace)
+                                StudyMeshPiecePhase.EXIT -> classes(Styles.studyMeshChunkExit)
+                                StudyMeshPiecePhase.STEADY -> Unit
                             }
-                        }
-                    }) { Text(if (piece.chunk.spaceAfter) "${piece.chunk.text} " else piece.chunk.text) }
+                            if (piece.phase == StudyMeshPiecePhase.EXIT) attr("aria-hidden", "true")
+                            piece.chunk.wordId?.let { wordId ->
+                                engine.word(wordId)?.takeIf { it.source == StudyMeshWordSource.STUDY_TEXT }?.let {
+                                    attr("data-source", "study_text")
+                                }
+                            }
+                        }) { Text(if (piece.chunk.spaceAfter) "${piece.chunk.text} " else piece.chunk.text) }
+                    }
                 }
             }
         }
@@ -448,6 +457,7 @@ private fun StudyMeshPlayground(
                     group.tweaks.forEach { tweak ->
                         MeshTweakChip(
                             tweak = tweak,
+                            groupKey = group.key,
                             sublabel = studyMeshChipSublabel(strings, group.key, tweak),
                             previewing = previewCode == tweak.code,
                             onApply = { move(tweak.apply(state)) },
@@ -488,6 +498,16 @@ private fun studyMeshGroupLabel(strings: StudyMeshStrings, key: String): String 
     else -> key
 }
 
+/** Deck chips wear the tint their slot wears in the specimen; moods and markers are particles there. */
+internal fun studyMeshChipRoleClass(groupKey: String): String? = when (groupKey) {
+    "time" -> studyMeshRoleClass(StudyMeshRole.TIME)
+    "subject" -> studyMeshRoleClass(StudyMeshRole.SUBJECT)
+    "verb" -> studyMeshRoleClass(StudyMeshRole.VERB)
+    "object" -> studyMeshRoleClass(StudyMeshRole.OBJECT)
+    "mood", "negation", "soft" -> studyMeshRoleClass(StudyMeshRole.PARTICLE)
+    else -> null
+}
+
 private fun studyMeshChipSublabel(strings: StudyMeshStrings, groupKey: String, tweak: StudyMeshTweak): String = when {
     groupKey == "negation" -> if (tweak.selected) strings.makePositive else strings.makeNegative
     groupKey == "soft" -> if (tweak.selected) strings.dropSoftener else strings.softenRequest
@@ -498,6 +518,7 @@ private fun studyMeshChipSublabel(strings: StudyMeshStrings, groupKey: String, t
 @Composable
 private fun MeshTweakChip(
     tweak: StudyMeshTweak,
+    groupKey: String,
     sublabel: String,
     previewing: Boolean,
     onApply: () -> Unit,
@@ -507,6 +528,7 @@ private fun MeshTweakChip(
     var held by remember(tweak.code) { mutableStateOf(false) }
     Button(attrs = {
         classes(Styles.studyMeshChip)
+        studyMeshChipRoleClass(groupKey)?.let { classes(it) }
         classes(
             when (tweak.kind) {
                 StudyMeshTweakKind.ADD -> Styles.studyMeshChipAdd
