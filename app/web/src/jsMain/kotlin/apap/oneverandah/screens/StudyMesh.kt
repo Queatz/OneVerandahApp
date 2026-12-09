@@ -11,13 +11,17 @@ import apap.oneverandah.Styles
 import apap.oneverandah.api.StudyBuildElement
 import apap.oneverandah.api.StudyBuildElementKind
 import apap.oneverandah.api.StudyBuildState
+import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.StudyMeshChunk
 import apap.oneverandah.api.StudyMeshEngine
 import apap.oneverandah.api.StudyMeshMood
+import apap.oneverandah.api.StudyMeshRole
 import apap.oneverandah.api.StudyMeshSeed
 import apap.oneverandah.api.StudyMeshSlots
 import apap.oneverandah.api.StudyMeshTweak
 import apap.oneverandah.api.StudyMeshTweakKind
 import apap.oneverandah.api.StudyMeshWordSource
+import apap.oneverandah.api.StudyMeshWorld
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.api.isStudyMeshKind
 import apap.oneverandah.api.studyMeshStateKey
@@ -26,6 +30,7 @@ import apap.oneverandah.api.wireName
 import apap.oneverandah.components.MaterialSymbol
 import apap.oneverandah.i18n.StudyMeshStrings
 import kotlinx.browser.window
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.ref
 import org.jetbrains.compose.web.dom.Button
@@ -38,6 +43,7 @@ import kotlin.random.Random
 
 internal const val STUDY_MESH_TRAIL_WINDOW = 8
 internal const val STUDY_MESH_LONG_PRESS_MS = 350
+internal const val STUDY_MESH_EXIT_MS = 180L
 
 /**
  * Learner mesh state: the walk so far plus a cursor into it. Deliberately in-memory only —
@@ -52,6 +58,23 @@ internal data class StudyMeshProgress(
     val seed: StudyMeshSlots get() = history.first()
     val canUndo: Boolean get() = cursor > 0
     val canRedo: Boolean get() = cursor < history.lastIndex
+}
+
+/**
+ * The mesh is playable from its first checkpoint, so a missing optional step is only "still
+ * building" while the queue could yet deliver it. A failed step is reported as partial instead.
+ */
+internal fun studyMeshStillBuilding(world: StudyMeshWorld, buildState: StudyBuildState?): Boolean {
+    if (buildState == null) return false
+    if (buildState.inFlight.any { it.kind.isStudyMeshKind() }) return true
+    if (buildState.status != StudyBuildStatus.BUILDING && buildState.status != StudyBuildStatus.PREPARING) return false
+    val failed = buildState.failed.mapTo(mutableSetOf()) { it.kind }
+    return listOf(
+        StudyBuildElementKind.MESH_LEXICON to world.expanded,
+        StudyBuildElementKind.MESH_PARADIGM to world.paradigmReady,
+        StudyBuildElementKind.MESH_GRAMMAR to world.grammarReady,
+        StudyBuildElementKind.MESH_VALIDATE to world.validated,
+    ).any { (kind, ready) -> !ready && kind !in failed }
 }
 
 internal fun studyMeshProgressFor(seed: StudyMeshSeed): StudyMeshProgress =
@@ -80,6 +103,84 @@ internal fun studyMeshSurprise(
     return studyMeshApply(progress, tweaks[random.nextInt(tweaks.size)].apply(progress.state))
 }
 
+internal enum class StudyMeshPiecePhase { STEADY, ENTER, REPLACE, EXIT }
+
+internal data class StudyMeshPiece(
+    val id: String,
+    val chunk: StudyMeshChunk,
+    val phase: StudyMeshPiecePhase,
+    /** Bumped whenever the piece must be rebuilt, which is what restarts its animation. */
+    val revision: Int,
+)
+
+/**
+ * A slot is identified by its role rather than its word, so swapping the verb reads as a replace
+ * instead of a remove plus an add. Markers are identified by the side of the verb they sit on,
+ * so a changed ending replaces the old one rather than leaving and arriving.
+ */
+private fun studyMeshPieceIds(chunks: List<StudyMeshChunk>): List<String> {
+    val verbIndex = chunks.indexOfFirst { it.role == StudyMeshRole.VERB }
+    val ordinals = mutableMapOf<String, Int>()
+    return chunks.mapIndexed { index, chunk ->
+        val base = when {
+            chunk.wordId != null || chunk.role != StudyMeshRole.PARTICLE -> chunk.role.name
+            else -> {
+                val side = if (verbIndex in 0 until index) "pre" else "post"
+                val owner = if (chunk.verbMarker) "verb" else "clause"
+                "${chunk.role.name}:$owner:$side"
+            }
+        }
+        val ordinal = ordinals[base] ?: 0
+        ordinals[base] = ordinal + 1
+        "$base:$ordinal"
+    }
+}
+
+/**
+ * Diffs the specimen so only the pieces that actually changed animate. Departing pieces are kept
+ * in place for one exit animation; the caller drops them once it has played.
+ */
+internal fun studyMeshPieces(
+    previous: List<StudyMeshPiece>,
+    next: List<StudyMeshChunk>,
+): List<StudyMeshPiece> {
+    val live = previous.filterNot { it.phase == StudyMeshPiecePhase.EXIT }
+    if (live.map { it.chunk } == next) return previous
+    val ids = studyMeshPieceIds(next)
+    val nextIds = ids.toSet()
+    val byId = previous.associateBy { it.id }
+    val liveIds = live.mapTo(mutableSetOf()) { it.id }
+    val fresh = next.mapIndexed { index, chunk ->
+        val id = ids[index]
+        val old = byId[id]
+        when {
+            old == null || old.phase == StudyMeshPiecePhase.EXIT ->
+                StudyMeshPiece(id, chunk, StudyMeshPiecePhase.ENTER, (old?.revision ?: -1) + 1)
+            old.chunk.text != chunk.text || old.chunk.reading != chunk.reading ->
+                StudyMeshPiece(id, chunk, StudyMeshPiecePhase.REPLACE, old.revision + 1)
+            else -> StudyMeshPiece(id, chunk, StudyMeshPiecePhase.STEADY, old.revision)
+        }
+    }
+    val anchors = fresh.withIndex().filter { it.value.id in liveIds }.map { it.index }
+    var survived = 0
+    val departing = mutableMapOf<Int, MutableList<StudyMeshPiece>>()
+    previous.forEach { piece ->
+        if (piece.id in nextIds) {
+            if (piece.phase != StudyMeshPiecePhase.EXIT) survived++
+        } else {
+            departing.getOrPut(anchors.getOrElse(survived) { fresh.size }) { mutableListOf() }
+                .add(piece.copy(phase = StudyMeshPiecePhase.EXIT))
+        }
+    }
+    val out = ArrayList<StudyMeshPiece>()
+    fresh.forEachIndexed { index, piece ->
+        departing[index]?.let { out += it }
+        out += piece
+    }
+    departing[fresh.size]?.let { out += it }
+    return out
+}
+
 @Composable
 internal fun StudyMeshTab(
     session: StudySessionResponse,
@@ -89,6 +190,8 @@ internal fun StudyMeshTab(
     onRetry: (List<StudyBuildElement>) -> Unit,
 ) {
     val world = session.meshWorld
+    var showReading by remember(session.text) { mutableStateOf(true) }
+    var showGloss by remember(session.text) { mutableStateOf(true) }
     Div(attrs = { classes(Styles.studyMeshShell) }) {
         Div(attrs = { classes(Styles.studyMeshHeading) }) {
             Div {
@@ -119,9 +222,14 @@ internal fun StudyMeshTab(
             }
             else -> StudyMeshPlayground(
                 engine = remember(world) { StudyMeshEngine(world) },
+                seedKey = world.seeds.map { it.id },
                 buildState = buildState,
                 meshFailed = session.meshFailed,
                 strings = strings,
+                showReading = showReading,
+                showGloss = showGloss,
+                onToggleReading = { showReading = !showReading },
+                onToggleGloss = { showGloss = !showGloss },
                 onSpeak = onSpeak,
                 onRetry = onRetry,
             )
@@ -132,24 +240,35 @@ internal fun StudyMeshTab(
 @Composable
 private fun StudyMeshPlayground(
     engine: StudyMeshEngine,
+    seedKey: List<String>,
     buildState: StudyBuildState?,
     meshFailed: Boolean,
     strings: StudyMeshStrings,
+    showReading: Boolean,
+    showGloss: Boolean,
+    onToggleReading: () -> Unit,
+    onToggleGloss: () -> Unit,
     onSpeak: (String) -> Unit,
     onRetry: (List<StudyBuildElement>) -> Unit,
 ) {
     val firstSeed = engine.firstSeed ?: return
-    var progress by remember(engine) { mutableStateOf(studyMeshProgressFor(firstSeed)) }
-    var previewCode by remember(engine) { mutableStateOf<String?>(null) }
-    var morphNonce by remember(engine) { mutableStateOf(0) }
-    var showReading by remember(engine) { mutableStateOf(true) }
-    var showGloss by remember(engine) { mutableStateOf(true) }
-    var spokenSurface by remember(engine) { mutableStateOf(engine.surface(firstSeed.slots)) }
+    var progress by remember(seedKey) { mutableStateOf(studyMeshProgressFor(firstSeed)) }
+    var previewCode by remember(seedKey) { mutableStateOf<String?>(null) }
+    var morphNonce by remember(seedKey) { mutableStateOf(0) }
+    var spokenSurface by remember(seedKey) { mutableStateOf(engine.surface(firstSeed.slots)) }
 
     val state = progress.state
     val previewState = previewCode?.let { code -> engine.tweakByCode(state, code)?.apply(state) }
     val shown = previewState ?: state
     val chunks = engine.render(shown)
+    var pieces by remember(seedKey) { mutableStateOf(studyMeshPieces(emptyList(), chunks)) }
+    val shownPieces = studyMeshPieces(pieces, chunks)
+    if (shownPieces != pieces) pieces = shownPieces
+    LaunchedEffect(shownPieces) {
+        if (shownPieces.none { it.phase == StudyMeshPiecePhase.EXIT }) return@LaunchedEffect
+        delay(STUDY_MESH_EXIT_MS)
+        pieces = shownPieces.filterNot { it.phase == StudyMeshPiecePhase.EXIT }
+    }
     val reading = engine.reading(shown)
     val gloss = engine.gloss(shown)
     val surface = engine.surface(shown)
@@ -160,6 +279,8 @@ private fun StudyMeshPlayground(
     val optionalFailures = buildState?.failed.orEmpty().filter {
         it.kind.isStudyMeshKind() && it.kind != StudyBuildElementKind.MESH_EXTRACT
     }
+    val stillBuilding = studyMeshStillBuilding(engine.world, buildState)
+    val glossComplete = engine.glossComplete(shown)
 
     fun move(next: StudyMeshSlots) {
         progress = studyMeshApply(progress, next)
@@ -188,6 +309,13 @@ private fun StudyMeshPlayground(
         label = strings.title,
     )
 
+    if (stillBuilding) {
+        Div(attrs = { classes(Styles.studyPreparingMeanings) }) {
+            MaterialSymbol("progress_activity")
+            Span { Text(strings.building) }
+        }
+    }
+
     if (optionalFailures.isNotEmpty() || meshFailed) {
         Div(attrs = { classes(Styles.studyMeshPartial) }) {
             Span { Text(strings.partial) }
@@ -214,25 +342,37 @@ private fun StudyMeshPlayground(
     }
 
     Div(attrs = { classes(Styles.studyMeshSpecimen) }) {
-        key(surface) {
-            Div(attrs = { classes(Styles.studyMeshXray, Styles.studyMeshMorph) }) {
-                chunks.forEach { chunk ->
+        Div(attrs = { classes(Styles.studyMeshXray) }) {
+            shownPieces.forEach { piece ->
+                key(piece.id, piece.revision) {
                     Span(attrs = {
-                        classes(Styles.studyMeshChunk, studyMeshRoleClass(chunk.role))
-                        chunk.wordId?.let { wordId ->
+                        classes(Styles.studyMeshChunk, studyMeshRoleClass(piece.chunk.role))
+                        when (piece.phase) {
+                            StudyMeshPiecePhase.ENTER -> classes(Styles.studyMeshChunkEnter)
+                            StudyMeshPiecePhase.REPLACE -> classes(Styles.studyMeshChunkReplace)
+                            StudyMeshPiecePhase.EXIT -> classes(Styles.studyMeshChunkExit)
+                            StudyMeshPiecePhase.STEADY -> Unit
+                        }
+                        if (piece.phase == StudyMeshPiecePhase.EXIT) attr("aria-hidden", "true")
+                        piece.chunk.wordId?.let { wordId ->
                             engine.word(wordId)?.takeIf { it.source == StudyMeshWordSource.STUDY_TEXT }?.let {
                                 attr("data-source", "study_text")
                             }
                         }
-                    }) { Text(if (chunk.spaceAfter) "${chunk.text} " else chunk.text) }
+                    }) { Text(if (piece.chunk.spaceAfter) "${piece.chunk.text} " else piece.chunk.text) }
                 }
             }
         }
         if (showReading && !reading.isNullOrBlank()) {
             Span(attrs = { classes(Styles.studyMeshReading) }) { Text(reading) }
         }
-        if (showGloss && gloss.isNotBlank()) {
-            Span(attrs = { classes(Styles.studyMeshGloss) }) { Text(gloss) }
+        if (showGloss && (gloss.isNotBlank() || !glossComplete)) {
+            Span(attrs = { classes(Styles.studyMeshGloss) }) {
+                Text(gloss)
+                if (!glossComplete) {
+                    Span(attrs = { classes(Styles.studyMeshGlossPartial) }) { Text(strings.glossPartial) }
+                }
+            }
         }
         Div(attrs = { classes(Styles.studyMeshTags) }) {
             if (shown.mood != StudyMeshMood.PRESENT) {
@@ -288,14 +428,14 @@ private fun StudyMeshPlayground(
             if (showReading) classes(Styles.studyMeshControlActive)
             attr("type", "button")
             attr("aria-pressed", showReading.toString())
-            onClick { showReading = !showReading }
+            onClick { onToggleReading() }
         }) { Text(strings.toggleReading) }
         Button(attrs = {
             classes(Styles.studyMeshControl)
             if (showGloss) classes(Styles.studyMeshControlActive)
             attr("type", "button")
             attr("aria-pressed", showGloss.toString())
-            onClick { showGloss = !showGloss }
+            onClick { onToggleGloss() }
         }) { Text(strings.toggleGloss) }
     }
 

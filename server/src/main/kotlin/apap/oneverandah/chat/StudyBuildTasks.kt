@@ -21,6 +21,7 @@ import apap.oneverandah.api.StudyMeshWorld
 import apap.oneverandah.api.mergeStudyMeshWorlds
 import apap.oneverandah.api.studyMeshExpansionBatches
 import apap.oneverandah.api.studyMeshGrammarBatches
+import apap.oneverandah.api.studyMeshGrammarGaps
 import apap.oneverandah.api.studyMeshStateKey
 import apap.oneverandah.api.studyMeshSurfaceKey
 import apap.oneverandah.api.studyMeshWorldStale
@@ -548,6 +549,7 @@ class StudyBuildTasks(
                     words = batch,
                     subjects = world.lexicon.filter { it.role == StudyMeshRole.SUBJECT },
                     paradigm = world.paradigm,
+                    gaps = studyMeshGrammarGaps(world, batch),
                 ),
             )
         } catch (cancelled: CancellationException) {
@@ -612,6 +614,7 @@ class StudyBuildTasks(
             latest.copy(
                 validated = true,
                 naturalKeys = (latest.naturalKeys + candidates.filterValues { it in natural }.keys).distinct(),
+                unnaturalKeys = (latest.unnaturalKeys + candidates.filterValues { it !in natural }.keys).distinct(),
             )
         }
     }

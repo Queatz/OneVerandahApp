@@ -78,8 +78,10 @@ import apap.oneverandah.api.StudyMeshWordSource
 import apap.oneverandah.api.StudyMeshWorld
 import apap.oneverandah.api.studyMeshAlignChunks
 import apap.oneverandah.api.studyMeshHoleOf
+import apap.oneverandah.api.studyMeshMarkerTexts
 import apap.oneverandah.api.studyMeshSurfaceKey
 import apap.oneverandah.api.studyMeshTemplateValid
+import apap.oneverandah.api.studyMeshVerbRun
 import apap.oneverandah.api.StudyStructuresRequest
 import apap.oneverandah.api.StudyStructure
 import apap.oneverandah.api.StudyWordEmojiTarget
@@ -830,20 +832,26 @@ class StudyService(
             require(byId.containsKey(wordId)) { "Study Mesh chunk references an unknown word id" }
         }
         val seed = result.seed.copy(
-            id = result.seed.id.trim().takeIf(String::isNotEmpty) ?: "mesh-seed-${request.sentenceIndex}",
+            id = "mesh-seed-${request.sentenceIndex}",
             raw = sentence,
             reading = result.seed.reading?.trim()?.takeIf(String::isNotEmpty),
             gloss = result.seed.gloss.trim(),
             sentenceIndex = request.sentenceIndex,
             chunks = chunks,
         )
-        val stem = byId.getValue(slots.verb).surface
+        val realizations = sanitizeMeshCells(result.realizations, byId)
+        val citation = byId.getValue(slots.verb).surface
         val verbChunk = chunks.firstOrNull { it.role == StudyMeshRole.VERB && it.wordId == slots.verb }
         require(verbChunk != null) { "Study Mesh seed verb must have its own surface chunk" }
-        require(verbChunk.text.split(stem).size == 2) {
-            "Study Mesh verb surface must be the bare stem, occurring exactly once in the verb chunk"
+        val run = studyMeshVerbRun(seed, studyMeshMarkerTexts(realizations))
+        val recorded = realizations.any {
+            it.wordId == slots.verb && studyMeshHoleOf(it.template) == null && it.template == run
         }
-        val realizations = sanitizeMeshCells(result.realizations, byId)
+        require(run.split(citation).size == 2 || recorded) {
+            "Study Mesh verb surface must be the citation form, occurring exactly once in the verb complex, " +
+                "or the observed form must be recorded as a whole-form realization for that verb; " +
+                "surface ${meshDiagnostic(citation)}, observed ${meshDiagnostic(run)}"
+        }
         val probe = StudyMeshWorld(
             schemaVersion = STUDY_MESH_SCHEMA_VERSION,
             seeds = listOf(seed),
@@ -875,9 +883,10 @@ class StudyService(
     }
 
     /**
-     * Cells are sanitized against the words we actually have: an unknown agreement target or
-     * lexeme becomes a wildcard rather than a silently dead variant, and a reading template
-     * must carry the same hole as its surface template.
+     * Cells are sanitized against the words we actually have. An unknown agreement target
+     * becomes a wildcard, and a reading template must carry the same hole as its surface.
+     * An unknown lexeme rejects the cell outright: nulling it would promote one verb's whole
+     * wordform into a language-wide wildcard and render it for every other verb.
      */
     private fun sanitizeMeshCells(
         cells: List<StudyMeshRealization>,
@@ -886,12 +895,14 @@ class StudyService(
         val subjects = byId.values.filter { it.role == StudyMeshRole.SUBJECT }.mapTo(mutableSetOf()) { it.id }
         return cells.mapNotNull { cell ->
             val template = cell.template.trim().takeIf(::studyMeshTemplateValid) ?: return@mapNotNull null
+            val wordId = cell.wordId?.trim()?.takeIf(String::isNotEmpty)
+            if (wordId != null && wordId !in byId) return@mapNotNull null
             val hole = studyMeshHoleOf(template)
             cell.copy(
                 template = template,
                 reading = cell.reading?.trim()?.takeIf { studyMeshHoleOf(it) == hole },
                 agreesWith = cell.agreesWith?.trim()?.takeIf { it in subjects },
-                wordId = cell.wordId?.trim()?.takeIf { it in byId },
+                wordId = wordId,
             )
         }.distinct()
     }

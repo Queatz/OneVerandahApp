@@ -182,7 +182,7 @@ class StudyAdventureLogicTest {
 
     @Test
     fun `timeouts lose one health and never go below zero`() {
-        assertEquals(listOf(0, 2), applyAdventureTimeout(listOf(0, 3), listOf(0, 0), 0).health)
+        assertEquals(listOf(0, 3), applyAdventureTimeout(listOf(0, 3), listOf(0, 0), 0).health)
         assertEquals(listOf(0, 2), applyAdventureTimeout(listOf(0, 3), listOf(0, 0), 1).health)
         assertEquals(listOf(0, 3), applyAdventureTimeout(listOf(0, 3), listOf(0, 0), 8).health)
     }

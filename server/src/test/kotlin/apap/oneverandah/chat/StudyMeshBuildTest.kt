@@ -27,6 +27,7 @@ import apap.oneverandah.api.StudyMeshWord
 import apap.oneverandah.api.StudyMeshWordSource
 import apap.oneverandah.api.StudyMeshWorld
 import apap.oneverandah.api.StudySentence
+import apap.oneverandah.api.studyMeshStateKey
 import apap.oneverandah.api.StudySessionResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -102,6 +103,57 @@ class StudyMeshBuildTest {
         glossHints = StudyMeshGlossHints(pattern = "[{subject} ]{verb}[ {object}]."),
     )
 
+    private val russianSentence = "Я хочу книгу."
+
+    private val russianWords = listOf(
+        StudyMeshWord("w-ya", "Я", gloss = "je", role = StudyMeshRole.SUBJECT, source = StudyMeshWordSource.STUDY_TEXT),
+        StudyMeshWord(
+            "w-khotet",
+            "хотеть",
+            gloss = "vouloir",
+            role = StudyMeshRole.VERB,
+            source = StudyMeshWordSource.STUDY_TEXT,
+            transitive = true,
+        ),
+        StudyMeshWord("w-kniga", "книгу", gloss = "le livre", role = StudyMeshRole.OBJECT, source = StudyMeshWordSource.STUDY_TEXT),
+        StudyMeshWord("w-ru-dot", ".", gloss = ".", role = StudyMeshRole.PUNCT, source = StudyMeshWordSource.STUDY_TEXT),
+    )
+
+    private val russianCells = listOf(
+        StudyMeshRealization("хочу", wordId = "w-khotet", mood = StudyMeshMood.PRESENT, neg = false),
+        StudyMeshRealization("не {v}", neg = true),
+    )
+
+    private fun russianResult(cells: List<StudyMeshRealization> = russianCells) = StudyMeshExtractResult(
+        seed = StudyMeshSeed(
+            id = "mesh-seed-0",
+            raw = russianSentence,
+            gloss = "Je veux le livre.",
+            sentenceIndex = 0,
+            slots = StudyMeshSlots(subject = "w-ya", verb = "w-khotet", objectSlot = "w-kniga"),
+            chunks = listOf(
+                StudyMeshChunk("Я", role = StudyMeshRole.SUBJECT, wordId = "w-ya", spaceAfter = true),
+                StudyMeshChunk("хочу", role = StudyMeshRole.VERB, wordId = "w-khotet", spaceAfter = true),
+                StudyMeshChunk("книгу", role = StudyMeshRole.OBJECT, wordId = "w-kniga"),
+                StudyMeshChunk(".", role = StudyMeshRole.PUNCT, wordId = "w-ru-dot"),
+            ),
+        ),
+        words = russianWords,
+        realizations = cells,
+    )
+
+    private val russianParadigm = StudyMeshParadigmResult(
+        paradigm = StudyMeshParadigm(
+            realizations = listOf(
+                StudyMeshRealization("{v}у", mood = StudyMeshMood.PRESENT, neg = false),
+                StudyMeshRealization("не {v}", neg = true),
+            ),
+            glossCells = listOf(StudyMeshRealization("{v}")),
+            punctuation = ".",
+            glossPatterns = listOf(StudyMeshGlossPattern("[{subject} ]{verb}[ {object}].")),
+        ),
+    )
+
     private val generatedWord = StudyMeshWord(
         "gen-letter",
         "the letter",
@@ -116,6 +168,7 @@ class StudyMeshBuildTest {
         var paradigmFailure: (() -> Unit)? = null,
         var extractOverride: StudyMeshExtractResult? = null,
         var paradigmOverride: StudyMeshParadigmResult? = null,
+        val extractByIndex: Map<Int, StudyMeshExtractResult> = emptyMap(),
     ) {
         val extractCalls = mutableListOf<StudyMeshExtractRequest>()
         val expandCalls = mutableListOf<StudyMeshExpandRequest>()
@@ -136,14 +189,19 @@ class StudyMeshBuildTest {
         paradigmOverride: StudyMeshParadigmResult? = null,
         initialWorld: StudyMeshWorld? = null,
         sessionId: String = "mesh-build",
+        sentences: List<String> = listOf(sentence),
+        extractByIndex: Map<Int, StudyMeshExtractResult> = emptyMap(),
     ): Harness {
-        val harness = Harness(inflects, grammarFailure, paradigmFailure, extractOverride, paradigmOverride)
+        val harness = Harness(inflects, grammarFailure, paradigmFailure, extractOverride, paradigmOverride, extractByIndex)
+        val text = sentences.joinToString(" ")
         val repository = InMemoryStudySessionsRepository()
         val store = StudySessionStore(repository)
         val ai = object : StudyAiClient by FakeStudyAiClient() {
             override suspend fun extractStudyMesh(request: StudyMeshExtractRequest): StudyMeshExtractResult {
                 harness.extractCalls += request
-                return harness.extractOverride ?: extractResult(harness.inflects)
+                return harness.extractByIndex[request.sentenceIndex]
+                    ?: harness.extractOverride
+                    ?: extractResult(harness.inflects)
             }
 
             override suspend fun expandStudyMeshLexicon(request: StudyMeshExpandRequest): List<StudyMeshWord> {
@@ -188,9 +246,9 @@ class StudyMeshBuildTest {
         )
         val sessions = StudySessionsService(repository, deviceService)
         val session = StudySessionResponse(
-            text = sentence,
+            text = text,
             textLanguageTag = "en",
-            sentences = listOf(StudySentence(sentence, emptyList())),
+            sentences = sentences.map { StudySentence(it, emptyList()) },
             meshAttempted = true,
             meshWorld = initialWorld,
         )
@@ -199,7 +257,7 @@ class StudyMeshBuildTest {
                 id = sessionId,
                 deviceTokenHash = "device-hash",
                 languageTag = "fr",
-                text = sentence,
+                text = text,
                 textLanguageTag = "en",
                 session = session,
                 createdAt = 1,
@@ -247,7 +305,42 @@ class StudyMeshBuildTest {
     }
 
     @Test
-    fun `extraction rejects a verb surface that is not the bare stem`() = runBlocking {
+    fun `every study sentence keeps its own seed when the model reuses one seed id`() = runBlocking {
+        val second = "I want the pen."
+        val secondResult = extractResult().let { result ->
+            result.copy(
+                seed = result.seed.copy(
+                    raw = second,
+                    sentenceIndex = 1,
+                    slots = result.seed.slots.copy(objectSlot = "w-pen"),
+                    chunks = result.seed.chunks.map {
+                        if (it.wordId == "w-book") it.copy(text = "the pen", wordId = "w-pen") else it
+                    },
+                ),
+                words = result.words.map {
+                    if (it.id == "w-book") it.copy(id = "w-pen", surface = "the pen", gloss = "le stylo") else it
+                },
+            )
+        }
+        val harness = harness(
+            sentences = listOf(sentence, second),
+            extractByIndex = mapOf(1 to secondResult),
+        )
+
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(
+            StudyBuildTask("mesh-build", StudyBuildElement(StudyBuildElementKind.MESH_EXTRACT, sentenceIndex = 1)),
+        )
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals(listOf(sentence, second), world.seeds.map { it.raw })
+        assertEquals(listOf(0, 1), world.seeds.map { it.sentenceIndex })
+        assertEquals(2, world.seeds.map { it.id }.distinct().size)
+        world.seeds.forEach { seed -> assertEquals(seed.raw, StudyMeshEngine(world).surface(seed.slots)) }
+    }
+
+    @Test
+    fun `extraction rejects a verb surface that is not the citation form`() = runBlocking {
         val inflected = extractResult().let { result ->
             result.copy(words = result.words.map { if (it.id == "w-want") it.copy(surface = "wanted") else it })
         }
@@ -255,7 +348,7 @@ class StudyMeshBuildTest {
 
         val failure = assertFailsWith<IllegalArgumentException> { harness.tasks.execute(extractTask()) }
 
-        assertTrue(failure.message.orEmpty().contains("bare stem"), failure.message.orEmpty())
+        assertTrue(failure.message.orEmpty().contains("citation form"), failure.message.orEmpty())
         val saved = assertNotNull(harness.store.findById("mesh-build")).session
         assertEquals(null, saved.meshWorld)
         assertTrue(saved.meshFailed)
@@ -639,6 +732,66 @@ class StudyMeshBuildTest {
         }
         assertEquals(listOf("StudyService.kt"), aiCallers.distinct().sorted())
         assertEquals(listOf("StudyBuildTasks.kt"), serviceCallers.distinct().sorted())
+    }
+
+    @Test
+    fun `a citation form outside the observed word is accepted when the whole form is recorded`() = runBlocking {
+        val harness = harness(sentences = listOf(russianSentence), extractOverride = russianResult())
+
+        harness.tasks.execute(extractTask())
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertEquals("хотеть", world.lexicon.single { it.id == "w-khotet" }.surface)
+        assertTrue(world.paradigm.realizations.any { it.wordId == "w-khotet" && it.template == "хочу" })
+        assertEquals(russianSentence, StudyMeshEngine(world).surface(world.seeds.single().slots))
+    }
+
+    @Test
+    fun `a whole form stamped with an unknown lexeme is dropped instead of becoming a wildcard`() = runBlocking {
+        val orphan = russianResult(russianCells.map { if (it.template == "хочу") it.copy(wordId = "w-ghost") else it })
+        val harness = harness(sentences = listOf(russianSentence), extractOverride = orphan)
+
+        val failure = assertFailsWith<IllegalArgumentException> { harness.tasks.execute(extractTask()) }
+
+        assertTrue(failure.message.orEmpty().contains("citation form"), failure.message.orEmpty())
+        assertEquals(null, assertNotNull(harness.store.findById("mesh-build")).session.meshWorld)
+    }
+
+    @Test
+    fun `grammar is asked for whole forms only where the language mutates the citation form`() = runBlocking {
+        val russian = harness(
+            sentences = listOf(russianSentence),
+            extractOverride = russianResult(),
+            paradigmOverride = russianParadigm,
+        )
+        russian.tasks.execute(extractTask())
+        russian.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        russian.tasks.execute(paradigmTask())
+        russian.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+        assertEquals(listOf("present affirmative"), russian.grammarCalls.single().gaps["w-khotet"])
+
+        val english = harness()
+        english.tasks.execute(extractTask())
+        english.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        english.tasks.execute(paradigmTask())
+        english.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+        assertTrue(english.grammarCalls.single().gaps.isEmpty(), "${english.grammarCalls.single().gaps}")
+    }
+
+    @Test
+    fun `validator rejections are persisted and prune exactly those tweaks`() = runBlocking {
+        val harness = harness()
+        harness.tasks.execute(extractTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_LEXICON))
+        harness.tasks.execute(paradigmTask())
+        harness.tasks.execute(batchTask(StudyBuildElementKind.MESH_GRAMMAR))
+        harness.tasks.execute(StudyBuildTask("mesh-build", StudyBuildElement(StudyBuildElementKind.MESH_VALIDATE)))
+
+        val world = assertNotNull(harness.store.findById("mesh-build")?.session?.meshWorld)
+        assertTrue(world.unnaturalKeys.isNotEmpty(), "expected the rejected candidates to be recorded")
+        val base = world.seeds.single().slots
+        val offered = StudyMeshEngine(world).getTweaks(base).flatMap { it.tweaks }
+        assertTrue(offered.none { studyMeshStateKey(it.apply(base)) in world.unnaturalKeys })
     }
 
     @Test

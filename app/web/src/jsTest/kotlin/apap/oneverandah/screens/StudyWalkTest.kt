@@ -35,8 +35,8 @@ class StudyWalkTest {
     fun `tokens are spaced by half a screen and move three times slower`() {
         val stream = studyWalkStreamTokens(words)
         val offsets = stream.indices.map { studyWalkTokenOffsetPercent(it, elapsedMs = 4_000L) }
-        offsets.zipWithNext().forEach { (left, right) ->
-            assertTrue(abs(STUDY_WALK_TOKEN_SPACING_PERCENT - (left - right)) < 0.001)
+        offsets.zipWithNext().forEach { (earlier, later) ->
+            assertTrue(abs(STUDY_WALK_TOKEN_SPACING_PERCENT - (later - earlier)) < 0.001)
         }
         assertTrue(abs(20.0 / 3.0 -
                 (STUDY_WALK_START_OFFSET_PERCENT - studyWalkTokenOffsetPercent(0, 1_000L))) < 0.001)

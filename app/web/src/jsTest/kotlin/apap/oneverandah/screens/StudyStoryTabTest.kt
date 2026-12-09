@@ -126,7 +126,7 @@ class StudyStoryTabTest {
         assertEquals("mapped-session", resolveStudyBuildSessionId("mapped-session", null, null))
         assertEquals("active-session", resolveStudyBuildSessionId(null, "active-session", null))
         assertEquals("route-session", resolveStudyBuildSessionId(null, null, "route-session"))
-        assertEquals("active-session", resolveStudyBuildSessionId("mapped-session", "active-session", "route-session"))
+        assertEquals("mapped-session", resolveStudyBuildSessionId("mapped-session", "active-session", "route-session"))
     }
 
     @Test
@@ -207,8 +207,8 @@ class StudyStoryTabTest {
                 StudySentence(
                     text = "Привет мир.",
                     tokens = listOf(
-                        StudyToken("Привет"),
-                        StudyToken("мир"),
+                        StudyToken("Привет", literalMeaning = "hello"),
+                        StudyToken("мир", literalMeaning = "world"),
                         StudyToken("."),
                     ),
                 ),
@@ -229,8 +229,8 @@ class StudyStoryTabTest {
                 StudySentence(
                     text = "မင်္ဂလာပါကမ္ဘာ",
                     tokens = listOf(
-                        StudyToken("မင်္ဂလာပါ"),
-                        StudyToken("ကမ္ဘာ"),
+                        StudyToken("မင်္ဂလာပါ", literalMeaning = "hello"),
+                        StudyToken("ကမ္ဘာ", literalMeaning = "world"),
                     ),
                 ),
             ),
@@ -298,7 +298,7 @@ class StudyStoryTabTest {
     }
 
     @Test
-    fun `nextStoryContinuePosition loops or settles at final sentence`() {
+    fun `nextStoryContinuePosition wraps to the first card after the last sentence`() {
         val (phase1, step1) = nextStoryContinuePosition(
             phase = StudyStoryPhase.SENTENCES,
             stepIndex = 0,
@@ -314,8 +314,8 @@ class StudyStoryTabTest {
             wordStepCount = 3,
             sentenceCount = 2,
         )
-        assertEquals(StudyStoryPhase.SENTENCES, phase2)
-        assertEquals(1, step2)
+        assertEquals(StudyStoryPhase.WORDS, phase2)
+        assertEquals(0, step2)
     }
 
     @Test

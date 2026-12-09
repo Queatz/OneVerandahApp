@@ -46,9 +46,9 @@ class StudyRecallLogicTest {
     }
 
     @Test
-    fun `word and phrase timers use five and twenty seconds`() {
-        assertEquals(5_000, studyRecallTimeLimitMs(StudyRecallCardKind.WORD))
-        assertEquals(20_000, studyRecallTimeLimitMs(StudyRecallCardKind.PHRASE))
+    fun `word and phrase timers use ten and thirty seconds`() {
+        assertEquals(10_000, studyRecallTimeLimitMs(StudyRecallCardKind.WORD))
+        assertEquals(30_000, studyRecallTimeLimitMs(StudyRecallCardKind.PHRASE))
     }
 
     @Test

@@ -4,15 +4,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** Bumped whenever the extraction/expansion payload shape changes, invalidating cached AI output. */
-const val STUDY_MESH_SCHEMA_VERSION = 3
+const val STUDY_MESH_SCHEMA_VERSION = 4
 
 /** Bumped whenever the mesh prompts change, invalidating cached AI output. */
-const val STUDY_MESH_PROMPT_VERSION = 3
+const val STUDY_MESH_PROMPT_VERSION = 4
 
 /** Expansion and grammar-card batch size, matching the other batched study steps. */
 const val STUDY_MESH_BATCH_SIZE = 8
 
-/** Hole for the bare verb stem. */
+/** Hole for the verb's citation form, or for its mood-resolved form when a cell is a pure modifier. */
 const val STUDY_MESH_VERB_HOLE = "{v}"
 
 /** Hole for a whole finished clause, used by clause-level markers such as English "please". */
@@ -80,6 +80,27 @@ data class StudyMeshRealization(
             (if (neg != null) 2 else 0) +
             (if (soft != null) 1 else 0)
 
+    /**
+     * True when a `{v}` hole is glued to adjacent letters, so the template assumes a
+     * particular stem shape. A separate-word chain ("did not {v}") assumes nothing.
+     */
+    val fusesStem: Boolean
+        get() {
+            if (studyMeshHoleOf(template) != STUDY_MESH_VERB_HOLE) return false
+            val pre = template.substringBefore(STUDY_MESH_VERB_HOLE)
+            val post = template.substringAfter(STUDY_MESH_VERB_HOLE)
+            return (pre.isNotEmpty() && !pre.last().isWhitespace()) ||
+                (post.isNotEmpty() && !post.first().isWhitespace())
+        }
+
+    /**
+     * True when the cell marks only polarity or politeness, leaving the mood to another
+     * cell. It wraps the form that mood already resolved ("не {v}" over "хочу"), rather
+     * than the citation form, which would give the infinitive "не хотеть".
+     */
+    val modifiesOnly: Boolean
+        get() = mood == null && (neg == true || soft == true)
+
     fun matches(state: StudyMeshSlots, ignoreSoft: Boolean = false): Boolean {
         if (wordId != null && wordId != state.verb) return false
         if (agreesWith != null && agreesWith != state.subject) return false
@@ -87,6 +108,29 @@ data class StudyMeshRealization(
         if (neg != null && neg != state.neg) return false
         if (!ignoreSoft && soft != null && soft != state.soft) return false
         return true
+    }
+
+    /**
+     * Removes a stem the template restates right against the hole. A model that leaves its example
+     * verb fused there ("သွား{v}တယ်") would say the stem twice once the stem is dropped in. Only the
+     * stem being inserted is removed, so a marker spelling some other verb is left alone.
+     */
+    fun withoutStemLeak(stem: String, stemReading: String? = null): StudyMeshRealization {
+        if (stem.isBlank() || studyMeshHoleOf(template) != STUDY_MESH_VERB_HOLE) return this
+        val pre = template.substringBefore(STUDY_MESH_VERB_HOLE)
+        val post = template.substringAfter(STUDY_MESH_VERB_HOLE)
+        val trimmedPre = if (pre.endsWith(stem)) pre.dropLast(stem.length) else pre
+        val trimmedPost = if (post.startsWith(stem)) post.drop(stem.length) else post
+        if (trimmedPre == pre && trimmedPost == post) return this
+        val parallel = reading?.takeIf { studyMeshHoleOf(it) == STUDY_MESH_VERB_HOLE }?.let { form ->
+            val spoken = stemReading?.takeIf { it.isNotBlank() } ?: return@let null
+            val spokenPre = form.substringBefore(STUDY_MESH_VERB_HOLE)
+            val spokenPost = form.substringAfter(STUDY_MESH_VERB_HOLE)
+            (if (spokenPre.endsWith(spoken)) spokenPre.dropLast(spoken.length) else spokenPre) +
+                STUDY_MESH_VERB_HOLE +
+                (if (spokenPost.startsWith(spoken)) spokenPost.drop(spoken.length) else spokenPost)
+        }
+        return copy(template = trimmedPre + STUDY_MESH_VERB_HOLE + trimmedPost, reading = parallel)
     }
 }
 
@@ -167,7 +211,11 @@ data class StudyMeshChunk(
 @Serializable
 data class StudyMeshWord(
     val id: String,
-    /** Verbs carry the bare stem here; every ending comes from a paradigm cell. */
+    /**
+     * Verbs carry the citation form (the dictionary entry: хотеть, 食べる, eat, ထွက်).
+     * A language whose verbs keep that form inside their inflections realizes them with
+     * language-level templates; one that mutates it needs whole forms per lexeme.
+     */
     val surface: String,
     val reading: String? = null,
     /** Learner-language gloss. */
@@ -220,6 +268,11 @@ data class StudyMeshSeed(
     val sentenceIndex: Int = -1,
     val slots: StudyMeshSlots,
     val chunks: List<StudyMeshChunk> = emptyList(),
+    /**
+     * The sentence embeds a clause the slot layer cannot represent ("I want you to come").
+     * Such a seed is shown as written: swapping its slots would silently drop the clause.
+     */
+    val embedded: Boolean = false,
 )
 
 /**
@@ -251,6 +304,8 @@ data class StudyMeshWorld(
     val validated: Boolean = false,
     /** State keys of generated sentences the validator judged natural. */
     val naturalKeys: List<String> = emptyList(),
+    /** State keys the validator judged unnatural; the deck never offers a move into one. */
+    val unnaturalKeys: List<String> = emptyList(),
 )
 
 /** A world written by an older schema decodes with no usable cells, so it must be rebuilt. */
@@ -294,6 +349,8 @@ data class StudyMeshGrammarRequest(
     /** Agreement targets, supplied as context so cells can name a subject word id. */
     val subjects: List<StudyMeshWord> = emptyList(),
     val paradigm: StudyMeshParadigm = StudyMeshParadigm(),
+    /** Per verb, the bundles the paradigm cannot realize for it, computed not guessed. */
+    val gaps: Map<String, List<String>> = emptyMap(),
 )
 
 /** One language-level call: the whole morphology of the study language, plus gloss skeletons. */
@@ -348,8 +405,8 @@ fun studyMeshMoodFromWire(value: String): StudyMeshMood? =
 /** Additive merge: expansion and grammar steps must never discard extracted study-text content. */
 fun mergeStudyMeshWorlds(existing: StudyMeshWorld?, incoming: StudyMeshWorld): StudyMeshWorld {
     if (existing == null) return incoming
-    val seeds = (existing.seeds + incoming.seeds.filter { seed -> existing.seeds.none { it.id == seed.id } })
-        .distinctBy { it.id }
+    val seeds = (existing.seeds + incoming.seeds.filter { seed -> existing.seeds.none { it.sentenceIndex == seed.sentenceIndex } })
+        .distinctBy { it.sentenceIndex }
     val incomingById = incoming.lexicon.associateBy { it.id }
     val lexicon = existing.lexicon.map { word ->
         val extra = incomingById[word.id] ?: return@map word
@@ -387,6 +444,7 @@ fun mergeStudyMeshWorlds(existing: StudyMeshWorld?, incoming: StudyMeshWorld): S
         grammarReady = existing.grammarReady || incoming.grammarReady,
         validated = existing.validated || incoming.validated,
         naturalKeys = (existing.naturalKeys + incoming.naturalKeys).distinct(),
+        unnaturalKeys = (existing.unnaturalKeys + incoming.unnaturalKeys).distinct(),
     )
 }
 

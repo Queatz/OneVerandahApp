@@ -1,6 +1,10 @@
 package apap.oneverandah.screens
 
 import apap.oneverandah.api.STUDY_MESH_SCHEMA_VERSION
+import apap.oneverandah.api.StudyBuildElement
+import apap.oneverandah.api.StudyBuildElementKind
+import apap.oneverandah.api.StudyBuildState
+import apap.oneverandah.api.StudyBuildStatus
 import apap.oneverandah.api.StudyMeshChunk
 import apap.oneverandah.api.StudyMeshEngine
 import apap.oneverandah.api.StudyMeshGlossHints
@@ -173,5 +177,116 @@ class StudyMeshLogicTest {
                 assertTrue(engine.oneMove(before, after) != null, "Surprise must take a single-slot step")
             }
         }
+    }
+
+    @Test
+    fun `only the swapped slot animates and reconciling twice changes nothing`() {
+        val opened = studyMeshPieces(emptyList(), engine.render(firstSeed.slots))
+        assertTrue(opened.all { it.phase == StudyMeshPiecePhase.ENTER })
+        assertEquals(opened, studyMeshPieces(opened, engine.render(firstSeed.slots)))
+
+        val bread = studyMeshPieces(opened, engine.render(firstSeed.slots.copy(objectSlot = "bread")))
+        assertEquals(opened.map { it.id }, bread.map { it.id })
+        assertEquals(
+            listOf(
+                StudyMeshPiecePhase.STEADY,
+                StudyMeshPiecePhase.STEADY,
+                StudyMeshPiecePhase.REPLACE,
+                StudyMeshPiecePhase.STEADY,
+            ),
+            bread.map { it.phase },
+        )
+        assertEquals(opened[0].revision, bread[0].revision, "an untouched piece must keep its node")
+        assertTrue(bread[2].revision > opened[2].revision, "a replaced piece must be rebuilt to animate")
+        assertEquals(bread, studyMeshPieces(bread, engine.render(firstSeed.slots.copy(objectSlot = "bread"))))
+    }
+
+    @Test
+    fun `a dropped slot lingers where it stood and comes back as an enter`() {
+        val opened = studyMeshPieces(emptyList(), engine.render(firstSeed.slots))
+        val dropped = studyMeshPieces(opened, engine.render(firstSeed.slots.copy(objectSlot = null)))
+        assertEquals(listOf("SUBJECT:0", "VERB:0", "OBJECT:0", "PUNCT:0"), dropped.map { it.id })
+        assertEquals(StudyMeshPiecePhase.EXIT, dropped[2].phase)
+        assertEquals("rice", dropped[2].chunk.text)
+
+        val purged = dropped.filterNot { it.phase == StudyMeshPiecePhase.EXIT }
+        assertEquals(purged, studyMeshPieces(purged, engine.render(firstSeed.slots.copy(objectSlot = null))))
+
+        val restored = studyMeshPieces(dropped, engine.render(firstSeed.slots))
+        assertEquals(4, restored.size, "the returning slot takes the departing piece's place")
+        assertEquals(StudyMeshPiecePhase.ENTER, restored[2].phase)
+        assertTrue(restored[2].revision > dropped[2].revision)
+    }
+
+    @Test
+    fun `negation enters markers and a new ending replaces the verb without exits`() {
+        val opened = studyMeshPieces(emptyList(), engine.render(firstSeed.slots))
+        val negative = studyMeshPieces(opened, engine.render(firstSeed.slots.copy(neg = true)))
+        assertEquals(2, negative.count { it.phase == StudyMeshPiecePhase.ENTER })
+        assertTrue(negative.none { it.phase == StudyMeshPiecePhase.EXIT })
+        assertEquals(StudyMeshPiecePhase.STEADY, negative.single { it.id == "VERB:0" }.phase)
+
+        val past = studyMeshPieces(opened, engine.render(firstSeed.slots.copy(mood = StudyMeshMood.PAST)))
+        assertTrue(past.none { it.phase == StudyMeshPiecePhase.EXIT })
+        assertEquals(StudyMeshPiecePhase.REPLACE, past.single { it.id == "VERB:0" }.phase)
+    }
+
+    @Test
+    fun `the mesh says it is still building only while a step could yet arrive`() {
+        val world = studyMeshTestWorld()
+        val building = StudyBuildState(status = StudyBuildStatus.BUILDING)
+        assertTrue(studyMeshStillBuilding(world, building), "validation has not run yet")
+        assertTrue(
+            studyMeshStillBuilding(
+                world.copy(validated = true),
+                StudyBuildState(
+                    status = StudyBuildStatus.BUILDING,
+                    inFlight = listOf(StudyBuildElement(StudyBuildElementKind.MESH_GRAMMAR)),
+                ),
+            ),
+        )
+        assertFalse(studyMeshStillBuilding(world.copy(validated = true), building))
+        assertFalse(studyMeshStillBuilding(world, null))
+        assertFalse(
+            studyMeshStillBuilding(
+                world,
+                StudyBuildState(
+                    status = StudyBuildStatus.PARTIAL,
+                    failed = listOf(StudyBuildElement(StudyBuildElementKind.MESH_VALIDATE)),
+                ),
+            ),
+            "a failed step is reported as partial, never as still building",
+        )
+    }
+
+    @Test
+    fun `an embedded specimen is marked as a partial translation`() {
+        val world = studyMeshTestWorld()
+        val seed = world.seeds.first()
+        val embedded = world.copy(
+            lexicon = world.lexicon + StudyMeshWord(
+                "come", "come", null, "come", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT,
+            ),
+            seeds = listOf(
+                seed.copy(
+                    raw = "I eat rice and come.",
+                    gloss = "",
+                    embedded = true,
+                    chunks = listOf(
+                        StudyMeshChunk("I", null, StudyMeshRole.SUBJECT, "i", spaceAfter = true),
+                        StudyMeshChunk("eat", null, StudyMeshRole.VERB, "eat", spaceAfter = true),
+                        StudyMeshChunk("rice", null, StudyMeshRole.OBJECT, "rice", spaceAfter = true),
+                        StudyMeshChunk("and", null, StudyMeshRole.PARTICLE, null, spaceAfter = true),
+                        StudyMeshChunk("come", null, StudyMeshRole.VERB, "come"),
+                        StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+                    ),
+                ),
+            ),
+        )
+        val engine = StudyMeshEngine(embedded)
+        val state = embedded.seeds.single().slots
+        assertTrue(engine.getTweaks(state).isEmpty())
+        assertFalse(engine.glossComplete(state), "the slot gloss cannot say the second clause")
+        assertTrue(StudyMeshEngine(world).glossComplete(seed.slots))
     }
 }

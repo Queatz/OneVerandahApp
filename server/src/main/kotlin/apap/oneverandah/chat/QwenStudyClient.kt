@@ -1796,6 +1796,19 @@ class DashScopeStudyAiClient(
                 appendLine("Declared verb paradigm (already known; do not restate these forms):")
                 appendLine(realizationSummary(request.paradigm.realizations))
             }
+            if (request.gaps.isNotEmpty()) {
+                appendLine()
+                appendLine(
+                    "REQUIRED whole forms. This language changes the verb stem, so the paradigm's fused " +
+                        "templates cannot be applied to a citation form. Supply the real word for each " +
+                        "bundle listed, as a hole-free template:",
+                )
+                request.words.forEach { word ->
+                    request.gaps[word.id]?.takeIf { it.isNotEmpty() }?.let {
+                        appendLine("${word.id} (${word.surface}): ${it.joinToString("; ")}")
+                    }
+                }
+            }
             appendLine()
             appendLine("Full study text for context:")
             append(request.text)
@@ -3035,12 +3048,16 @@ class DashScopeStudyAiClient(
 
     private fun meshExtractSystemPrompt(learnerLanguageTag: String, textLanguageTag: String): String = """
         Decompose exactly one sentence of the study text into a language-agnostic slot mesh. Study language: ${languageName(textLanguageTag)}. Learner language: ${languageName(learnerLanguageTag)}. Work only from the supplied sentence; never invent sentences or import vocabulary from outside the text. Return only JSON with this shape:
-        {"seed":{"id":"mesh-seed-0","reading":"...","gloss":"...","slots":{"time":"id-or-null","subject":"id-or-null","verb":"verb-id","object":"id-or-null","soft":false,"neg":false,"mood":"present"},"chunks":[{"text":"...","reading":"...","role":"subject","wordId":"id-or-null","spaceAfter":true,"verbMarker":false}]},"words":[{"id":"...","surface":"...","reading":"...","gloss":"...","role":"subject","transitive":false,"accepts":[],"classes":[],"moods":[],"glossByVerb":{}}],"realizations":[],"glossHints":{"moods":{"past":"...","will":"..."},"neg":"not","soft":"please"},"inflects":true}
+        {"seed":{"reading":"...","gloss":"...","embedded":false,"slots":{"time":"id-or-null","subject":"id-or-null","verb":"verb-id","object":"id-or-null","soft":false,"neg":false,"mood":"present"},"chunks":[{"text":"...","reading":"...","role":"subject","wordId":"id-or-null","spaceAfter":true,"verbMarker":false}]},"words":[{"id":"...","surface":"...","reading":"...","gloss":"...","role":"subject","transitive":false,"accepts":[],"classes":[],"moods":[],"glossByVerb":{}}],"realizations":[],"glossHints":{"moods":{"past":"...","will":"..."},"neg":"not","soft":"please"},"inflects":true}
         Rules:
         - Slots hold word ids, never surface text. Use null for a slot the sentence does not have.
         - Roles are time, subject, object, verb, particle, punct. Every id used in a slot needs a words entry with that same role.
-        - surface is the base form shown in the tweak deck; chunks carry the actual text as it appears in the sentence.
-        - For a verb, surface MUST be the bare stem that endings attach to, with every tense, aspect, mood, polarity and politeness marker stripped off. In a language whose polite present is built on a special stem, that stem is the surface. The stem must occur exactly once inside the verb's chunk text.
+        - surface is the citation form — the dictionary entry a learner would look up — and is what the tweak deck shows; chunks carry the actual text as it appears in the sentence.
+        - A time, subject or object word is a WHOLE phrase: its surface and its chunk both include every determiner, numeral, classifier, measure word and adjective that travels with the noun ("three flowers", "သစ်ပင်တစ်ပင်", "hai con chim"). Never split a quantity off into a particle chunk — a learner swapping that slot must swap the quantity with it. Only function words the language writes as separate case markers, topic markers or adpositions stay outside the phrase.
+        - Two sentences of the text that differ only in quantity must therefore differ in a slot id, not in a particle.
+        - For a verb, surface MUST be the whole citation form: the infinitive where the language has one ("хотеть", "прийти", "читать"), the dictionary form otherwise ("食べる", "eat", "ထွက်"). Never invent a stem by cutting letters off it: "хоч", "приш" and "食べ" are not words and must never be a surface. The citation form need NOT appear inside the inflected chunk — when the language changes the stem, give the whole observed form as a realization entry instead.
+        - A verb chunk contains ONLY the verb. A noun bound to it — a tied or cognate object, a light-verb complement — is its own chunk with its own words entry and role object, even when the language writes it fused to the verb with no space. Split Burmese "ခရီးထွက်" into ခရီး + ထွက် and "ဈေးသွား" into ဈေး + သွား, Hindi conjunct verbs, Turkish "yardım etmek", English "take a walk". Negation and other verb markers reach the verb alone, so swallowing the noun into the verb makes them land in the wrong place.
+        - embedded is true when the sentence contains a clause the four slots cannot represent — a subordinate or complement clause with its own subject and verb ("Я хочу, чтобы ты пришёл", "I want you to come"). Still fill the slots from the main clause and still chunk the whole sentence; the flag only tells the program to show this sentence as written instead of letting a learner swap parts of it away. A single clause with a serial-verb or auxiliary chain is NOT embedded.
         - chunks must cover the sentence in reading order and concatenate back to it exactly, including punctuation. Set spaceAfter true only where a space follows that piece in the original sentence.
         - Give particles, auxiliaries and endings their own chunk with role particle and wordId null unless the piece is one of the listed words.
         - verbMarker is true on a particle chunk that belongs to the verb complex: tense, aspect, mood, polarity or politeness markers, including ones written before the verb or fused onto it. It is false for case markers, topic markers, conjunctions and punctuation.
@@ -3049,13 +3066,15 @@ class DashScopeStudyAiClient(
         - reading is a pronunciation aid only when the study script is not phonetic; otherwise null.
         - gloss is a short literal meaning of the whole sentence in the learner language; word glosses and glossHints are also in the learner language.
         - glossHints.moods gives a short learner-language LABEL for each mood this language marks, shown on buttons only. It is never assembled into a sentence, so write it as a description ("is...-ing"), not as a fragment.
-        - ids are short stable slugs, unique within this response.
+        - ids are short stable slugs, unique within this response: one id per distinct surface, never one id reused for two different words.
+        - When the same role occurs twice in the sentence, each occurrence gets its own word id and its own chunk; the slot names the occurrence a learner would swap.
         - transitive is true only for verbs that can take an object.
         - accepts lists short semantic category names a verb allows as its object; classes lists the categories an object word belongs to. Use the same names on both sides so incompatible pairs can be rejected. Leave both empty when unsure.
         - moods on a time word lists the moods it is compatible with; empty means any mood.
         - glossByVerb on an object word overrides its learner-language gloss for a specific verb id when the natural translation differs.
         - realizations are the whole verb forms this sentence proves. Each entry has this shape: $meshRealizationDoc
         - Give one entry for the form the sentence actually uses, and one for its opposite-polarity counterpart in the same mood if you know it. Write the entire form as one template, whatever shape this language uses: a two-sided circumfix looks like "ge{v}t", a separate-word auxiliary chain like "did not {v}", a fused ending like "{v}yor", and an irregular whole word like "ate". Never split one form into several entries and never emit a bare marker with no hole.
+        - {v} is filled with the verb's citation form unchanged. Whenever that substitution would not reproduce the observed word, write the observed word as a hole-free template instead: "хочу" not "{v}у", "пришёл" not "{v}ёл", "食べます" not "{v}ます". A hole-free entry is REQUIRED for every observed form whose stem the language mutates.
         - Set mood, neg and soft to the values that entry realizes; leave a feature null only when the form genuinely does not depend on it. reading, when present, is a parallel template carrying the same hole.
         - inflects is false when this language marks no inflection or agreement on these words.
     """.trimIndent()
@@ -3083,6 +3102,7 @@ class DashScopeStudyAiClient(
         - agreesWith must be one of the supplied agreement target ids, or null when the entry works with any subject.
         - realizations entries have this shape: $meshRealizationDoc
         - realizations are for THIS verb only: irregular and suppletive forms ("ate"), verb-specific stems, and per-verb agreement. Each is one whole form, never a marker fragment. If the paradigm already covers this verb completely, return an empty list — do not restate the paradigm.
+        - The paradigm's {v} templates are filled with this verb's CITATION form unchanged. For every bundle you were asked to cover, check that substitution: if it does not produce the real word, you MUST supply the whole observed form here ("хочу" for хотеть, "食べます" for 食べる, "пришёл" for прийти). This is the only place a stem-mutating language can get its forms, so an empty list there leaves the verb with no form at all.
         - glossCells entries have this shape: ${meshGlossCellDoc(learnerLanguageTag)}
         - A glossCell template with no hole is a complete ${languageName(learnerLanguageTag)} verb phrase for that bundle: "eat", "eats", "ate", "feeling sorry". Give the plain form for the moods this verb distinguishes; the language-level glossCells supply the auxiliaries and negation wording around it.
         - Supply at least a present glossCell for every verb, plus one for each mood whose phrase differs. These are required even when the study language never inflects.
@@ -3098,9 +3118,10 @@ class DashScopeStudyAiClient(
         - Describe the language, not these sentences. The program will apply your declaration to verbs and subjects it has never seen, so it must be complete and regular.
         - One realization per feature bundle this language actually marks: mood from will, present, past, progressive, want, wanted, lets, please, crossed with neg true and false. Omit bundles the language does not mark.
         - A realization is ONE WHOLE FORM, never a piece of one. A two-sided circumfix looks like "ge{v}t", a separate-word auxiliary chain like "did not {v}", a fused ending like "{v}yor". There is no ordering field and no attachment field: write the form exactly as it is spoken, with spaces where the language writes separate words and no spaces where it fuses.
-        - {v} is replaced by the bare verb stem supplied in the lexicon, so the template must be grammatical with that stem dropped in unchanged.
+        - {v} is replaced by the verb's CITATION form — its dictionary entry — dropped in unchanged. Only declare a template with {v} glued to letters when that substitution is grammatical for a typical verb of this language. If the language builds the form on a changed stem (Russian хочу from хотеть, Japanese 食べます from 食べる), a fused {v} template is wrong for every verb: declare only the templates that genuinely work on the citation form, such as separate-word chains ("не {v}", "did not {v}"), and leave the rest to the per-verb grammar cards.
+        - A template with no mood that sets only neg or soft is a MODIFIER: {v} is filled with the form the mood already resolved, not with the citation form. Use this shape for a polarity or politeness word that sits beside an otherwise finished verb ("не {v}", "không {v}"). A template that names a mood realizes the whole bundle itself, so {v} there is the citation form.
         - A form that wraps the entire clause rather than the verb uses {clause} instead: "please {clause}", "{clause}, please". Use this for politeness devices that sit outside the verb complex.
-        - At least one affirmative and one negative realization for the default mood are REQUIRED. If the language marks no negation on the verb at all, say so by giving the affirmative only.
+        - At least one affirmative and one negative realization for the default mood are REQUIRED; a moodless negation modifier counts as the negative. If the language marks no negation on the verb at all, say so by giving the affirmative only.
         - Set agreesWith to a supplied subject id when the form changes with the subject, and also give the default form with agreesWith null. The most specific matching entry wins outright, so a subject-specific entry fully replaces the general one.
         - reading, when present, is a parallel pronunciation template carrying the same hole as template.
         - punctuation is the sentence-final mark used by the study language, or an empty string if it uses none.

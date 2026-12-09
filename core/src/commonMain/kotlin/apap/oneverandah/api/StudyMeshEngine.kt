@@ -46,6 +46,9 @@ private const val GOLDEN_ANGLE_RADIANS = 2.39996322972865332
 private const val MESH_BFS_VISIT_BUDGET = 20_000
 private const val DEFAULT_GLOSS_PATTERN = "[{time} ][{subject} ]{verb}[ {object}][, {soft}]."
 
+/** Marks that hug the word before them, across the scripts the study text can use. */
+private const val GLOSS_CLOSING_PUNCTUATION = ".,;:!?…)]}”’»။၊॥।、。，；：！？"
+
 /**
  * Comparison key for study surfaces. Invisible formatting characters — zero-width spaces,
  * joiners, bidi marks, BOM — are segmentation hints rather than content, so a decomposition
@@ -104,8 +107,12 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     private val subjects: List<StudyMeshWord> = world.lexicon.filter { it.role == StudyMeshRole.SUBJECT }
     private val objects: List<StudyMeshWord> = world.lexicon.filter { it.role == StudyMeshRole.OBJECT }
     private val grammarByWord: Map<String, StudyMeshGrammarCard> = world.grammar.associateBy { it.wordId }
-    private val seedsByKey: Map<String, StudyMeshSeed> =
-        world.seeds.associateBy { studyMeshStateKey(it.slots) }
+    private val seedsByKey: Map<String, StudyMeshSeed> = buildMap {
+        world.seeds.forEach { seed ->
+            val key = studyMeshStateKey(seed.slots)
+            if (!containsKey(key)) put(key, seed)
+        }
+    }
 
     private val usesSpaces: Boolean = world.seeds.any { seed -> seed.chunks.any { it.spaceAfter } }
 
@@ -113,13 +120,18 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         world.grammar.flatMap { card -> card.realizations.map { it.copy(wordId = card.wordId) } } +
             world.paradigm.realizations
 
+    private val attestedCells: List<StudyMeshRealization> = studyMeshAttestedCells(world)
+
+    private val stemMutating: Boolean = studyMeshStemMutating(world)
+
     /** Attested cells come first so an observed form wins a specificity tie. */
     private val surfaceCells: List<StudyMeshRealization> = buildList {
-        val attested = studyMeshAttestedCells(world)
-        addAll(attested)
+        addAll(attestedCells)
         addAll(declaredCells)
-        addAll(studyMeshDerivedCells(attested + declaredCells))
-    }.filter { studyMeshTemplateValid(it.template) }.distinct()
+        addAll(studyMeshDerivedCells(attestedCells + declaredCells))
+    }.filter { studyMeshTemplateValid(it.template) }
+        .filterNot { stemMutating && it.wordId == null && it.fusesStem }
+        .distinct()
 
     private val verbCells: List<StudyMeshRealization> =
         surfaceCells.filter { studyMeshHoleOf(it.template) != STUDY_MESH_CLAUSE_HOLE }
@@ -190,9 +202,10 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         if (chunk.spaceAfter) "${chunk.text} " else chunk.text
     }.trim()
 
+    /** Pronunciation is read word by word, so pieces stay separated even in unspaced scripts. */
     fun reading(state: StudyMeshSlots): String? {
         val parts = render(state).mapNotNull { it.reading?.takeIf(String::isNotBlank) }
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(if (usesSpaces) " " else "")
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 
     /** Learner-language gloss, filled from a build-time skeleton so it reads as a sentence. */
@@ -208,6 +221,26 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             "soft" to if (normalized.soft && cell?.soft == null) softGlossLabel() else "",
         )
         return tidyGloss(fillPattern(glossPattern(normalized), values))
+    }
+
+    /**
+     * False when the gloss cannot say everything the specimen shows: a rendered word no slot
+     * represents, a slot the skeleton omits, or a mood nothing in the gloss carries — the
+     * dictionary phrase alone would read as present. The learner is told the gloss is partial
+     * rather than being shown a shorter sentence.
+     */
+    fun glossComplete(state: StudyMeshSlots): Boolean {
+        val normalized = normalize(state)
+        seedsByKey[studyMeshStateKey(normalized)]?.gloss?.takeIf { it.isNotBlank() }?.let { return true }
+        val represented = setOfNotNull(normalized.time, normalized.subject, normalized.verb, normalized.objectSlot)
+        if (render(normalized).any { it.wordId != null && it.wordId !in represented }) return false
+        val pattern = glossPattern(normalized)
+        if (normalized.time != null && "{time}" !in pattern) return false
+        if (normalized.subject != null && "{subject}" !in pattern) return false
+        if (normalized.objectSlot != null && "{object}" !in pattern) return false
+        val cell = selectGlossCell(normalized)
+            ?: return normalized.mood == StudyMeshMood.PRESENT || verbPhraseCell(normalized)?.mood != null
+        return verbGloss(normalized, cell).isNotBlank()
     }
 
     /** Study-language realization of a mood, used as the top line of a mood chip. */
@@ -306,11 +339,15 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     fun getTweaks(state: StudyMeshSlots): List<StudyMeshTweakGroup> {
         val normalized = normalize(state)
         val baseKey = studyMeshStateKey(normalized)
+        if (seedsByKey[baseKey]?.embedded == true) return emptyList()
         val baseSurface = surface(normalized)
+        val rejected = world.unnaturalKeys.toSet()
         fun keep(tweaks: List<StudyMeshTweak>): List<StudyMeshTweak> = tweaks.filter { tweak ->
             if (tweak.selected) return@filter true
             val moved = tweak.apply(normalized)
-            studyMeshStateKey(moved) != baseKey &&
+            val movedKey = studyMeshStateKey(moved)
+            movedKey != baseKey &&
+                movedKey !in rejected &&
                 surface(moved) != baseSurface &&
                 realizable(moved) &&
                 oneMove(normalized, moved) != null
@@ -559,8 +596,15 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             }
         }
         val chunks = ArrayList<StudyMeshChunk>()
+        val verbTokens = verbChunks(state, tailSpace = false).map { it.text }.toSet()
         parts.forEach { part ->
             if (part.role != null) {
+                if (!part.live) {
+                    val fixed = part.wordId ?: return@forEach
+                    val form = resolveWord(fixed, state)
+                    chunks += StudyMeshChunk(form.text, form.reading, part.role, fixed, part.spaceAfter)
+                    return@forEach
+                }
                 val wordId = slotValue(state, part.role) ?: return@forEach
                 if (part.role == StudyMeshRole.VERB) {
                     chunks += verbChunks(state, part.spaceAfter)
@@ -570,6 +614,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
                 }
             } else {
                 if (part.attachTo != null && slotValue(state, part.attachTo) == null) return@forEach
+                if (part.attachTo == StudyMeshRole.VERB && part.text.trim() in verbTokens) return@forEach
                 chunks += StudyMeshChunk(part.text, part.reading, StudyMeshRole.PARTICLE, null, part.spaceAfter)
             }
         }
@@ -577,7 +622,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
             chunks += verbChunks(state, tailSpace = false)
         }
         val clauseCell = selectClauseCell(state)
-        val body = if (clauseCell != null) wrapClause(chunks, clauseCell) else chunks
+        val body = if (clauseCell != null) wrapMarkers(chunks, clauseCell, STUDY_MESH_CLAUSE_HOLE) else chunks
         val out = ArrayList(body)
         if (frame.tail.isNotEmpty()) {
             frame.tail.forEach {
@@ -586,27 +631,31 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         } else if (world.paradigm.punctuation.isNotBlank()) {
             out += StudyMeshChunk(world.paradigm.punctuation, null, StudyMeshRole.PUNCT)
         }
-        val spacedTail = frame.parts.lastOrNull()?.spaceAfter == true
         return out.mapIndexed { index, chunk ->
             val next = out.getOrNull(index + 1)
             val keepSpace = next != null &&
-                (next.role != StudyMeshRole.PUNCT || (spacedTail && index == body.lastIndex))
+                (next.role != StudyMeshRole.PUNCT || (frame.tailSpaced && index == body.lastIndex))
             val spaceAfter = chunk.spaceAfter && keepSpace
             if (spaceAfter == chunk.spaceAfter) chunk else chunk.copy(spaceAfter = spaceAfter)
         }
     }
 
     /**
-     * The verb complex: one winning cell filled with the bare stem. Literal runs become
+     * The verb complex: one winning cell filled with the citation form. Literal runs become
      * particles, so a circumfix shows up as two markers around the verb rather than one.
      */
     private fun verbChunks(state: StudyMeshSlots, tailSpace: Boolean): List<StudyMeshChunk> {
         val stem = wordsById[state.verb]
         val stemText = stem?.surface ?: state.verb
-        val cell = selectVerbCell(state)
+        val cell = selectVerbCell(state)?.withoutStemLeak(stemText, stem?.reading)
             ?: return listOf(StudyMeshChunk(stemText, stem?.reading, StudyMeshRole.VERB, state.verb, tailSpace))
         if (studyMeshHoleOf(cell.template) == null) {
             return listOf(StudyMeshChunk(cell.template, cell.reading, StudyMeshRole.VERB, state.verb, tailSpace))
+        }
+        // A polarity-only cell wraps the form the mood already resolved, not the citation form.
+        if (cell.modifiesOnly) {
+            val inner = verbChunks(state.copy(neg = false, soft = false), tailSpace)
+            return wrapMarkers(inner, cell, STUDY_MESH_VERB_HOLE, tailSpace, verbMarker = true)
         }
         val pre = cell.template.substringBefore(STUDY_MESH_VERB_HOLE)
         val post = cell.template.substringAfter(STUDY_MESH_VERB_HOLE)
@@ -638,16 +687,27 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     private fun markerChunk(text: String, reading: String?, spaceAfter: Boolean) =
         StudyMeshChunk(text, reading, StudyMeshRole.PARTICLE, null, spaceAfter, verbMarker = true)
 
-    /** Clause-level markers wrap the finished clause, inside the sentence terminator. */
-    private fun wrapClause(inner: List<StudyMeshChunk>, cell: StudyMeshRealization): List<StudyMeshChunk> {
-        val pre = cell.template.substringBefore(STUDY_MESH_CLAUSE_HOLE)
-        val post = cell.template.substringAfter(STUDY_MESH_CLAUSE_HOLE)
+    /** Markers wrap a finished run: the whole clause, or a verb form a polarity cell modifies. */
+    private fun wrapMarkers(
+        inner: List<StudyMeshChunk>,
+        cell: StudyMeshRealization,
+        hole: String,
+        tailSpace: Boolean = false,
+        verbMarker: Boolean = false,
+    ): List<StudyMeshChunk> {
+        val pre = cell.template.substringBefore(hole)
+        val post = cell.template.substringAfter(hole)
+        val reading = cell.reading?.takeIf { studyMeshHoleOf(it) == hole }
+        val preReading = reading?.substringBefore(hole)
+        val postReading = reading?.substringAfter(hole)
         val preTokens = literalTokens(pre)
         val postTokens = literalTokens(post)
         val out = ArrayList<StudyMeshChunk>()
         preTokens.forEachIndexed { index, token ->
             val space = if (index < preTokens.lastIndex) true else pre.endsWithSpace()
-            out += StudyMeshChunk(token, null, StudyMeshRole.PARTICLE, null, space)
+            out += StudyMeshChunk(
+                token, preReading.takeIf { preTokens.size == 1 }, StudyMeshRole.PARTICLE, null, space, verbMarker,
+            )
         }
         val body = inner.toMutableList()
         if (postTokens.isNotEmpty() && body.isNotEmpty()) {
@@ -656,8 +716,10 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
         }
         out += body
         postTokens.forEachIndexed { index, token ->
-            val space = index < postTokens.lastIndex
-            out += StudyMeshChunk(token, null, StudyMeshRole.PARTICLE, null, space)
+            val space = if (index < postTokens.lastIndex) true else tailSpace
+            out += StudyMeshChunk(
+                token, postReading.takeIf { postTokens.size == 1 }, StudyMeshRole.PARTICLE, null, space, verbMarker,
+            )
         }
         return out
     }
@@ -853,42 +915,58 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
     }
 
     /**
-     * Seed frames keep word order and noun-slot particles only. Anything that marks the
-     * verb is dropped here and rebuilt from a paradigm cell, so a mood change can never be
-     * silently cancelled by a borrowed sentence.
+     * Seed frames keep word order and everything the paradigm does not realize. The verb run
+     * is dropped and rebuilt from a cell, so a mood change can never be silently cancelled by
+     * a borrowed sentence; material outside that run is kept, because deleting a degree word
+     * or a sentence-final particle changes what the sentence says.
+     *
+     * A role can occur twice in one sentence while the slot layer addresses it once. Only the
+     * occurrence the seed's slots name is live; the rest keep the word the seed put there.
      */
     private fun buildFrames(): List<MeshFrame> = world.seeds.mapIndexed { index, seed ->
         val aligned = studyMeshAlignChunks(seed.chunks, seed.raw)
         val slotIndexes = aligned.withIndex().filter { it.value.role.isSlotRole() && it.value.wordId != null }
-        val verbRun = seedVerbRunIndexes(seed, markerTexts).toSet()
+        val verbRunIndexes = seedVerbRunIndexes(seed, markerTexts)
+        val verbRun = verbRunIndexes.toSet()
         val parts = ArrayList<MeshPart>()
         val tail = ArrayList<MeshPart>()
+        val liveRoles = HashSet<StudyMeshRole>()
+        var tailStart = -1
         aligned.forEachIndexed { chunkIndex, chunk ->
             if (chunk.role.isSlotRole() && chunk.wordId != null) {
-                parts += MeshPart(role = chunk.role, spaceAfter = chunk.spaceAfter)
+                val live = chunk.wordId == slotValue(seed.slots, chunk.role) && liveRoles.add(chunk.role)
+                // The cell replaces the whole run, so it inherits the run's trailing space, not the stem's.
+                val spaceAfter = if (chunkIndex in verbRun) aligned[verbRunIndexes.last()].spaceAfter else chunk.spaceAfter
+                parts += MeshPart(
+                    role = chunk.role,
+                    spaceAfter = spaceAfter,
+                    wordId = chunk.wordId,
+                    live = live,
+                )
                 return@forEachIndexed
             }
             val before = slotIndexes.lastOrNull { it.index < chunkIndex }?.value?.role
             val after = slotIndexes.firstOrNull { it.index > chunkIndex }?.value?.role
             if (chunk.role == StudyMeshRole.PUNCT && after == null) {
+                if (tailStart < 0) tailStart = chunkIndex
                 tail += MeshPart(role = null, text = chunk.text, reading = chunk.reading, spaceAfter = chunk.spaceAfter)
                 return@forEachIndexed
             }
             if (chunkIndex in verbRun || chunk.verbMarker || chunk.text.trim() in markerTexts) return@forEachIndexed
-            val attachTo = before ?: after
-            if (attachTo == StudyMeshRole.VERB) return@forEachIndexed
             parts += MeshPart(
                 role = null,
                 text = chunk.text,
                 reading = chunk.reading,
                 spaceAfter = chunk.spaceAfter,
-                attachTo = attachTo,
+                attachTo = before ?: after,
             )
         }
         MeshFrame(
             roles = slotIndexes.map { it.value.role }.toSet(),
             parts = parts,
             tail = tail,
+            key = studyMeshStateKey(seed.slots),
+            tailSpaced = tailStart > 0 && aligned[tailStart - 1].spaceAfter,
         )
     }
 
@@ -900,6 +978,7 @@ class StudyMeshEngine(val world: StudyMeshWorld) {
                 tail = emptyList(),
             )
         }
+        frames.firstOrNull { it.key == studyMeshStateKey(state) }?.let { return it }
         val roles = slotRoles.filter { slotValue(state, it) != null }.toSet()
         var best = frames.first()
         var bestScore = Int.MIN_VALUE
@@ -994,6 +1073,49 @@ private fun seedVerbRunIndexes(seed: StudyMeshSeed, markerTexts: Set<String>): L
 }
 
 /**
+ * No verb keeps its citation form inside its own observed verb run, yet some verb has a whole
+ * form on record: this language mutates stems, so a fused ending learned on one lexeme cannot
+ * be carried to another. Whole forms and separate-word chains still apply, and a language with
+ * no whole form on record is given the benefit of the doubt rather than starved.
+ */
+fun studyMeshStemMutating(world: StudyMeshWorld): Boolean {
+    if (studyMeshAttestedCells(world).isNotEmpty()) return false
+    val declared = world.paradigm.realizations +
+        world.grammar.flatMap { card -> card.realizations.map { it.copy(wordId = card.wordId) } }
+    return declared.any { it.wordId != null && studyMeshHoleOf(it.template) == null }
+}
+
+/**
+ * Whole forms the grammar call must supply per verb: bundles whose only language-level cell
+ * glues {v} to letters, which a stem-mutating language cannot apply to a citation form. Empty
+ * for a language that keeps its citation form, so those cards stay free of redundant forms.
+ */
+fun studyMeshGrammarGaps(world: StudyMeshWorld, verbs: List<StudyMeshWord>): Map<String, List<String>> {
+    if (!studyMeshStemMutating(world)) return emptyMap()
+    val bundles = world.paradigm.realizations
+        .filter { it.wordId == null && it.fusesStem }
+        .map { cell ->
+            listOfNotNull(
+                cell.mood?.wireName(),
+                cell.neg?.let { if (it) "negative" else "affirmative" },
+                cell.soft?.takeIf { it }?.let { "softened" },
+                cell.agreesWith?.let { "agrees with $it" },
+            ).joinToString(" ").ifBlank { "default" }
+        }.distinct()
+    if (bundles.isEmpty()) return emptyMap()
+    return verbs.associate { it.id to bundles }
+}
+
+/** The verb complex a seed shows, as one string written the way the sentence writes it. */
+fun studyMeshVerbRun(seed: StudyMeshSeed, markerTexts: Set<String>): String {
+    val aligned = studyMeshAlignChunks(seed.chunks, seed.raw)
+    return seedVerbRunIndexes(seed, markerTexts)
+        .map { aligned[it] }
+        .joinToString("") { if (it.spaceAfter) "${it.text} " else it.text }
+        .trimEnd()
+}
+
+/**
  * Cells the study text itself proves, derived mechanically with no AI involvement:
  * replace the stem inside the observed verb complex with a hole. A seed whose stem does
  * not occur exactly once yields nothing rather than a guess.
@@ -1010,7 +1132,7 @@ fun studyMeshAttestedCells(world: StudyMeshWorld): List<StudyMeshRealization> {
         if (indexes.isEmpty()) return@forEach
         val aligned = studyMeshAlignChunks(seed.chunks, seed.raw)
         val run = indexes.map { aligned[it] }
-        val text = run.joinToString("") { if (it.spaceAfter) "${it.text} " else it.text }.trimEnd()
+        val text = studyMeshVerbRun(seed, markerTexts)
         if (text.split(stem).size != 2) return@forEach
         // A stem that fills the whole complex proves nothing and would outrank real cells.
         if (text == stem) return@forEach
@@ -1173,14 +1295,18 @@ private fun patternKeys(text: String): List<String> {
     return keys
 }
 
-/** Collapses whitespace, removes spaces before punctuation and capitalizes the opening letter. */
+/**
+ * Collapses whitespace, closes up terminal and closing punctuation, and capitalizes the opening
+ * letter. Separators such as "/", "&" or "-" keep their spaces: "there is / exist" is a choice
+ * between readings, not a word followed by a full stop.
+ */
 private fun tidyGloss(text: String): String {
     val collapsed = text.replace(Regex("\\s+"), " ").trim()
     val out = StringBuilder()
     collapsed.forEachIndexed { index, char ->
         if (char == ' ') {
             val next = collapsed.getOrNull(index + 1)
-            if (next == null || (!next.isLetterOrDigit() && next !in "([{\"'")) return@forEachIndexed
+            if (next == null || next in GLOSS_CLOSING_PUNCTUATION) return@forEachIndexed
         }
         out.append(char)
     }
@@ -1196,10 +1322,17 @@ private data class MeshPart(
     val reading: String? = null,
     val spaceAfter: Boolean = false,
     val attachTo: StudyMeshRole? = null,
+    /** Slot occurrences only: the word the seed put here. */
+    val wordId: String? = null,
+    /** False for a second occurrence of a role the slot layer cannot address; it stays as written. */
+    val live: Boolean = true,
 )
 
 private data class MeshFrame(
     val roles: Set<StudyMeshRole>,
     val parts: List<MeshPart>,
     val tail: List<MeshPart>,
+    val key: String = "",
+    /** Whether the study text itself puts a space before the sentence terminator. */
+    val tailSpaced: Boolean = false,
 )

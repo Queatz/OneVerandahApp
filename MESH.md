@@ -15,7 +15,7 @@ Two rules shape the whole feature:
 
 Nothing in the engine is language-specific. There is no Burmese branch, no English branch, no
 per-language table: word order comes from the seeds and morphology comes from declared whole-form
-paradigm cells.
+paradigm cells. A lexeme is a **word**, never a piece of one — see *The lexeme boundary* below.
 
 ## 1. Three layers
 
@@ -40,7 +40,8 @@ a whole-form **realization cell**:
 StudyMeshRealization(template, reading?, mood?, neg?, soft?, agreesWith?, wordId?)
 ```
 
-`template` has **at most one hole**, and `{v}` is always the **bare stem**:
+`template` has **at most one hole**, and `{v}` takes the verb's **citation form** — or, in a
+modifier cell, the form the mood already resolved:
 
 * `{v}` — verb stratum. `မ{v}နေဘူး`, `did not {v}`, `ge{v}t`, `{v}`.
 * `{clause}` — clause stratum, wrapping the finished clause inside the terminator. `please {clause}`,
@@ -59,11 +60,54 @@ Nothing is composed within a stratum. Exactly two strata nest: the verb cell bui
 complex, then a clause cell wraps it. When a clause cell realizes `soft`, verb-cell selection
 ignores `soft` so politeness is never marked twice.
 
+### The lexeme boundary
+
+A verb's `surface` is its **citation form** — the dictionary entry: `хотеть`, `食べる`, `eat`, `ထွက်`.
+It is never a sub-word stem. Requiring a stem to be a substring of every wordform is not a
+morphological primitive that exists: Jakobson's Russian one-stem system is morphophonemic and lists
+`хотеть` as an exception outright; OpenCorpora/pymorphy2 stores a lexeme as tagged *whole wordforms*
+with the infinitive as lemma; Stump's PFM realizes whole wordforms, and Blevins notes sub-word units
+cannot recover them. Asking for a bare stem produced `хоч` + `у` and `приш` + `ёл`, and swapping the
+verb then gave `Я пришёлу…`.
+
+Two mechanisms carry the languages where the citation form does not survive inflection:
+
+* **Per-lexeme whole forms.** Extraction records the observed wordform as a zero-hole cell stamped
+  with that `wordId` (`хочу`, `пришёл`, `食べます`). Specificity `wordId 16` beats any language-level
+  cell, so an ending learned on one lexeme can never reach another.
+* **The stem-mutation filter** — `studyMeshStemMutating(world)`. When *no* seed's verb run contains
+  its own citation form, yet some verb has a whole form on record, the language mutates its citation
+  forms: language-level cells that **fuse** `{v}` to letters (`fusesStem`) are dropped. `{v}у` and
+  `{v}ます` go; whole forms and separate-word chains (`не {v}`, `did not {v}`) stay. With no whole
+  form on record there is no evidence, so nothing is dropped — a generated lexeme is never starved,
+  and English keeps `{v}ed` even though `ate` is suppletive.
+
+`studyMeshGrammarGaps(world, verbs)` turns that verdict into the grammar call's ask: in a
+stem-mutating language every fused language-level bundle is listed per verb (`present affirmative`)
+so the card supplies the whole forms the filter removed. In a language that keeps its citation form
+the gap map is empty and cards stay free of redundant forms.
+
+**A moodless cell is a modifier, applied in a second pass.** A cell that names a `mood` realizes the
+bundle jointly and takes the citation form (`မ{v}ဘူး` → `မထွက်ဘူး`). A cell with `mood == null` that
+sets only `neg`/`soft` wraps the form already resolved for `(mood, neg = false, soft = false)`:
+Russian `не {v}` gives `не хочу`, not `не хотеть`. Depth is fixed at two inside the verb stratum —
+no new hole, no ordering field, and a per-lexeme cell for the exact bundle still wins outright.
+
+**A cell may not restate the stem it is about to receive.** A model sometimes answers with its
+example verb still fused against the hole (`သွား{v}တယ်` for *go*), which would say the stem twice
+once the stem is dropped in (`သွားသွားတယ်`). `withoutStemLeak` strips the stem being inserted when
+it sits immediately before or after the hole, and trims the parallel `reading` the same way. It is
+adjacency-only and stem-specific, so a marker that spells some *other* verb survives — English
+`do not {v}` still gives *do not do*, and `{v}သွားတယ်` applied to `လုပ်` still gives `လုပ်သွားတယ်`.
+The repair runs where the hole is filled, so it covers declared, transferred and grammar-card cells
+alike.
+
 **The grid is filled without demanding 32 AI cells**, in three tiers:
 
 1. **Attested cells, zero AI** — `studyMeshAttestedCells(world)` takes each seed's observed verb
-   complex and replaces the stem with `{v}`. A seed whose stem does not occur exactly once, or whose
-   complex is nothing but the stem, yields nothing rather than a guess.
+   complex (`studyMeshVerbRun`) and replaces the citation form with `{v}`. A seed whose citation form
+   does not occur exactly once, or whose complex is nothing but that form, yields nothing rather than
+   a guess — which is exactly the signal the stem-mutation filter reads.
 2. **Minimal AI ask** — the paradigm step must emit at least one affirmative and one negative cell
    for the default mood, plus the moods the text does not attest. Two cells, not thirty-two.
 3. **Conservative analogy** — `studyMeshDerivedCells(cells)` transfers an attested one-feature
@@ -86,9 +130,10 @@ No platform imports, no I/O, no clock, no randomness.
 
 | Function | Behaviour |
 | --- | --- |
-| `render(state)` / `surface(state)` | Normalizes, picks the closest seed-derived frame, resolves each noun slot's form, fills the winning verb cell with the bare stem, and wraps the result in the winning clause cell. Seeds are **not** a short-circuit: every state, including a seed, is composed. |
-| `reading(state)` | Joins the chunk readings (furigana/pinyin), not the seed's reading line. |
+| `render(state)` / `surface(state)` | Normalizes, picks the closest seed-derived frame, resolves each noun slot's form, fills the winning verb cell with the citation form (or the mood-resolved form for a modifier), and wraps the result in the winning clause cell. Seeds are **not** a short-circuit: every state, including a seed, is composed. |
+| `reading(state)` | Space-joins the chunk readings (furigana/pinyin), not the seed's reading line. Pronunciation is read piece by piece, so an unspaced script still gets separated syllable groups. |
 | `gloss(state)` | Fills a learner-language sentence skeleton (see below). A seed's own gloss wins when the state matches it exactly. |
+| `glossComplete(state)` | Whether that gloss can say everything the specimen shows. False when a rendered word belongs to no slot, the skeleton omits a filled slot, or nothing carries the mood. |
 | `normalize(state)` | Never rejects. Repairs impossible combinations — missing verb, foreign-role slot, object on an intransitive or semantically incompatible verb, time word that cannot carry the mood, unsupported softener. Idempotent. |
 | `getTweaks(state)` | Every legal one-slot move, grouped `time / subject / verb / object / mood / negation / soft`. The option already in use is **included** and marked `selected`; every other tweak is guaranteed to change the rendered surface. |
 | `moodLabel` / `negationLabel` / `softLabel` | The study-language result of taking that option, used as the chip's top line. |
@@ -105,14 +150,42 @@ topic-marked languages without a per-language branch. Bare-verb states (no subje
 act as hubs, which guarantees connectivity between any two study-text sentences even when their
 verbs differ in transitivity.
 
+### A frame keeps what the paradigm does not realize
+
+A frame is the seed's sentence minus the verb run, which is rebuilt from a cell so a mood change can
+never be silently cancelled by a borrowed sentence. Everything else survives:
+
+* **Only one occurrence of a role is live.** A sentence can name the same role twice (`ở đây bên cạnh
+  em`, two verbs in a serial construction) while the slot layer addresses it once. Each occurrence
+  records the word the seed put there; only the one the seed's slots name is re-filled from the state,
+  the rest render their own word. Re-filling every occurrence produced `bên cạnh đây` and a doubled
+  `သွားမလဲ`.
+* **Material outside the attested verb run is kept.** A degree word (`quá`) or a sentence-final
+  particle (`nhé`, `နည်း`) is not inflection; deleting it changes what the sentence says. Only the run
+  itself and declared markers are dropped, and a particle already inside the rebuilt verb complex is
+  not emitted twice.
+* **The verb cell inherits the run's trailing space**, not the stem's, so a marker that ended the run
+  does not take the word separator with it when it is replaced.
+* **Terminal punctuation keeps the seed's own spacing.** French-style `space + .` is preserved;
+  English `word.` is not given an invented space.
+* **A seed prefers its own frame.** Frames are matched on the exact state key first and only then
+  scored by role coverage, so two seeds sharing a role set cannot borrow each other's skeleton.
+
 ### Nothing impossible is offered
 
-`getTweaks` filters three ways, so a chip can never be a dead button:
+`getTweaks` filters four ways, so a chip can never be a dead button:
 
 1. `moodRealizable` — a cell must actually realize the mood on this verb.
 2. `softSupported` — a cell must realize the softener, or the study text must attest it.
 3. every non-selected tweak must survive `normalize`, change `stateKey`, change the surface, be
-   `realizable` (a bare stem with no cell is not a sentence), and still be a one-slot move.
+   `realizable` (a citation form with no cell is not a sentence), and still be a one-slot move.
+4. its state key must not be in `world.unnaturalKeys` — the verdicts `MESH_VALIDATE` paid for.
+
+**A seed flagged `embedded` offers no tweaks at all.** A sentence with a subordinate clause
+(`Я хочу, чтобы ты пришёл.`) has more than one clause but only one slot layer; moving the matrix verb
+would silently drop the rest, which is how the gloss degraded to `I come.` Such a seed is
+display-only and its gloss is marked partial. The flag comes from extraction, never from counting
+VERB chunks — a Burmese serial-verb sentence is monoclausal and stays fully interactive.
 
 ### Glosses read as sentences
 
@@ -130,9 +203,17 @@ rule and the same two strata:
   "did not feel sorry". `{v}` takes the resolved phrase, `{base}` the uninflected gloss, so a
   periphrastic template can carry a tense the verb phrase does not know.
 
+Tidying collapses whitespace and closes up terminal punctuation, but separators keep their spaces:
+`there is / exist` is a choice between readings, not a word followed by a full stop.
+
 `StudyMeshGlossHints` is **UI labelling only** — chip sublabels and the mood/negative/soft tags. It is
 banned from sentence assembly; treating its labels as fragments is what produced
 "She is is...-ing be busy with work-ing".
+
+A gloss that cannot say the whole specimen is **labelled, not hidden**: `glossComplete(state)` is
+mechanical (a rendered word no slot represents, a filled slot the skeleton omits, a mood nothing
+carries), and the tab appends a *Partial translation* marker beside it. A seed's own recorded gloss
+always counts as complete.
 
 ## 3. Study text → lexicon pipeline
 
@@ -140,11 +221,11 @@ Five steps in the **existing** study build queue. Nothing else calls the mesh AI
 
 | # | Kind | Granularity | Required | Checkpoint |
 | --- | --- | --- | --- | --- |
-| 1 | `MESH_EXTRACT` | one call per study-text sentence | yes | seed + its words (`STUDY_TEXT`) + observed realizations + gloss hints + `inflecting` |
+| 1 | `MESH_EXTRACT` | one call per study-text sentence | yes | seed (+ `embedded`) + its words (`STUDY_TEXT`) + observed realizations + gloss hints + `inflecting` |
 | 2 | `MESH_LEXICON` | batches of 8 words | no | extra `GENERATED` words, `expandedBatches`, `expanded` |
 | 3 | `MESH_PARADIGM` | **one language-level call** | no | `paradigm` (realizations + gloss cells), refined gloss hints, `paradigmReady` |
-| 4 | `MESH_GRAMMAR` | batches of 8 verbs | no | grammar cards, `grammarBatches`, `grammarReady` |
-| 5 | `MESH_VALIDATE` | one call, computed sentences only | no | `naturalKeys`, `validated` |
+| 4 | `MESH_GRAMMAR` | batches of 8 verbs, carrying the computed coverage gap | no | grammar cards, `grammarBatches`, `grammarReady` |
+| 5 | `MESH_VALIDATE` | one call, computed sentences only | no | `naturalKeys`, `unnaturalKeys`, `validated` |
 
 The paradigm step sees the whole text, every seed and the whole lexicon at once, because mood,
 negation and politeness are properties of the *language*, not of a sentence. Asking per sentence
@@ -159,6 +240,11 @@ produced contradictory markers; asking once produces one coherent paradigm.
 * **Every success is checkpointed before the next step starts.** `checkpointMesh()` writes through
   `StudySessionStore.update(immediate = true)` and then publishes a `Snapshot` plus a `MeshWorld`
   event. `verifyMeshTaskResult()` fails the task if a mesh step finished without checkpointing.
+* **A seed's identity is its sentence index, never a model-supplied id.** `StudyService` stamps
+  `mesh-seed-<index>` and `mergeStudyMeshWorlds` keys seeds by `sentenceIndex`. Each extraction is a
+  separate response, so the model reuses one slug (`mesh-seed-0`) for every sentence; keying on that
+  id silently dropped every seed after the first, and the step then failed verification with
+  "finished without checkpointing its result" even though the call had succeeded.
 * Failure never discards earlier output. `failMeshStep` only sets `meshFailed` when there is no world
   at all, so a partial mesh is never marked wholesale failed. Steps 2–5 can all fail and the
   study-text-only mesh still renders, still round-trips, and still offers tweaks.
@@ -169,7 +255,9 @@ produced contradictory markers; asking once produces one coherent paradigm.
 * Isolating languages still get grammar cards: with `inflecting = false` the cards carry no
   realizations but do carry `glossCells`, which is what makes computed glosses read as sentences.
 * Validation asks only about **computed** sentences (capped at 48): seed keys and seed surfaces
-  are excluded via `studyMeshSurfaceKey`, and study-text sentences are never rewritten.
+  are excluded via `studyMeshSurfaceKey`, and study-text sentences are never rewritten. Both verdicts
+  are checkpointed — `naturalKeys` and `unnaturalKeys` — and the rejections are **consumed**:
+  `getTweaks` drops any chip landing on a rejected key. Coverage moves when this lands, by design.
 * Surface comparisons everywhere use `studyMeshSurfaceKey`, which drops whitespace **and invisible
   Unicode format characters** (U+200B zero-width space, joiners, bidi marks, BOM — category `Cf`).
   Those are segmentation hints, not content: a model that drops them from chunks or templates still
@@ -179,15 +267,34 @@ produced contradictory markers; asking once produces one coherent paradigm.
 * `StudyService` validates extraction before it is accepted — the chunks must reproduce the study
   sentence under that key, slot ids must reference collected words of the right role, and at least
   one verb must exist. On top of that, two mechanical invariants: the verb's lexicon surface must be
-  the **bare stem**, occurring exactly once in the verb chunk, and
+  the **citation form** occurring exactly once in the observed verb run, **or** the observed form must
+  be recorded as a zero-hole realization stamped with that verb's id; and
   `StudyMeshEngine(probe).surface(seed.slots)` must equal the sentence under the same key,
   **through composition**. A
   world that cannot rebuild its own seed is rejected at build time instead of shipping a broken tab.
-  Realizations are sanitized first: unknown `agreesWith`/`wordId` are nulled and readings whose hole
-  does not match the template are dropped.
+  Realizations are sanitized first: an unknown `agreesWith` is nulled, a reading whose hole does not
+  match the template is dropped, and a cell stamped with an **unknown `wordId` is rejected outright**.
+  Nulling it would promote one lexeme's whole wordform to a language-wide wildcard — `хочу` rendering
+  for `приш` — which is worse than the defect being fixed.
+* **A slot word is a whole noun phrase.** Determiners, numerals, classifiers, measure words and
+  adjectives travel with the noun inside one chunk and one word id (`သစ်ပင်တစ်ပင်`, "two birds",
+  "hai con chim"); only function words the language writes as separate case/topic markers stay
+  outside. A quantity left in the frame is a quantity the learner cannot swap, which is how
+  `ငှက်နှစ်ကောင်တစ်ပင်ရှိသည်။` was produced. Two sentences differing only in quantity must therefore
+  differ in a slot id, and ids are unique per distinct surface — one id never names two words.
+* **A verb chunk contains only the verb.** A noun bound to it — a tied/cognate object or a light-verb
+  complement — is its own chunk with its own lexicon entry, role `OBJECT`. Burmese `ခရီးထွက်` splits
+  into `ခရီး` + `ထွက်`, so negation lands on the verb: `ခရီးမထွက်ဘူး`, not `မခရီးထွက်ဘူး`. Okell 1969
+  §2.16 describes the tied-noun `NmaV` pattern and §6.19 n.1 notes `ma` attaches to verb bases;
+  Vittrant 2005 pp.148–149 reports the same "negatibility" restriction (`စမလုပ်ဘူး`, `*မစလုပ်ဘူး`).
+  Hindi conjunct verbs (Masica 1991 p.368), Turkish `yardım etmek` and English *take a walk* behave
+  alike. The rule is structural, so it needs no engine change and no language branch.
 * `generateStudyMeshParadigm` requires at least one affirmative and one negative realization;
   `generateStudyMeshGrammar` strips a card cell's `wordId`, since the engine re-stamps it from the
-  card. Expansion output is forced to `GENERATED`.
+  card — every reader of card realizations must stamp the same way. The request carries
+  `studyMeshGrammarGaps`, so a stem-mutating language is asked for whole forms per bundle while an
+  isolating one is asked for none and still gets gloss cards. Expansion output is forced to
+  `GENERATED`.
 * A stale `schemaVersion` world is replaced with an empty current-schema world before any mesh step
   runs, and the planner treats it as unbuilt. Mesh content is derived AI output, fully rebuildable.
 * Retries use the queue's existing backoff (`5s / 30s / 60s`) plus jitter for mesh kinds, since mesh
@@ -226,17 +333,30 @@ rejected answer on every attempt and make the mandatory extraction step unrecove
   markers are shaded pills; punctuation alone is plain coloured text.
 * Every sentence change **speaks the sentence** and plays a two-note chime (`MeshSfx`, Web Audio,
   unlocked on the first gesture). Opening the tab is silent, a no-op move is silent, and a long-press
-  preview is silent — only committed changes speak. The x-ray replays a short morph animation via
-  `key(surface)`.
+  preview is silent — only committed changes speak.
+* **Only the pieces that actually changed animate.** `studyMeshPieces(previous, next)` diffs the
+  rendered chunks by identity — slot pieces by role, markers by side and owning slot — so a verb swap
+  is a *replace* (a short flip), a new marker or slot is an *enter* (drop-in), and a departing piece
+  *exits* in place for 180 ms before it is dropped. Untouched pieces keep their DOM nodes and stay
+  still. Reconciling is idempotent, so a recomposition never restarts an animation.
 * Tweak deck straight from `getTweaks`, with localized group headings. Tap applies; long press
   (350 ms) previews without committing — releasing after a hold does not apply the tweak. The option
   in use stays in the deck **highlighted** (`aria-pressed`, `data-selected`) rather than disappearing.
 * Controls: undo, redo, Surprise (a random legal move that is never the current option), reset to
-  seed, speak, reading/gloss toggles.
+  seed, speak, reading/gloss toggles. The toggles are owned by the tab and keyed on `session.text`,
+  so a build step delivering more mesh data never resets them.
+* **Learner state survives a mid-build update.** Progress, preview, morph pulse, spoken surface and
+  chunk pieces are keyed on `world.seeds.map { it.id }`, not on the engine instance, so a checkpoint
+  arriving while the learner is playing does not throw them back to the first seed.
+* **An incomplete gloss is labelled** with a *Partial translation* marker beside it, in all ten
+  locales, whenever `glossComplete` is false.
 * Trail shows the last 8 states with the current one highlighted; coverage reports study-text words
   and expansions together.
 * States: building, partial (retry banner for the optional steps only), failed extraction (retry, never
-  a dead end), and no study text (tab explains why it is empty).
+  a dead end), and no study text (tab explains why it is empty). The mesh is playable from its first
+  checkpoint, so `studyMeshStillBuilding(world, buildState)` shows a *still building more forms*
+  spinner only while a missing step could yet arrive — a step in flight, or a step neither ready nor
+  failed. A failed step is reported as partial, never as still building.
 
 Learner progress — history, cursor, touched words — lives in `StudyMeshProgress` in memory only.
 **No per-user data is persisted**; only the AI-produced world is stored with the session.
@@ -249,21 +369,23 @@ labelled with its surface**, faint nearest-neighbour edges, current-sentence wor
 role colour and joined by an animated dashed path in word order, a pulse ring on morph, gentle drift.
 It caps at 64 nodes (32 on low-end devices, detected with the existing `StudyBubblesFpsMonitor`),
 paints only while on-screen and the document is visible, and renders a static frame under
-`prefers-reduced-motion: reduce` — which also disables the morph animation.
+`prefers-reduced-motion: reduce` — which also disables the chunk enter/replace/exit animations.
 
 ## 5. Tests
 
 | Suite | Location | Covers |
 | --- | --- | --- |
-| `StudyMeshEngineTest` (45) | `core/src/commonTest` | Seed round-trip through composition, spaced sentence terminators, normalize branches + idempotence, 1000 random walks per fixture, one-slot moves, no-op filtering, unrealizable moods and softeners withheld, study-language chip labels, connectivity between all seed pairs, bare-verb hubs, ripple reporting, circumfix negation with no ordering field, suppletion and agreement blocking general cells, clause-level softeners, analogy transfer and refusal, sentence-shaped glosses, invisible format characters ignored by surface keys and alignment, coverage, node cap, merge additivity. |
-| `StudyMeshBuildTest` (18) | `server/src/test` | One call per sentence, bare-stem and compose round-trip rejection, zero-width tolerance, rejected answers re-asked rather than replayed, cache placement above validation, five-step ordering, the paradigm as one language-level call carrying every seed and the whole lexicon, both-polarity requirement, paradigm failure keeping steps 1–2 complete, grammar failure and cancellation checkpoints, gloss-only cards for isolating languages, validation scope, total optional failure, stale-schema rebuild, the architecture guard. |
-| `StudyMeshLogicTest` (5) | `app/web/src/jsTest` | Progress opens on the seed, no-op applies, redo-tail truncation, undo/redo bounds, seeded Surprise walks. |
-| `StudyMeshTabTest` (13) | `app/web/src/jsTest` | Tab registration in Exposure, first-seed render, seed switching, tap/undo/redo/reset, long-press preview, auto-speak on every change (and silence on open/preview), selected-chip highlighting, pinned specimen + localized deck, single dissected specimen with shaded markers and plain punctuation, toggles, retry wiring, partial banner, blank-text state. |
+| `StudyMeshEngineTest` (63) | `core/src/commonTest` | Citation forms carrying fusional and agglutinative verbs, per-lexeme whole forms blocking a transferred ending, the stem-mutation filter dropping fused cells but never starving a generated lexeme, moodless modifier cells wrapping the resolved form, tied nouns negating on the verb, `embedded` seeds offering no tweaks, `unnaturalKeys` pruning exactly one chip, mechanical gloss completeness, seed round-trip through composition, a second occurrence of a role keeping its own word (two objects, two verbs), degree and final particles surviving composition, a seed using its own frame when another shares its roles, spaced readings in an unspaced script, gloss separators keeping their spaces, spaced sentence terminators, normalize branches + idempotence, 1000 random walks per fixture, one-slot moves, no-op filtering, unrealizable moods and softeners withheld, study-language chip labels, connectivity between all seed pairs, bare-verb hubs, ripple reporting, circumfix negation with no ordering field, suppletion and agreement blocking general cells, clause-level softeners, analogy transfer and refusal, stem-leak repair (both leak shapes, parallel reading, auxiliaries left intact), sentence-shaped glosses, invisible format characters ignored by surface keys and alignment, coverage, node cap, merge additivity, seeds keyed by sentence so a reused id never drops one. |
+| `StudyMeshBuildTest` (23) | `server/src/test` | One call per sentence, one seed per sentence even when the model reuses a seed id, citation-form and compose round-trip rejection, a whole form recorded for a mutated citation form, an orphan `wordId` dropped rather than promoted to a wildcard, computed grammar gaps only where the language mutates its citation form, persisted validator rejections pruning exactly those tweaks, zero-width tolerance, rejected answers re-asked rather than replayed, cache placement above validation, five-step ordering, the paradigm as one language-level call carrying every seed and the whole lexicon, both-polarity requirement, paradigm failure keeping steps 1–2 complete, grammar failure and cancellation checkpoints, gloss-only cards for isolating languages, validation scope, total optional failure, stale-schema rebuild, the architecture guard. |
+| `StudyMeshLogicTest` (10) | `app/web/src/jsTest` | Progress opens on the seed, no-op applies, redo-tail truncation, undo/redo bounds, seeded Surprise walks, piece diffing (only the swapped slot animates and reconciling twice is a no-op, a dropped slot lingers then returns as an enter, negation enters markers while the ending replaces), the still-building verdict, an embedded specimen reporting a partial translation. |
+| `StudyMeshTabTest` (16) | `app/web/src/jsTest` | Tab registration in Exposure, first-seed render, seed switching, tap/undo/redo/reset, long-press preview, auto-speak on every change (and silence on open/preview), selected-chip highlighting, pinned specimen + localized deck, single dissected specimen with shaded markers and plain punctuation, toggles (including survival across new mesh data), unchanged chunks keeping their DOM nodes, a removed chunk playing its exit then leaving, retry wiring, partial banner, blank-text state. |
 
 ```shell
-./gradlew :core:jvmTest :server:test --offline
-CHROME_BIN=/snap/bin/chromium ./gradlew :app:web:jsBrowserTest --offline
+CHROME_BIN=/snap/bin/chromium ./gradlew --offline \
+  :core:jvmTest :core:jsBrowserTest :server:test :app:web:jsBrowserTest
 ```
+
+`CHROME_BIN` is required for **every** JS browser suite, `:core:jsBrowserTest` included.
 
 ## 6. Known limitations
 
@@ -271,6 +393,20 @@ CHROME_BIN=/snap/bin/chromium ./gradlew :app:web:jsBrowserTest --offline
   with an invented marker. If no cell realizes it and analogy cannot derive it, the chip is absent.
 * Analogy is deliberately conservative: it refuses whenever the base form carries a competing prefix
   or a mismatched suffix. A gap the study text and the paradigm both leave open stays a gap.
+* In a stem-mutating language a bundle is only as complete as its per-lexeme whole forms. If the
+  grammar step fails or a card omits a bundle, that mood is absent rather than invented — the fused
+  language-level cell was dropped on purpose, because it would produce `пришёлу`.
+* A seed with a subordinate clause is display-only. The slot layer addresses one clause; representing
+  clausal embedding properly would need a recursive slot tree, which this engine does not have.
+* The stem-mutation verdict is whole-language, taken from the seeds. A language that mutates only
+  some verbs is treated conservatively: one verb keeping its citation form in its own run is enough
+  to keep the fused cells, and the per-lexeme cells still outrank them for the irregular verbs.
+* A session extracted before the whole-noun-phrase or citation-form rules still carries quantities in
+  its frames and sub-word stems in its lexicon. The engine cannot move a numeral into a slot it was
+  never given, nor recover a wordform from a truncated stem; only a rebuild of that session's mesh
+  fixes it. Schema and prompt version 4 make `studyMeshWorldStale()` schedule exactly that rebuild,
+  which costs fresh provider calls for every existing session. Two seeds whose slots are identical because the quantity sits outside them share one
+  state key, and the first seed wins.
 * Word order for a mood that never appears in the study text is borrowed from the closest seed
   frame. The repair is silent — the engine guarantees a legal sentence, not a commentary.
 * `bfs` stops at 20 000 visited states and returns the endpoints as a two-step path; with study-text

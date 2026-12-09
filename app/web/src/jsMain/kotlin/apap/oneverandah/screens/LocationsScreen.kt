@@ -39,7 +39,7 @@ import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextArea
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
-import kotlin.math.round
+import kotlin.math.floor
 
 @Composable
 fun LocationsScreen(
@@ -364,7 +364,8 @@ internal fun LocationFeedCard(
 
 internal fun locationCardPhotoIndex(scrollLeft: Double, viewportWidthPx: Double, count: Int): Int {
     if (count <= 1 || viewportWidthPx <= 0.0) return 0
-    return round(scrollLeft / viewportWidthPx).toInt().coerceIn(0, count - 1)
+    // Ties must go to the next photo: round() breaks them to even, so 0.5 and 1.5 pages disagree.
+    return floor(scrollLeft / viewportWidthPx + 0.5).toInt().coerceIn(0, count - 1)
 }
 
 internal fun locationStatusClass(displayStatus: String): String = when (displayStatus) {

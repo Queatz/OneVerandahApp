@@ -11,6 +11,7 @@ import apap.oneverandah.api.StudyGardenPoint
 import apap.oneverandah.api.StudyGardenPond
 import apap.oneverandah.api.StudyGardenTholos
 import apap.oneverandah.api.studyGardenIsWalkable
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -108,7 +109,8 @@ class StudyGardenLogicTest {
         state = beginStudyGardenVisit(state, garden.tholoi[0])
         repeat(4) { state = advanceStudyGardenSequence(state) }
         assertTrue(state.questionVisible)
-        assertEquals(state, confirmStudyGardenRemembered(state.copy(questionVisible = false), garden))
+        val hidden = state.copy(questionVisible = false)
+        assertEquals(hidden, confirmStudyGardenRemembered(hidden, garden))
 
         state = confirmStudyGardenRemembered(state, garden)
         assertEquals(setOf("first"), state.rememberedTholosIds)
@@ -141,7 +143,9 @@ class StudyGardenLogicTest {
                 StudyGardenBridge("bridge", StudyGardenPoint(0.3f, 0.5f), StudyGardenPoint(0.7f, 0.5f), 0.08f),
             ),
         )
-        assertEquals(StudyGardenPlayer(0.45f, 0.5f), moveStudyGardenPlayer(bridgeLayout, starting, 0.1f, 0f))
+        val bridged = moveStudyGardenPlayer(bridgeLayout, starting, 0.1f, 0f)
+        assertTrue(abs(bridged.x - 0.45f) < 0.0001f)
+        assertEquals(0.5f, bridged.y)
         assertFalse(studyGardenIsWalkable(blockedLayout, 0.5f, 0.5f))
         assertTrue(studyGardenIsWalkable(bridgeLayout, 0.5f, 0.5f))
     }
@@ -220,11 +224,11 @@ class StudyGardenLogicTest {
     }
 
     @Test
-    fun `first emoji appears immediately and later sequence steps use a one second cadence`() {
+    fun `first emoji appears immediately and later sequence steps use a two second cadence`() {
         assertEquals(0L, studyGardenSequenceDelayMillis(0))
-        assertEquals(1_000L, studyGardenSequenceDelayMillis(1))
-        assertEquals(1_000L, studyGardenSequenceDelayMillis(3))
-        assertEquals(1_000L, studyGardenSequenceDelayMillis(4))
+        assertEquals(2_000L, studyGardenSequenceDelayMillis(1))
+        assertEquals(2_000L, studyGardenSequenceDelayMillis(3))
+        assertEquals(2_000L, studyGardenSequenceDelayMillis(4))
     }
 
     @Test

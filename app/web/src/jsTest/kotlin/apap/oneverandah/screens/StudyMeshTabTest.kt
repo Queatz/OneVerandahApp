@@ -1,10 +1,15 @@
 package apap.oneverandah.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import apap.oneverandah.Styles
 import apap.oneverandah.api.StudyBuildElement
 import apap.oneverandah.api.StudyBuildElementKind
 import apap.oneverandah.api.StudyBuildState
 import apap.oneverandah.api.StudyBuildStatus
+import apap.oneverandah.api.StudyMeshRole
+import apap.oneverandah.api.StudyMeshWord
 import apap.oneverandah.api.StudyMeshWordSource
 import apap.oneverandah.api.StudyMeshWorld
 import apap.oneverandah.api.StudySessionResponse
@@ -59,8 +64,10 @@ class StudyMeshTabTest {
         error("No mesh control labelled \"$label\"")
     }
 
+    /** Departing pieces linger for one exit animation, so they are not part of the sentence. */
     private fun HTMLElement.specimen(): String =
-        querySelector(".${Styles.studyMeshXray}")?.textContent.orEmpty()
+        querySelectorAll(".${Styles.studyMeshXray} .${Styles.studyMeshChunk}:not(.${Styles.studyMeshChunkExit})")
+            .let { nodes -> (0 until nodes.length).joinToString("") { nodes.item(it)?.textContent.orEmpty() } }
 
     private fun HTMLElement.trail(): List<String> =
         querySelectorAll(".${Styles.studyMeshTrailStep}").let { steps ->
@@ -371,6 +378,117 @@ class StudyMeshTabTest {
             listOf(Styles.studyMeshRoleSubject, Styles.studyMeshRoleVerb, Styles.studyMeshRoleParticle)
                 .forEach { assertTrue(background(it) != "rgba(0, 0, 0, 0)", "$it must stay shaded") }
             assertEquals("rgba(0, 0, 0, 0)", background(Styles.studyMeshRolePunct))
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `only the changed chunk is rebuilt in the specimen`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            fun pieces(): List<HTMLElement> =
+                element.querySelectorAll(".${Styles.studyMeshXray} .${Styles.studyMeshChunk}")
+                    .let { nodes -> (0 until nodes.length).map { nodes.item(it) as HTMLElement } }
+
+            val before = pieces()
+            assertEquals(4, before.size)
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:bread']") as HTMLButtonElement).click()
+            settle()
+            val after = pieces()
+            assertEquals(4, after.size)
+            assertTrue(before[0] === after[0], "an untouched chunk must keep its DOM node")
+            assertTrue(before[1] === after[1], "an untouched chunk must keep its DOM node")
+            assertTrue(before[3] === after[3], "an untouched chunk must keep its DOM node")
+            assertFalse(before[2] === after[2], "the swapped chunk must be rebuilt so its animation runs")
+            assertTrue(after[2].classList.contains(Styles.studyMeshChunkReplace))
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshChunkReplace}").length)
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshChunkExit}").length)
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `a removed chunk plays its exit and then leaves the specimen`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = session(),
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            (element.querySelector(".${Styles.studyMeshChip}[data-code='object:remove']") as HTMLButtonElement).click()
+            settle()
+            assertEquals("I eat.", element.specimen())
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshChunkExit}").length)
+            delay(STUDY_MESH_EXIT_MS + 120)
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshChunkExit}").length)
+            assertEquals(3, element.querySelectorAll(".${Styles.studyMeshXray} .${Styles.studyMeshChunk}").length)
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `reading and gloss toggles survive new mesh data`() = MainScope().promise {
+        val base = studyMeshTestWorld().let { world ->
+            world.copy(
+                seeds = world.seeds.map { seed ->
+                    seed.copy(
+                        reading = "reading line",
+                        chunks = seed.chunks.map { chunk -> chunk.copy(reading = "read") },
+                    )
+                },
+            )
+        }
+        var current by mutableStateOf(session(world = base))
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyMeshTab(
+                session = current,
+                buildState = null,
+                strings = strings.chatMesh,
+                onSpeak = { },
+                onRetry = { },
+            )
+        }
+        try {
+            element.button(strings.chatMesh.toggleReading).click()
+            settle()
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshReading}").length)
+
+            current = session(
+                world = base.copy(
+                    lexicon = base.lexicon + StudyMeshWord(
+                        "soup", "soup", null, "soup", StudyMeshRole.OBJECT, StudyMeshWordSource.GENERATED,
+                    ),
+                ),
+            )
+            settle()
+            assertNotNull(
+                element.querySelector(".${Styles.studyMeshChip}[data-code='object:replace:soup']"),
+                "the new data must reach the deck",
+            )
+            assertEquals(0, element.querySelectorAll(".${Styles.studyMeshReading}").length)
+            assertEquals("false", element.button(strings.chatMesh.toggleReading).getAttribute("aria-pressed"))
+            assertEquals(1, element.querySelectorAll(".${Styles.studyMeshGloss}").length)
         } finally {
             composition.dispose()
             element.remove()

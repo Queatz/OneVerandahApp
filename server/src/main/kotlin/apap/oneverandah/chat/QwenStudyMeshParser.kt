@@ -50,13 +50,14 @@ internal object QwenStudyMeshParser {
             .mapNotNull { parseChunk(it) }
         return MeshExtractPayload(
             seed = StudyMeshSeed(
-                id = seedObject.string("id")?.trim()?.takeIf(String::isNotEmpty) ?: "mesh-seed-$sentenceIndex",
+                id = "mesh-seed-$sentenceIndex",
                 raw = sentence,
                 reading = seedObject.string("reading")?.trim()?.takeIf(String::isNotEmpty),
                 gloss = seedObject.string("gloss")?.trim().orEmpty(),
                 sentenceIndex = sentenceIndex,
                 slots = slots,
                 chunks = chunks,
+                embedded = seedObject.bool("embedded") ?: false,
             ),
             words = words,
             realizations = parseRealizations(root.array("realizations")),

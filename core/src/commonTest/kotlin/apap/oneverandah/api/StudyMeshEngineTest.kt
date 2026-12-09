@@ -14,8 +14,11 @@ import kotlin.test.assertTrue
  * Burmese progressive reproduces the reported bug, where the ending lives inside the verb
  * complex and the negative counterpart is never declared. None is special-cased by the engine.
  *
- * Verb surfaces are always the bare stem the cells attach to — for Japanese that is the
- * -masu stem, not the dictionary form.
+ * Verb surfaces are citation forms — the dictionary entry. A language whose verbs keep that
+ * form inside their inflections (Burmese, English) realizes them with language-level templates;
+ * one that mutates it (Russian, Japanese-as-citation) needs whole forms per lexeme. The older
+ * Japanese fixture keeps -masu stems because they are witnessed invariant, which exercises the
+ * other side of that split.
  */
 internal object StudyMeshFixtures {
 
@@ -419,6 +422,340 @@ internal object StudyMeshFixtures {
         )
     }
 
+    /** One object slot, two object occurrences: the second one is sentence material, not a slot. */
+    fun vietnameseTwoObjects(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("anh", "Anh", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("o", "ở", null, "be at", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+            StudyMeshWord("day", "đây", null, "here", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("em", "em", null, "you", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("nha", "nhà", null, "home", StudyMeshRole.OBJECT, StudyMeshWordSource.GENERATED),
+        )
+        val slots = StudyMeshSlots(subject = "anh", verb = "o", objectSlot = "day")
+        val seed = StudyMeshSeed(
+            id = "mesh-seed-0",
+            raw = "Anh luôn ở đây bên cạnh em.",
+            gloss = "I am always here beside you.",
+            sentenceIndex = 0,
+            slots = slots,
+            chunks = listOf(
+                StudyMeshChunk("Anh", null, StudyMeshRole.SUBJECT, "anh"),
+                StudyMeshChunk("luôn", null, StudyMeshRole.PARTICLE),
+                StudyMeshChunk("ở", null, StudyMeshRole.VERB, "o"),
+                StudyMeshChunk("đây", null, StudyMeshRole.OBJECT, "day"),
+                StudyMeshChunk("bên cạnh", null, StudyMeshRole.PARTICLE),
+                StudyMeshChunk("em", null, StudyMeshRole.OBJECT, "em"),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(seed),
+            lexicon = lexicon,
+            paradigm = StudyMeshParadigm(realizations = listOf(StudyMeshRealization("{v}")), punctuation = "."),
+        )
+    }
+
+    /** A degree word and a sentence-final particle are not inflection and must not be deleted. */
+    fun vietnameseParticles(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("w-lo", "lo lắng", null, "worry", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+        )
+        val negative = StudyMeshSeed(
+            id = "mesh-seed-0",
+            raw = "Đừng lo lắng quá nhé.",
+            gloss = "Do not worry too much.",
+            sentenceIndex = 0,
+            slots = StudyMeshSlots(verb = "w-lo", neg = true),
+            chunks = listOf(
+                StudyMeshChunk("Đừng", null, StudyMeshRole.PARTICLE, null, verbMarker = true),
+                StudyMeshChunk("lo lắng", null, StudyMeshRole.VERB, "w-lo"),
+                StudyMeshChunk("quá", null, StudyMeshRole.PARTICLE),
+                StudyMeshChunk("nhé", null, StudyMeshRole.PARTICLE),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        val affirmative = StudyMeshSeed(
+            id = "mesh-seed-1",
+            raw = "cứ lo lắng nhé.",
+            gloss = "Go ahead and worry.",
+            sentenceIndex = 1,
+            slots = StudyMeshSlots(verb = "w-lo"),
+            chunks = listOf(
+                StudyMeshChunk("cứ", null, StudyMeshRole.PARTICLE),
+                StudyMeshChunk("lo lắng", null, StudyMeshRole.VERB, "w-lo"),
+                StudyMeshChunk("nhé", null, StudyMeshRole.PARTICLE),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(negative, affirmative),
+            lexicon = lexicon,
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("Đừng {v}", neg = true),
+                    StudyMeshRealization("{v}", neg = false),
+                ),
+                punctuation = ".",
+            ),
+        )
+    }
+
+    /** Two verb chunks, one verb slot: the second verb is a fixed part of the sentence. */
+    fun burmeseTwoVerbs(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("w-coffee", "ဘယ်ကက်ဖီ", "be kephi", "which coffee", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("w-go", "သွား", "thwa", "go / leave", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("w-choose", "ရွေးချယ်", "yweche", "choose", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+        )
+        val seed = StudyMeshSeed(
+            id = "mesh-seed-0",
+            raw = "ဘယ်ကက်ဖီသွားမလဲ ရွေးချယ်နည်း",
+            gloss = "Which coffee to go for, how to choose.",
+            sentenceIndex = 0,
+            slots = StudyMeshSlots(subject = "w-coffee", verb = "w-go", mood = StudyMeshMood.WILL),
+            chunks = listOf(
+                StudyMeshChunk("ဘယ်ကက်ဖီ", "be kephi", StudyMeshRole.SUBJECT, "w-coffee"),
+                StudyMeshChunk("သွား", "thwa", StudyMeshRole.VERB, "w-go"),
+                StudyMeshChunk("မလဲ", "male", StudyMeshRole.PARTICLE, null, verbMarker = true),
+                StudyMeshChunk("ရွေးချယ်နည်း", "yweche ne", StudyMeshRole.VERB, "w-choose"),
+            ),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(seed),
+            lexicon = lexicon,
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(StudyMeshRealization("{v}မလဲ", "{v}male", mood = StudyMeshMood.WILL)),
+            ),
+        )
+    }
+
+    /**
+     * A stem-mutating language. Verbs are stored as citation forms, so no verb keeps its
+     * surface inside its own inflection; every observed bundle is a whole form on the
+     * grammar card. The paradigm still carries `{v}у` and `{v}л` — endings abstracted from
+     * one lexeme's mutated stem, which must never reach another lexeme.
+     */
+    fun russian(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("ya", "Я", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("ty", "ты", null, "you", StudyMeshRole.SUBJECT, StudyMeshWordSource.GENERATED),
+            StudyMeshWord("khotet", "хотеть", null, "want", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("priti", "прийти", null, "come", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+        )
+        val seeds = listOf(
+            seed(
+                "ru-0", "Я хочу.", "I want.",
+                StudyMeshSlots(subject = "ya", verb = "khotet"),
+                listOf(
+                    StudyMeshChunk("Я", null, StudyMeshRole.SUBJECT, "ya", spaceAfter = true),
+                    StudyMeshChunk("хочу", null, StudyMeshRole.VERB, "khotet"),
+                    StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+                ),
+            ),
+            seed(
+                "ru-1", "Я пришёл.", "I came.",
+                StudyMeshSlots(subject = "ya", verb = "priti", mood = StudyMeshMood.PAST),
+                listOf(
+                    StudyMeshChunk("Я", null, StudyMeshRole.SUBJECT, "ya", spaceAfter = true),
+                    StudyMeshChunk("пришёл", null, StudyMeshRole.VERB, "priti"),
+                    StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+                ),
+            ),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = seeds,
+            lexicon = lexicon,
+            grammar = listOf(
+                StudyMeshGrammarCard(
+                    wordId = "khotet",
+                    realizations = listOf(
+                        StudyMeshRealization("хочу", mood = StudyMeshMood.PRESENT, neg = false),
+                        StudyMeshRealization("хотел", mood = StudyMeshMood.PAST, neg = false),
+                    ),
+                    glossCells = listOf(
+                        StudyMeshRealization("want", mood = StudyMeshMood.PRESENT),
+                        StudyMeshRealization("wanted", mood = StudyMeshMood.PAST),
+                    ),
+                ),
+                // Only the observed past is on record: the present must not borrow an ending.
+                StudyMeshGrammarCard(
+                    wordId = "priti",
+                    realizations = listOf(StudyMeshRealization("пришёл", mood = StudyMeshMood.PAST, neg = false)),
+                    glossCells = listOf(
+                        StudyMeshRealization("come", mood = StudyMeshMood.PRESENT),
+                        StudyMeshRealization("came", mood = StudyMeshMood.PAST),
+                    ),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}у", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("{v}л", mood = StudyMeshMood.PAST, neg = false),
+                    StudyMeshRealization("не {v}", neg = true),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", neg = false),
+                    StudyMeshRealization("do not {base}", neg = true),
+                ),
+                punctuation = ".",
+            ),
+            expanded = true,
+            paradigmReady = true,
+            grammarReady = true,
+        )
+    }
+
+    /** The reported clausal embedding: the slot layer cannot represent the second clause. */
+    fun russianEmbedded(): StudyMeshWorld {
+        val seed = StudyMeshSeed(
+            id = "ru-embedded",
+            raw = "Я хочу, чтобы ты пришёл.",
+            gloss = "I want you to come.",
+            sentenceIndex = 0,
+            slots = StudyMeshSlots(subject = "ya", verb = "khotet"),
+            embedded = true,
+            chunks = listOf(
+                StudyMeshChunk("Я", null, StudyMeshRole.SUBJECT, "ya", spaceAfter = true),
+                StudyMeshChunk("хочу", null, StudyMeshRole.VERB, "khotet"),
+                StudyMeshChunk(",", null, StudyMeshRole.PUNCT, null, spaceAfter = true),
+                StudyMeshChunk("чтобы", null, StudyMeshRole.PARTICLE, null, spaceAfter = true),
+                StudyMeshChunk("ты", null, StudyMeshRole.SUBJECT, "ty", spaceAfter = true),
+                StudyMeshChunk("пришёл", null, StudyMeshRole.VERB, "priti"),
+                StudyMeshChunk(".", null, StudyMeshRole.PUNCT),
+            ),
+        )
+        return russian().copy(seeds = listOf(seed))
+    }
+
+    /**
+     * The same language stored as citation forms: 食べる never survives inside 食べます,
+     * so the language-level -ます template is unusable and each verb carries its own forms.
+     */
+    fun japaneseCitation(): StudyMeshWorld {
+        val lexicon = listOf(
+            StudyMeshWord("watashi", "私", "わたし", "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("taberu", "食べる", "たべる", "eat", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT),
+            StudyMeshWord("nomu", "飲む", "のむ", "drink", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED),
+            StudyMeshWord("iku", "行く", "いく", "go", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED),
+        )
+        fun pieces(verb: String, reading: String, wordId: String) = listOf(
+            StudyMeshChunk("私", "わたし", StudyMeshRole.SUBJECT, "watashi"),
+            StudyMeshChunk("は", "わ", StudyMeshRole.PARTICLE),
+            StudyMeshChunk(verb, reading, StudyMeshRole.VERB, wordId),
+            StudyMeshChunk("。", null, StudyMeshRole.PUNCT),
+        )
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(
+                seed(
+                    "jac-0", "私は食べます。", "I eat.",
+                    StudyMeshSlots(subject = "watashi", verb = "taberu"),
+                    pieces("食べます", "たべます", "taberu"),
+                ),
+            ),
+            lexicon = lexicon,
+            grammar = listOf(
+                StudyMeshGrammarCard(
+                    wordId = "taberu",
+                    realizations = listOf(
+                        StudyMeshRealization("食べます", "たべます", mood = StudyMeshMood.PRESENT, neg = false),
+                        StudyMeshRealization("食べません", "たべません", mood = StudyMeshMood.PRESENT, neg = true),
+                    ),
+                    glossCells = listOf(StudyMeshRealization("eat", mood = StudyMeshMood.PRESENT)),
+                ),
+                StudyMeshGrammarCard(
+                    wordId = "nomu",
+                    realizations = listOf(
+                        StudyMeshRealization("飲みます", "のみます", mood = StudyMeshMood.PRESENT, neg = false),
+                        StudyMeshRealization("飲みません", "のみません", mood = StudyMeshMood.PRESENT, neg = true),
+                    ),
+                    glossCells = listOf(StudyMeshRealization("drink", mood = StudyMeshMood.PRESENT)),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}ます", "{v}ます", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("{v}ません", "{v}ません", mood = StudyMeshMood.PRESENT, neg = true),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("do not {base}", mood = StudyMeshMood.PRESENT, neg = true),
+                ),
+                punctuation = "。",
+            ),
+            expanded = true,
+            paradigmReady = true,
+            grammarReady = true,
+        )
+    }
+
+    /**
+     * A tied noun and its verb. [split] stores them as two lexemes, which is what lets
+     * negation reach the verb alone; the fused storage reproduces the reported defect.
+     */
+    fun burmeseCompound(split: Boolean): StudyMeshWorld {
+        val lexicon = buildList {
+            add(StudyMeshWord("kyunau", "ကျွန်တော်", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT))
+            if (split) {
+                add(StudyMeshWord("yayii", "ခရီး", null, "trip", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT))
+                add(StudyMeshWord("thwet", "ထွက်", null, "go out", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true))
+            } else {
+                add(
+                    StudyMeshWord(
+                        "yayiithwet", "ခရီးထွက်", null, "go on a trip",
+                        StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT,
+                    ),
+                )
+            }
+        }
+        val chunks = buildList {
+            add(StudyMeshChunk("ကျွန်တော်", null, StudyMeshRole.SUBJECT, "kyunau", spaceAfter = true))
+            if (split) {
+                add(StudyMeshChunk("ခရီး", null, StudyMeshRole.OBJECT, "yayii"))
+                add(StudyMeshChunk("ထွက်", null, StudyMeshRole.VERB, "thwet"))
+            } else {
+                add(StudyMeshChunk("ခရီးထွက်", null, StudyMeshRole.VERB, "yayiithwet"))
+            }
+            add(StudyMeshChunk("တယ်", null, StudyMeshRole.PARTICLE, null, verbMarker = true))
+            add(StudyMeshChunk("။", null, StudyMeshRole.PUNCT))
+        }
+        val slots = if (split) {
+            StudyMeshSlots(subject = "kyunau", verb = "thwet", objectSlot = "yayii")
+        } else {
+            StudyMeshSlots(subject = "kyunau", verb = "yayiithwet")
+        }
+        return StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            seeds = listOf(seed("my-c-0", "ကျွန်တော် ခရီးထွက်တယ်။", "I go on a trip.", slots, chunks)),
+            lexicon = lexicon,
+            grammar = listOf(
+                StudyMeshGrammarCard(
+                    wordId = slots.verb,
+                    glossCells = listOf(StudyMeshRealization("go out", mood = StudyMeshMood.PRESENT)),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}တယ်", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("မ{v}ဘူး", mood = StudyMeshMood.PRESENT, neg = true),
+                ),
+                glossCells = listOf(
+                    StudyMeshRealization("{v}", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization("do not {base}", mood = StudyMeshMood.PRESENT, neg = true),
+                ),
+                punctuation = "။",
+            ),
+            inflecting = false,
+            expanded = true,
+            paradigmReady = true,
+            grammarReady = true,
+        )
+    }
+
     private fun seed(
         id: String,
         raw: String,
@@ -758,7 +1095,8 @@ class StudyMeshEngineTest {
         assertEquals("私はごはんを食べません。", japanese.surface(negated))
         val generated = negated.copy(verb = "nomu", objectSlot = "mizu")
         assertEquals("私は水を飲みません。", japanese.surface(generated))
-        assertTrue(japanese.reading(japanese.seeds.first().slots).orEmpty().contains("たべます"))
+        val reading = japanese.reading(japanese.seeds.first().slots).orEmpty()
+        assertTrue(reading.contains("たべ") && reading.contains("ます"), reading)
     }
 
     @Test
@@ -919,6 +1257,76 @@ class StudyMeshEngineTest {
         // The stem is the whole complex: an already-inflected lexicon surface proves nothing.
         assertTrue(studyMeshAttestedCells(world("စားတယ်", "စားတယ်")).isEmpty())
         assertEquals("{v}တယ်", studyMeshAttestedCells(world("စား", "စားတယ်")).single().template)
+    }
+
+    @Test
+    fun aPastCellThatRestatesTheStemDoesNotSayItTwice() {
+        fun world(pastTemplate: String) = StudyMeshWorld(
+            schemaVersion = STUDY_MESH_SCHEMA_VERSION,
+            lexicon = listOf(
+                StudyMeshWord("kyaw", "ကျွန်တော်", null, "I", StudyMeshRole.SUBJECT, StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("zay", "ဈေး", null, "market", StudyMeshRole.OBJECT, StudyMeshWordSource.STUDY_TEXT),
+                StudyMeshWord("thwa", "သွား", null, "go", StudyMeshRole.VERB, StudyMeshWordSource.STUDY_TEXT, transitive = true),
+                StudyMeshWord("louk", "လုပ်", null, "do", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED),
+            ),
+            seeds = listOf(
+                StudyMeshSeed(
+                    id = "my-0",
+                    raw = "ကျွန်တော် ဈေးသွားတယ်။",
+                    slots = StudyMeshSlots(subject = "kyaw", verb = "thwa", objectSlot = "zay"),
+                    chunks = listOf(
+                        StudyMeshChunk("ကျွန်တော်", null, StudyMeshRole.SUBJECT, "kyaw", spaceAfter = true),
+                        StudyMeshChunk("ဈေး", null, StudyMeshRole.OBJECT, "zay"),
+                        StudyMeshChunk("သွား", null, StudyMeshRole.VERB, "thwa"),
+                        StudyMeshChunk("တယ်", null, StudyMeshRole.PARTICLE, null, verbMarker = true),
+                        StudyMeshChunk("။", null, StudyMeshRole.PUNCT),
+                    ),
+                ),
+            ),
+            paradigm = StudyMeshParadigm(
+                realizations = listOf(
+                    StudyMeshRealization("{v}တယ်", mood = StudyMeshMood.PRESENT, neg = false),
+                    StudyMeshRealization(pastTemplate, mood = StudyMeshMood.PAST, neg = false),
+                ),
+                punctuation = "။",
+            ),
+            paradigmReady = true,
+        )
+        val present = StudyMeshSlots(subject = "kyaw", verb = "thwa", objectSlot = "zay")
+        val past = present.copy(mood = StudyMeshMood.PAST)
+        listOf("သွား{v}တယ်", "{v}သွားတယ်").forEach { leaked ->
+            val engine = StudyMeshEngine(world(leaked))
+            assertEquals("ကျွန်တော် ဈေးသွားတယ်။", engine.surface(past))
+            assertEquals("သွားတယ်", engine.moodLabel(present, StudyMeshMood.PAST))
+        }
+        // A marker that happens to spell another verb is real morphology, not a leak.
+        val serial = StudyMeshEngine(world("{v}သွားတယ်"))
+        assertEquals(
+            "လုပ်သွားတယ်",
+            serial.moodLabel(present.copy(verb = "louk", objectSlot = null), StudyMeshMood.PAST),
+        )
+    }
+
+    @Test
+    fun stemLeakRepairKeepsTheReadingParallel() {
+        val leaked = StudyMeshRealization("သွား{v}တယ်", reading = "thwa{v}te")
+        val repaired = leaked.withoutStemLeak("သွား", "thwa")
+        assertEquals("{v}တယ်", repaired.template)
+        assertEquals("{v}te", repaired.reading)
+        assertEquals(leaked, leaked.withoutStemLeak("စား", "sa"))
+        assertEquals(leaked, leaked.withoutStemLeak(""))
+    }
+
+    @Test
+    fun anAuxiliaryThatSpellsAVerbIsNotALeak() {
+        val base = StudyMeshFixtures.english()
+        val engine = StudyMeshEngine(
+            base.copy(
+                lexicon = base.lexicon +
+                    StudyMeshWord("do", "do", null, "do", StudyMeshRole.VERB, StudyMeshWordSource.GENERATED),
+            ),
+        )
+        assertEquals("I do not do.", engine.surface(StudyMeshSlots(subject = "i", verb = "do", neg = true)))
     }
 
     @Test
@@ -1102,10 +1510,214 @@ class StudyMeshEngineTest {
     }
 
     @Test
+    fun seedsAreKeyedBySentenceSoAReusedIdNeverDropsOne() {
+        val world = StudyMeshFixtures.studyTextOnly()
+        val first = world.seeds.first()
+        val second = first.copy(raw = "Another sentence.", sentenceIndex = first.sentenceIndex + 1)
+        val merged = mergeStudyMeshWorlds(world.copy(seeds = listOf(first)), world.copy(seeds = listOf(second)))
+
+        assertEquals(listOf(first.sentenceIndex, second.sentenceIndex), merged.seeds.map { it.sentenceIndex })
+        assertEquals(second.raw, merged.seeds.last().raw)
+
+        val again = mergeStudyMeshWorlds(merged, world.copy(seeds = listOf(second.copy(raw = "Ignored."))))
+        assertEquals(merged.seeds, again.seeds)
+    }
+
+    @Test
+    fun aSecondOccurrenceOfASlotRoleKeepsTheWordTheSeedPutThere() {
+        val world = StudyMeshFixtures.vietnameseTwoObjects()
+        val engine = StudyMeshEngine(world)
+        val seed = world.seeds.first()
+        assertEquals(seed.raw, engine.surface(seed.slots))
+        assertEquals(
+            "Anh luôn ở nhà bên cạnh em.",
+            engine.surface(seed.slots.copy(objectSlot = "nha")),
+        )
+    }
+
+    @Test
+    fun twoVerbChunksNeverBothRenderTheSlotVerb() {
+        val world = StudyMeshFixtures.burmeseTwoVerbs()
+        val seed = world.seeds.first()
+        assertEquals(seed.raw, StudyMeshEngine(world).surface(seed.slots))
+    }
+
+    @Test
+    fun degreeAndFinalParticlesSurviveComposition() {
+        val world = StudyMeshFixtures.vietnameseParticles()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { seed -> assertEquals(seed.raw, engine.surface(seed.slots)) }
+        assertEquals("Đừng lo lắng quá nhé.", engine.surface(world.seeds.first().slots))
+    }
+
+    @Test
+    fun aSeedUsesItsOwnFrameWhenAnotherSeedSharesItsRoles() {
+        val world = StudyMeshFixtures.vietnameseParticles()
+        val engine = StudyMeshEngine(world)
+        assertEquals(2, world.seeds.size)
+        assertEquals(world.seeds.map { it.raw }, world.seeds.map { engine.surface(it.slots) })
+    }
+
+    @Test
+    fun readingSeparatesPiecesEvenInAnUnspacedScript() {
+        val world = StudyMeshFixtures.burmeseTwoVerbs()
+        val engine = StudyMeshEngine(world)
+        assertEquals("be kephi thwa male yweche ne", engine.reading(world.seeds.first().slots))
+    }
+
+    @Test
+    fun glossKeepsTheSpaceAroundASlash() {
+        val world = StudyMeshFixtures.burmeseTwoVerbs()
+        val bare = world.copy(seeds = world.seeds.map { it.copy(gloss = "") })
+        assertEquals("Which coffee go / leave.", StudyMeshEngine(bare).gloss(bare.seeds.first().slots))
+    }
+
+    @Test
     fun aWorldWrittenBeforeTheSchemaFieldIsRecognizableAsStale() {
         val current = StudyMeshFixtures.burmese()
         assertEquals(STUDY_MESH_SCHEMA_VERSION, current.schemaVersion)
         assertEquals(0, StudyMeshWorld().schemaVersion)
         assertEquals(STUDY_MESH_SCHEMA_VERSION, mergeStudyMeshWorlds(StudyMeshWorld(), current).schemaVersion)
+    }
+
+    @Test
+    fun anEndingLearnedOnOneCitationFormNeverReachesAnother() {
+        val world = StudyMeshFixtures.russian()
+        val engine = StudyMeshEngine(world)
+        world.seeds.forEach { assertEquals(it.raw, engine.surface(it.slots)) }
+
+        val base = world.seeds.first().slots
+        val swapped = base.copy(verb = "priti")
+        assertEquals("Я прийти.", engine.surface(swapped), "the citation form is the honest fallback, never пришёлу")
+        assertTrue(
+            engine.getTweaks(base).first { it.key == "verb" }.tweaks
+                .none { !it.selected && it.apply(base).verb == "priti" },
+            "a verb with no form for this bundle must not be offered",
+        )
+    }
+
+    @Test
+    fun polarityOnlyCellsWrapTheFormTheMoodAlreadyResolved() {
+        val world = StudyMeshFixtures.russian()
+        val engine = StudyMeshEngine(world)
+        val base = world.seeds.first().slots
+        assertEquals("Я не хочу.", engine.surface(base.copy(neg = true)))
+        assertEquals("Я не хотел.", engine.surface(base.copy(neg = true, mood = StudyMeshMood.PAST)))
+        assertEquals(
+            "Я не пришёл.",
+            engine.surface(world.seeds[1].slots.copy(neg = true)),
+            "a per-lexeme whole form still wins outright; the modifier wraps it",
+        )
+        val negated = engine.render(base.copy(neg = true))
+        assertEquals(listOf("не"), negated.filter { it.verbMarker }.map { it.text })
+        assertEquals("хочу", negated.single { it.role == StudyMeshRole.VERB }.text)
+    }
+
+    @Test
+    fun wholeFormsPerLexemeCarryALanguageThatMutatesItsCitationForm() {
+        val world = StudyMeshFixtures.japaneseCitation()
+        val engine = StudyMeshEngine(world)
+        val base = world.seeds.first().slots
+        assertEquals("私は食べます。", engine.surface(base))
+        assertEquals("私は飲みます。", engine.surface(base.copy(verb = "nomu")))
+        assertEquals("私は食べません。", engine.surface(base.copy(neg = true)))
+        assertEquals("私は飲みません。", engine.surface(base.copy(verb = "nomu", neg = true)))
+        assertEquals(
+            "私は行く。",
+            engine.surface(base.copy(verb = "iku")),
+            "an unrecorded verb must not borrow ます onto its dictionary form",
+        )
+        assertTrue(
+            engine.getTweaks(base).first { it.key == "verb" }.tweaks
+                .none { !it.selected && it.apply(base).verb == "iku" },
+        )
+    }
+
+    @Test
+    fun aRegularEndingSurvivesWhenTheLanguageKeepsItsCitationForm() {
+        val base = english.seeds.first().slots
+        assertEquals("She eats rice.", english.surface(base.copy(subject = "she")))
+        assertEquals(
+            "She sleeps.",
+            english.surface(StudyMeshSlots(subject = "she", verb = "sleep")),
+            "a generated verb keeps the fused ending: suppletion elsewhere must not drop it",
+        )
+    }
+
+    @Test
+    fun aTiedNounIsItsOwnChunkSoNegationReachesTheVerbAlone() {
+        val split = StudyMeshFixtures.burmeseCompound(split = true)
+        val engine = StudyMeshEngine(split)
+        val base = split.seeds.first().slots
+        assertEquals("ကျွန်တော် ခရီးထွက်တယ်။", engine.surface(base))
+        assertEquals("ကျွန်တော် ခရီးမထွက်ဘူး။", engine.surface(base.copy(neg = true)))
+
+        val fused = StudyMeshFixtures.burmeseCompound(split = false)
+        assertEquals(
+            "ကျွန်တော် မခရီးထွက်ဘူး။",
+            StudyMeshEngine(fused).surface(fused.seeds.first().slots.copy(neg = true)),
+            "the same engine on a coarser lexicon reproduces the defect: this is granularity, not a language branch",
+        )
+    }
+
+    @Test
+    fun anEmbeddedSeedIsShownAsWrittenAndNeverDegraded() {
+        val world = StudyMeshFixtures.russianEmbedded()
+        val engine = StudyMeshEngine(world)
+        val seed = world.seeds.first()
+        assertEquals(seed.raw, engine.surface(seed.slots))
+        assertTrue(engine.getTweaks(seed.slots).isEmpty(), "swapping a slot would silently drop the clause")
+        assertEquals(seed.gloss, engine.gloss(seed.slots))
+        assertTrue(engine.glossComplete(seed.slots))
+
+        val bare = world.copy(seeds = world.seeds.map { it.copy(gloss = "") })
+        assertTrue(
+            !StudyMeshEngine(bare).glossComplete(seed.slots),
+            "without the recorded translation the slot gloss cannot say the subordinate clause",
+        )
+
+        val two = StudyMeshFixtures.burmeseTwoVerbs()
+        assertTrue(
+            StudyMeshEngine(two).getTweaks(two.seeds.first().slots).isNotEmpty(),
+            "two verb chunks alone are not embedding",
+        )
+    }
+
+    @Test
+    fun aValidatorRejectionRemovesExactlyThatChip() {
+        val world = StudyMeshFixtures.burmese()
+        val engine = StudyMeshEngine(world)
+        val base = world.seeds.first().slots
+        val before = engine.getTweaks(base).flatMap { it.tweaks }.filter { !it.selected }
+        val target = before.first()
+        val rejected = studyMeshStateKey(target.apply(base))
+
+        val pruned = StudyMeshEngine(world.copy(unnaturalKeys = listOf(rejected)))
+        val after = pruned.getTweaks(base).flatMap { it.tweaks }.filter { !it.selected }
+        assertEquals(before.size - 1, after.size)
+        assertTrue(after.none { studyMeshStateKey(it.apply(base)) == rejected })
+        assertEquals(
+            listOf(rejected),
+            mergeStudyMeshWorlds(world, world.copy(unnaturalKeys = listOf(rejected))).unnaturalKeys,
+        )
+    }
+
+    @Test
+    fun glossCompletenessFollowsWhatTheSpecimenShows() {
+        assertTrue(english.glossComplete(english.seeds.first().slots))
+        assertTrue(burmese.glossComplete(burmese.seeds.first().slots.copy(neg = true)))
+        val past = burmese.seeds.first().slots.copy(mood = StudyMeshMood.PAST)
+        assertTrue(burmese.glossComplete(past))
+
+        val world = StudyMeshFixtures.burmese()
+        val stripped = world.copy(
+            seeds = world.seeds.map { it.copy(gloss = "") },
+            grammar = world.grammar.map { it.copy(glossCells = emptyList()) },
+            paradigm = world.paradigm.copy(glossCells = emptyList()),
+        )
+        assertTrue(
+            !StudyMeshEngine(stripped).glossComplete(past),
+            "nothing carries the past, so the dictionary phrase would read as present",
+        )
     }
 }
