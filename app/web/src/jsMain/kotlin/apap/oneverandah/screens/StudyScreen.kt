@@ -79,13 +79,13 @@ import apap.oneverandah.api.StudyStoryCharacter
 import apap.oneverandah.api.StudyToken
 import apap.oneverandah.api.StudyTokenStatus
 import apap.oneverandah.api.StudyWordPlaygroundRequest
-import apap.oneverandah.api.StudyWriteCheckRequest
 import apap.oneverandah.api.StudyWordPlaygroundResponse
 import apap.oneverandah.components.BottomDialog
 import apap.oneverandah.components.ChatInput
 import apap.oneverandah.components.MaterialSymbol
 import apap.oneverandah.components.Scaffold
 import apap.oneverandah.i18n.Localization
+import apap.oneverandah.i18n.StudyEmphasisStrings
 import apap.oneverandah.i18n.UiStrings
 import apap.oneverandah.model.Language
 import apap.oneverandah.state.FullscreenStore
@@ -1884,6 +1884,14 @@ internal fun shouldShowGroupsLoading(session: StudySessionResponse, retrying: Bo
 internal fun shouldShowStructuresLoading(session: StudySessionResponse, retrying: Boolean): Boolean =
     session.structures == null && (retrying || !session.structuresFailed)
 
+/** Language name in the UI language via Intl.DisplayNames; falls back to the English menu name. */
+internal fun studyLanguageDisplayName(tag: String, uiLanguageTag: String): String {
+    val fallback = Language.entries.firstOrNull { it.tag == tag }?.displayName ?: tag
+    val displayName = js(
+        "(function (locales, tag) { try { return new Intl.DisplayNames(locales, { type: 'language' }).of(tag); } catch (e) { return null; } })",
+    )
+    return (displayName(arrayOf(uiLanguageTag), tag) as? String)?.takeIf { it.isNotBlank() } ?: fallback
+}
 
 @Composable
 private fun StudySessionsList(
@@ -1906,6 +1914,7 @@ private fun StudySessionsList(
 ) {
     var draft by remember { mutableStateOf("") }
     var exact by remember { mutableStateOf(false) }
+    var focusNonce by remember { mutableStateOf(0) }
     var pendingRemove by remember { mutableStateOf<SavedStudySessionSummary?>(null) }
     var filter by remember { mutableStateOf(StudySessionsFilter.ALL) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -1923,6 +1932,22 @@ private fun StudySessionsList(
         P(attrs = { classes(Styles.homePrompt, Styles.homePromptLarge) }) {
             Text(strings.studyPrompt)
         }
+        if (draft.isBlank() && searchLanguageTags.isNotEmpty()) {
+            Div(attrs = { classes(Styles.studyLanguageBubbles) }) {
+                searchLanguageTags.forEach { tag ->
+                    val name = studyLanguageDisplayName(tag, Localization.language.tag)
+                    Button(attrs = {
+                        classes(Styles.chip)
+                        attr("type", "button")
+                        onClick {
+                            draft = strings.studyLanguageStarter(name)
+                            exact = false
+                            focusNonce += 1
+                        }
+                    }) { Text(strings.studyLanguageBubble(name)) }
+                }
+            }
+        }
         ChatInput(
             value = draft,
             onValueChange = { draft = it },
@@ -1935,17 +1960,21 @@ private fun StudySessionsList(
             placeholder = strings.chatStudySessionsPlaceholder,
             multiline = true,
             autoFocus = true,
+            focusNonce = focusNonce,
         )
-        Label(attrs = { classes(Styles.studyExactRow) }) {
-            Input(type = InputType.Checkbox) {
-                if (exact) attr("checked", "true")
-                attr("aria-label", strings.chatStudyExactToggle)
-                onChange {
-                    val el = it.nativeEvent.target as? HTMLInputElement
-                    exact = el?.checked == true
+        Div(attrs = { classes(Styles.studyExactRow) }) {
+            Label(attrs = { classes(Styles.studyExactLabel) }) {
+                Input(type = InputType.Checkbox) {
+                    if (exact) attr("checked", "true")
+                    attr("aria-label", strings.chatStudyExactToggle)
+                    onChange {
+                        val el = it.nativeEvent.target as? HTMLInputElement
+                        exact = el?.checked == true
+                    }
                 }
+                Text(strings.chatStudyExactToggle)
             }
-            Text(strings.chatStudyExactToggle)
+            Span(attrs = { classes(Styles.studyInputHint) }) { Text(strings.studyInputHint) }
         }
         Div(attrs = { classes(Styles.studyModeTabs) }) {
             Button(attrs = {
@@ -3288,6 +3317,18 @@ private fun StudySessionContent(
                 onPlaySentence = { sentenceIndex ->
                     sentenceAudio["sentence-$sentenceIndex"]?.url?.let(::playAudio)
                 },
+                onPlayWords = { words ->
+                    val urls = words.mapNotNull { word ->
+                        val tokenKey = "token-${word.sentenceIndex}-${word.tokenIndex}"
+                        tokenAudio[tokenKey] ?: runCatching {
+                            loadStudySpeechDataUrl(SpeechRequest(word.token.text, session.textLanguageTag))
+                        }.getOrNull()?.also { tokenAudio[tokenKey] = it }
+                    }
+                    if (urls.isNotEmpty()) {
+                        playAudioSequence(urls)
+                        awaitStudyAudioPlayback()
+                    }
+                },
             )
             StudySessionMode.WORDS -> {
                 StudyWordsTab(
@@ -3398,6 +3439,21 @@ private fun StudySessionContent(
                     },
                 )
             }
+            StudySessionMode.EXPLORE -> {
+                StudyExploreTab(
+                    session = session,
+                    anyLoading = anyLoading,
+                    strings = strings,
+                    onSpeak = { text ->
+                        val url = runCatching {
+                            loadStudySpeechDataUrl(SpeechRequest(text, session.textLanguageTag))
+                        }.getOrNull() ?: return@StudyExploreTab
+                        // The dot field cancels this call when the pointer moves on; a late clip must not play.
+                        if (!currentCoroutineContext().isActive) return@StudyExploreTab
+                        playAudio(url, restart = true)
+                    },
+                )
+            }
             StudySessionMode.READ -> {
                 val readClipUrls = speechItems.mapNotNull { (key, _) -> sentenceAudio[key]?.url }
                 val readAudioReady = speechItems.isNotEmpty() && readClipUrls.size == speechItems.size
@@ -3471,24 +3527,18 @@ private fun StudySessionContent(
                 }
             }
             StudySessionMode.WRITE -> {
+                val writeSentences = remember(session) { studyWriteSortedSentences(session) }
                 Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatWriteHint) }
-                session.sentences.forEachIndexed { sentenceIndex, sentence ->
+                StudyWriteKeyboardPractice(
+                    sentences = writeSentences,
+                    strings = strings,
+                    autoFocus = mode != StudySessionMode.ALL,
+                )
+                writeSentences.forEach { sentenceText ->
                     StudyWriteSentenceCard(
-                        sentenceIndex = sentenceIndex,
-                        sentenceText = sentence.text,
+                        sentenceText = sentenceText,
                         textLanguageTag = session.textLanguageTag,
                         strings = strings,
-                        autoFocus = mode != StudySessionMode.ALL,
-                    )
-                }
-                // Example sentences from the main sentence dissection.
-                collectExpressPracticeSentences(session).forEachIndexed { exampleIndex, example ->
-                    StudyWriteSentenceCard(
-                        sentenceIndex = session.sentences.size + exampleIndex,
-                        sentenceText = example.text,
-                        textLanguageTag = session.textLanguageTag,
-                        strings = strings,
-                        autoFocus = false,
                     )
                 }
             }
@@ -3611,7 +3661,7 @@ internal fun StudySentenceVisual(
 internal enum class StudySessionMode {
     ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, STRUCTURES, GARDEN, SCENES, READ, IDENTIFY,
     LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, CHECK, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
-    WALK, MESH, PAIRS,
+    WALK, MESH, PAIRS, EXPLORE,
 }
 
 internal enum class StudySessionTabGroup { START, EXPOSURE, PRACTICE, CHALLENGE, FINISH, TOOLS }
@@ -3686,6 +3736,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.SCENES,
             StudySessionMode.MESH,
             StudySessionMode.PAIRS,
+            StudySessionMode.EXPLORE,
         ),
     ),
     StudySessionModeGroup(
@@ -4724,6 +4775,41 @@ internal fun studyEmphasisUpcomingWords(
     return (1..lookahead).map { offset -> words[(current + offset).mod(words.size)] }
 }
 
+internal enum class StudyEmphasisSpeakMode { SENTENCE, SURROUNDING, BEFORE, AFTER, NONE }
+
+internal fun StudyEmphasisStrings.speakModeOption(mode: StudyEmphasisSpeakMode): String = when (mode) {
+    StudyEmphasisSpeakMode.SENTENCE -> speakSentence
+    StudyEmphasisSpeakMode.SURROUNDING -> speakSurrounding
+    StudyEmphasisSpeakMode.BEFORE -> speakBefore
+    StudyEmphasisSpeakMode.AFTER -> speakAfter
+    StudyEmphasisSpeakMode.NONE -> speakNone
+}
+
+/** Words played after the emphasized word itself; empty for whole-sentence and silent modes. */
+internal fun studyEmphasisFollowUpWords(
+    session: StudySessionResponse,
+    current: StudyEmphasisWord,
+    mode: StudyEmphasisSpeakMode,
+): List<StudyEmphasisWord> {
+    if (mode == StudyEmphasisSpeakMode.SENTENCE || mode == StudyEmphasisSpeakMode.NONE) return emptyList()
+    val sentence = session.sentences.getOrNull(current.sentenceIndex) ?: return emptyList()
+    val speakable = sentence.tokens.mapIndexedNotNull { tokenIndex, token ->
+        if (token.text.any(Char::isLetterOrDigit)) StudyEmphasisWord(current.sentenceIndex, tokenIndex, token) else null
+    }
+    val position = speakable.indexOfFirst { it.tokenIndex == current.tokenIndex }
+    if (position < 0) return emptyList()
+    return when (mode) {
+        StudyEmphasisSpeakMode.SURROUNDING -> listOfNotNull(
+            speakable.getOrNull(position - 1),
+            speakable[position],
+            speakable.getOrNull(position + 1),
+        )
+        StudyEmphasisSpeakMode.BEFORE -> speakable.subList(0, position + 1)
+        StudyEmphasisSpeakMode.AFTER -> speakable.subList(position, speakable.size)
+        else -> emptyList()
+    }
+}
+
 private fun preloadStudyEmphasisImages(
     urls: Collection<String>,
     holders: MutableMap<String, HTMLImageElement>,
@@ -4753,9 +4839,11 @@ internal fun StudyEmphasisTab(
     shouldAutoPlay: Boolean,
     onPlayToken: (sentenceIndex: Int, tokenIndex: Int, tokenText: String) -> Unit,
     onPlaySentence: (sentenceIndex: Int) -> Unit,
+    onPlayWords: suspend (List<StudyEmphasisWord>) -> Unit = {},
 ) {
     val words = remember(session.text, session.sentences) { studyEmphasisWords(session) }
     var currentIndex by remember(session.text) { mutableStateOf(0) }
+    var speakMode by remember { mutableStateOf(StudyEmphasisSpeakMode.SENTENCE) }
     val hiddenMeanings = remember(session.text) { mutableStateMapOf<String, Boolean>() }
     val current = words.getOrNull(currentIndex.coerceIn(0, (words.size - 1).coerceAtLeast(0)))
     val upcomingWords = studyEmphasisUpcomingWords(words, currentIndex)
@@ -4775,15 +4863,21 @@ internal fun StudyEmphasisTab(
     var replayRequest by remember(session.text) { mutableStateOf(0) }
     var consumedReplayRequest by remember(session.text) { mutableStateOf(0) }
     var continueEnabled by remember(session.text) { mutableStateOf(!shouldAutoPlay) }
-    LaunchedEffect(messageId, current?.sentenceIndex, current?.tokenIndex, shouldAutoPlay, replayRequest) {
+    LaunchedEffect(messageId, current?.sentenceIndex, current?.tokenIndex, shouldAutoPlay, replayRequest, speakMode) {
         val manuallyRequested = replayRequest != consumedReplayRequest
         consumedReplayRequest = replayRequest
         if ((shouldAutoPlay || manuallyRequested) && current != null) {
             continueEnabled = false
             onPlayToken(current.sentenceIndex, current.tokenIndex, current.token.text)
             awaitStudyAudioPlayback()
-            onPlaySentence(current.sentenceIndex)
-            awaitStudyAudioPlayback()
+            when (speakMode) {
+                StudyEmphasisSpeakMode.SENTENCE -> {
+                    onPlaySentence(current.sentenceIndex)
+                    awaitStudyAudioPlayback()
+                }
+                StudyEmphasisSpeakMode.NONE -> Unit
+                else -> onPlayWords(studyEmphasisFollowUpWords(session, current, speakMode))
+            }
             delay(2_000)
             continueEnabled = true
         } else {
@@ -4825,6 +4919,20 @@ internal fun StudyEmphasisTab(
         }
     }) {
         Span(attrs = { classes(Styles.studySessionHint) }) { Text(strings.chatEmphasis.hint) }
+        Select(attrs = {
+            classes(Styles.studyEmphasisSpeakMode)
+            attr("aria-label", strings.chatEmphasis.speakModeLabel)
+            onChange { event ->
+                val value = (event.nativeEvent.target as? HTMLSelectElement)?.value ?: return@onChange
+                speakMode = StudyEmphasisSpeakMode.entries.firstOrNull { it.name == value } ?: return@onChange
+            }
+        }) {
+            StudyEmphasisSpeakMode.entries.forEach { mode ->
+                Option(mode.name, attrs = { if (mode == speakMode) selected() }) {
+                    Text(strings.chatEmphasis.speakModeOption(mode))
+                }
+            }
+        }
         if (current == null) {
             Div(attrs = { classes(Styles.studyPreparingMeanings) }) {
                 MaterialSymbol("progress_activity")
@@ -5132,6 +5240,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.SCENES -> "🗺️"
     StudySessionMode.MESH -> "🕸️"
     StudySessionMode.PAIRS -> "🃏"
+    StudySessionMode.EXPLORE -> "🔭"
     StudySessionMode.STUDY -> "📚"
     StudySessionMode.WORDS -> "🔤"
     StudySessionMode.GROUPS -> "🧩"
@@ -5170,6 +5279,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.SCENES -> strings.chatScenes.tab
         StudySessionMode.MESH -> strings.chatMesh.tab
         StudySessionMode.PAIRS -> strings.chatPairs.tab
+        StudySessionMode.EXPLORE -> strings.chatStudyExplore.tab
         StudySessionMode.STUDY -> strings.chatStudyTab
         StudySessionMode.WORDS -> strings.chatWordsTab
         StudySessionMode.GROUPS -> strings.chatGroups.tab
@@ -5209,6 +5319,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.SCENES -> strings.chatReadSkill
     StudySessionMode.MESH -> strings.chatReadSkill
     StudySessionMode.PAIRS -> strings.chatPairsSkill
+    StudySessionMode.EXPLORE -> strings.chatStudyExploreSkill
     StudySessionMode.STUDY -> strings.chatStudySkill
     StudySessionMode.WORDS -> strings.chatWordsSkill
     StudySessionMode.GROUPS -> strings.chatWordsSkill
@@ -6809,13 +6920,6 @@ private fun StudyStoryVisual(
             }
         }
     }
-}
-
-/** Compares learner input to a study sentence after light whitespace normalization. */
-internal fun studyWriteMatches(expected: String, actual: String): Boolean {
-    fun normalize(value: String): String =
-        value.trim().replace(Regex("\\s+"), " ")
-    return normalize(expected) == normalize(actual)
 }
 
 /**
@@ -8482,104 +8586,6 @@ private fun StudyPracticeHintVisibilityButton(
     }) {
         MaterialSymbol(if (hintsVisible) "visibility_off" else "lightbulb")
         Text(label)
-    }
-}
-
-@Composable
-private fun StudyWriteSentenceCard(
-    sentenceIndex: Int,
-    sentenceText: String,
-    textLanguageTag: String,
-    strings: UiStrings,
-    autoFocus: Boolean,
-) {
-    val scope = rememberCoroutineScope()
-    val languageTag = Localization.language.tag
-    var draft by remember(sentenceText) { mutableStateOf("") }
-    var correct by remember(sentenceText) { mutableStateOf(false) }
-    var checking by remember(sentenceText) { mutableStateOf(false) }
-    var feedback by remember(sentenceText) { mutableStateOf<String?>(null) }
-
-    fun check(value: String?) {
-        val candidate = value?.trim().orEmpty()
-        if (candidate.isEmpty() || checking) return
-        if (studyWriteMatches(sentenceText, candidate)) {
-            correct = true
-            draft = sentenceText
-            feedback = null
-            checking = false
-            return
-        }
-        correct = false
-        draft = candidate
-        feedback = null
-        checking = true
-        scope.launch {
-            runCatching {
-                ChatApi.studyWriteCheck(
-                    StudyWriteCheckRequest(
-                        expected = sentenceText,
-                        attempt = candidate,
-                        textLanguageTag = textLanguageTag,
-                        languageTag = languageTag,
-                    ),
-                )
-            }.onSuccess { response ->
-                if (response.correct || studyWriteMatches(sentenceText, candidate)) {
-                    correct = true
-                    draft = sentenceText
-                    feedback = null
-                } else {
-                    feedback = response.feedback.trim().takeIf { it.isNotEmpty() }
-                        ?: strings.chatWriteFeedbackError
-                }
-            }.onFailure {
-                feedback = strings.chatWriteFeedbackError
-            }
-            checking = false
-        }
-    }
-
-    Div(attrs = { classes(Styles.studyWriteBlock) }) {
-        P(attrs = { classes(Styles.studyWritePrompt) }) { Text(sentenceText) }
-        if (correct) {
-            Div(attrs = {
-                classes(Styles.studyWriteCorrect)
-                attr("role", "status")
-            }) {
-                MaterialSymbol("check_circle")
-                Span { Text(strings.chatWriteCorrect) }
-            }
-        } else {
-            ChatInput(
-                value = draft,
-                onValueChange = {
-                    draft = it
-                    if (feedback != null) feedback = null
-                },
-                onSend = { check(it) },
-                placeholder = strings.chatWritePlaceholder,
-                languageTag = textLanguageTag,
-                multiline = sentenceText.length > 48,
-                autoFocus = sentenceIndex == 0 && autoFocus,
-            )
-            if (checking) {
-                Div(attrs = {
-                    classes(Styles.studyWriteChecking)
-                    attr("role", "status")
-                }) {
-                    MaterialSymbol("progress_activity")
-                    Span { Text(strings.chatWriteChecking) }
-                }
-            } else {
-                feedback?.let { message ->
-                    P(attrs = {
-                        classes(Styles.studyWriteFeedback)
-                        attr("role", "status")
-                    }) { Text(message) }
-                }
-            }
-        }
     }
 }
 

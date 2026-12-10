@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.promise
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLSelectElement
+import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.KeyboardEventInit
 import kotlin.test.Test
@@ -186,6 +188,94 @@ class StudyEmphasisTabTest {
             assertEquals("I", emphasizedWord(element))
             assertNull(meaningLine(element))
             assertNotNull(element.querySelector(".${Styles.studyPracticeRevealButton}"))
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `follow-up words cover surrounding before and after modes`() {
+        val session = session()
+        val like = studyEmphasisWords(session).first { it.token.text == "like" }
+        assertEquals(
+            listOf("I", "like", " it"),
+            studyEmphasisFollowUpWords(session, like, StudyEmphasisSpeakMode.SURROUNDING).map { it.token.text },
+        )
+        assertEquals(
+            listOf("I", "like"),
+            studyEmphasisFollowUpWords(session, like, StudyEmphasisSpeakMode.BEFORE).map { it.token.text },
+        )
+        assertEquals(
+            listOf("like", " it"),
+            studyEmphasisFollowUpWords(session, like, StudyEmphasisSpeakMode.AFTER).map { it.token.text },
+        )
+        assertTrue(studyEmphasisFollowUpWords(session, like, StudyEmphasisSpeakMode.SENTENCE).isEmpty())
+        assertTrue(studyEmphasisFollowUpWords(session, like, StudyEmphasisSpeakMode.NONE).isEmpty())
+    }
+
+    @Test
+    fun `follow-up words clamp at sentence edges and skip punctuation`() {
+        val session = session()
+        val words = studyEmphasisWords(session)
+        val i = words.first { it.token.text == "I" }
+        assertEquals(
+            listOf("I", "like"),
+            studyEmphasisFollowUpWords(session, i, StudyEmphasisSpeakMode.SURROUNDING).map { it.token.text },
+        )
+        assertEquals(
+            listOf("I"),
+            studyEmphasisFollowUpWords(session, i, StudyEmphasisSpeakMode.BEFORE).map { it.token.text },
+        )
+        val runs = words.first { it.token.text == "runs" }
+        assertEquals(
+            listOf("She", "runs"),
+            studyEmphasisFollowUpWords(session, runs, StudyEmphasisSpeakMode.SURROUNDING).map { it.token.text },
+        )
+        assertEquals(
+            listOf("runs"),
+            studyEmphasisFollowUpWords(session, runs, StudyEmphasisSpeakMode.AFTER).map { it.token.text },
+        )
+        assertEquals(
+            listOf(0, 2),
+            studyEmphasisFollowUpWords(session, runs, StudyEmphasisSpeakMode.BEFORE).map { it.tokenIndex },
+        )
+    }
+
+    @Test
+    fun `speak mode dropdown lists all options and keeps the choice across words`() = MainScope().promise {
+        val element = host()
+        val composition = renderComposable(root = element) {
+            StudyEmphasisTab(
+                session = session(),
+                messageId = null,
+                wordImageFailed = emptyMap(),
+                strings = strings,
+                onRetryWordImage = { _, _ -> },
+                shouldAutoPlay = false,
+                onPlayToken = { _, _, _ -> },
+                onPlaySentence = { },
+            )
+        }
+        try {
+            settle()
+            val select = element.querySelector(".${Styles.studyEmphasisSpeakMode}") as HTMLSelectElement
+            assertEquals(5, select.options.length)
+            assertEquals("SENTENCE", select.value)
+            assertEquals(strings.chatEmphasis.speakSentence, select.options.item(0)?.textContent)
+            assertEquals(strings.chatEmphasis.speakSurrounding, select.options.item(1)?.textContent)
+            assertEquals(strings.chatEmphasis.speakBefore, select.options.item(2)?.textContent)
+            assertEquals(strings.chatEmphasis.speakAfter, select.options.item(3)?.textContent)
+            assertEquals(strings.chatEmphasis.speakNone, select.options.item(4)?.textContent)
+            select.value = "BEFORE"
+            select.dispatchEvent(Event("change"))
+            settle()
+            assertEquals("BEFORE", select.value)
+            pressKey("ArrowRight")
+            settle()
+            assertEquals("like", emphasizedWord(element))
+            val selectAfter = element.querySelector(".${Styles.studyEmphasisSpeakMode}") as HTMLSelectElement
+            assertEquals("BEFORE", selectAfter.value)
         } finally {
             composition.dispose()
             element.remove()

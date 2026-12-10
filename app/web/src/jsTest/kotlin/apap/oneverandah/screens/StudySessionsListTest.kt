@@ -236,6 +236,21 @@ class StudySessionsListTest {
     }
 
     @Test
+    fun `language display name follows the UI language`() {
+        assertEquals("Burmese", studyLanguageDisplayName("my", "en"))
+        assertEquals("Russian", studyLanguageDisplayName("ru", "en"))
+        assertEquals("Miến Điện", studyLanguageDisplayName("my", "vi"))
+        assertEquals("Birmanisch", studyLanguageDisplayName("my", "de"))
+        assertEquals("бирманский", studyLanguageDisplayName("my", "ru"))
+    }
+
+    @Test
+    fun `language display name resolves tags outside the UI enum and falls back for invalid ones`() {
+        assertEquals("Thai", studyLanguageDisplayName("th", "en"))
+        assertEquals("123", studyLanguageDisplayName("123", "en"))
+    }
+
+    @Test
     fun `study session path is shareable by id`() {
         assertEquals("/study/abc-123", studySessionPath("abc-123"))
         assertEquals("/study/abc-123", studySessionPath(" abc-123 "))

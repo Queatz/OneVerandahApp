@@ -54,6 +54,16 @@ internal data class StudyRecallProgress(
 internal const val STUDY_RECALL_WORD_REPETITIONS = 3
 internal const val STUDY_RECALL_WORD_TIME_MS = 10_000
 internal const val STUDY_RECALL_PHRASE_TIME_MS = 30_000
+internal const val STUDY_RECALL_CUE_INTRO_MS = 1_500
+
+internal fun studyRecallIntroCueCount(
+    kind: StudyRecallCardKind,
+    hasImage: Boolean,
+    hasEmojis: Boolean,
+): Int = when (kind) {
+    StudyRecallCardKind.WORD -> 1 + (if (hasImage) 1 else 0) + (if (hasEmojis) 1 else 0)
+    StudyRecallCardKind.PHRASE -> 0
+}
 
 internal fun buildStudyRecallDeck(
     vocabulary: List<StudyVocabularyRow>,
@@ -151,12 +161,31 @@ internal fun StudyRecallTab(
     val latestFullscreen by rememberUpdatedState(isFullscreen)
     val latestElement by rememberUpdatedState(recallElement)
     val currentCard = deck.getOrNull(progress.cardIndex)
+    val currentImageUrl = currentCard?.takeIf { it.kind == StudyRecallCardKind.WORD }?.let { card ->
+        card.sentenceIndex?.let { sentenceIndex ->
+            card.tokenIndex?.let { tokenIndex ->
+                session.sentences.getOrNull(sentenceIndex)?.tokens?.getOrNull(tokenIndex)?.imageUrl
+            }
+        }
+    }?.takeIf(String::isNotBlank)
+    val currentEmojis = currentCard?.takeIf { it.kind == StudyRecallCardKind.WORD }
+        ?.let { session.wordEmojisFor(it.answer) } ?: emptyList()
+    val introCueCount = currentCard?.let {
+        studyRecallIntroCueCount(it.kind, hasImage = currentImageUrl != null, hasEmojis = currentEmojis.isNotEmpty())
+    } ?: 0
+    var shownCues by remember(session.text, deck, shuffleNonce) { mutableStateOf(0) }
     val recallStrings = strings.chatAdventure.recall
     val hasPendingWords = session.sentences.any { sentence -> sentence.tokens.any { it.status == StudyTokenStatus.PENDING } }
 
     LaunchedEffect(progress.phase, progress.cardIndex, deck) {
         if (progress.phase != StudyRecallPhase.PROMPT) return@LaunchedEffect
         val card = currentCard ?: return@LaunchedEffect
+        remainingMs = 0
+        shownCues = 0
+        repeat(introCueCount) { index ->
+            shownCues = index + 1
+            delay(STUDY_RECALL_CUE_INTRO_MS.toLong())
+        }
         remainingMs = studyRecallTimeLimitMs(card.kind)
         while (remainingMs > 0) {
             delay(100)
@@ -267,29 +296,32 @@ internal fun StudyRecallTab(
                         P(attrs = { classes(Styles.studyRecallPrompt) }) {
                             Text(if (card.kind == StudyRecallCardKind.WORD) recallStrings.wordHint else recallStrings.phraseHint)
                         }
+                        val showAllCues = progress.phase == StudyRecallPhase.REVEAL
                         if (card.kind == StudyRecallCardKind.WORD) {
-                            card.sentenceIndex?.let { sentenceIndex ->
-                                card.tokenIndex?.let { tokenIndex ->
-                                    session.sentences.getOrNull(sentenceIndex)?.tokens?.getOrNull(tokenIndex)?.imageUrl
-                                        ?.takeIf(String::isNotBlank)?.let { imageUrl ->
-                                            Img(src = imageUrl, alt = strings.chatStudyWordImageAlt, attrs = {
-                                                classes(Styles.studyRecallImage)
-                                            })
-                                        }
-                                }
+                            if (currentImageUrl != null && (showAllCues || shownCues >= 1)) {
+                                Img(src = currentImageUrl, alt = strings.chatStudyWordImageAlt, attrs = {
+                                    classes(Styles.studyRecallImage, Styles.studyRecallCueEnter)
+                                })
                             }
-                            val emojis = session.wordEmojisFor(card.answer)
-                            if (emojis.isNotEmpty()) {
+                            val emojiStage = if (currentImageUrl != null) 2 else 1
+                            if (currentEmojis.isNotEmpty() && (showAllCues || shownCues >= emojiStage)) {
                                 Div(attrs = {
-                                    classes(Styles.studyWordEmojiRow)
+                                    classes(Styles.studyWordEmojiRow, Styles.studyRecallCueEnter)
                                     attr("aria-hidden", "true")
-                                }) { Text(emojis.joinToString(" ")) }
+                                }) { Text(currentEmojis.joinToString(" ")) }
                             }
                         }
-                        P(attrs = { classes(Styles.studyRecallSource) }) { Text(card.prompt) }
+                        if (showAllCues || shownCues >= introCueCount) {
+                            P(attrs = {
+                                classes(Styles.studyRecallSource)
+                                if (card.kind == StudyRecallCardKind.WORD) classes(Styles.studyRecallCueEnter)
+                            }) { Text(card.prompt) }
+                        }
                         if (progress.phase == StudyRecallPhase.PROMPT) {
-                            P(attrs = { classes(Styles.studyRecallTimer) }) {
-                                Text(recallStrings.timeLeft((remainingMs + 999) / 1_000))
+                            if (remainingMs > 0) {
+                                P(attrs = { classes(Styles.studyRecallTimer) }) {
+                                    Text(recallStrings.timeLeft((remainingMs + 999) / 1_000))
+                                }
                             }
                             Button(attrs = {
                                 classes(Styles.studyRecallButton)

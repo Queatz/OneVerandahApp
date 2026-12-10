@@ -52,6 +52,16 @@ class StudyRecallLogicTest {
     }
 
     @Test
+    fun `word intro stages cover photo emojis and meaning at one and a half seconds each`() {
+        assertEquals(1_500, STUDY_RECALL_CUE_INTRO_MS)
+        assertEquals(3, studyRecallIntroCueCount(StudyRecallCardKind.WORD, hasImage = true, hasEmojis = true))
+        assertEquals(2, studyRecallIntroCueCount(StudyRecallCardKind.WORD, hasImage = true, hasEmojis = false))
+        assertEquals(2, studyRecallIntroCueCount(StudyRecallCardKind.WORD, hasImage = false, hasEmojis = true))
+        assertEquals(1, studyRecallIntroCueCount(StudyRecallCardKind.WORD, hasImage = false, hasEmojis = false))
+        assertEquals(0, studyRecallIntroCueCount(StudyRecallCardKind.PHRASE, hasImage = false, hasEmojis = false))
+    }
+
+    @Test
     fun `timeout stays on the revealed answer until next advances`() {
         val deckSize = 2
         val prompted = startStudyRecall(StudyRecallProgress())

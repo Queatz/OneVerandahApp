@@ -92,8 +92,28 @@ class LocalizationTest {
             assertTrue(strings.chatGarden.textOnlyMode.isNotBlank())
             assertTrue(strings.chatMesh.building.isNotBlank())
             assertTrue(strings.chatMesh.glossPartial.isNotBlank())
+            assertTrue(strings.chatStudyExplore.tab.isNotBlank())
+            assertTrue(strings.chatStudyExplore.hint.isNotBlank())
+            assertTrue(strings.chatStudyExplore.legendWords.isNotBlank())
+            assertTrue(strings.chatStudyExplore.legendPhrases.isNotBlank())
+            assertTrue(strings.chatStudyExplore.empty.isNotBlank())
+            assertTrue(strings.chatStudyExplore.hiddenDot.isNotBlank())
+            assertTrue(strings.chatStudyExploreSkill.isNotBlank())
+            assertTrue(strings.studyLanguageBubble("X").isNotBlank())
+            assertTrue(strings.studyLanguageStarter("X").isNotBlank())
+            assertTrue(strings.studyInputHint.isNotBlank())
+            assertTrue(strings.chatStudySessionsPlaceholder.isNotBlank())
             assertTrue(flagFor(lang).isNotBlank())
         }
+    }
+
+    @Test
+    fun studyInputStringsGuideTargetLanguage() {
+        val english = stringsFor(Language.ENGLISH)
+        assertEquals("Study Burmese", english.studyLanguageBubble("Burmese"))
+        assertEquals("In Burmese, how do I say…", english.studyLanguageStarter("Burmese"))
+        assertTrue(english.studyInputHint.contains("any language"))
+        assertTrue(english.chatStudySessionsPlaceholder.contains("Burmese"))
     }
 
     @Test

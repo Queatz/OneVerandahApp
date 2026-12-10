@@ -377,6 +377,9 @@ object Styles {
     const val chatBookmarkBtn = "chat-bookmark-btn"
     const val savedPanelBody = "saved-panel-body"
     const val studyExactRow = "study-exact-row"
+    const val studyExactLabel = "study-exact-label"
+    const val studyInputHint = "study-input-hint"
+    const val studyLanguageBubbles = "study-language-bubbles"
     const val savedPanelEmpty = "saved-panel-empty"
     const val savedItem = "saved-item"
     const val savedItemSender = "saved-item-sender"
@@ -464,9 +467,22 @@ object Styles {
     const val studyReadPlay = "study-read-play"
     const val studyWriteBlock = "study-write-block"
     const val studyWritePrompt = "study-write-prompt"
+    const val studyWritePromptDim = "study-write-prompt-dim"
     const val studyWriteCorrect = "study-write-correct"
     const val studyWriteFeedback = "study-write-feedback"
     const val studyWriteChecking = "study-write-checking"
+    const val studyWriteKeyboard = "study-write-keyboard"
+    const val studyWriteThreadStage = "study-write-thread-stage"
+    const val studyWriteThreadViewport = "study-write-thread-viewport"
+    const val studyWriteThreadRow = "study-write-thread-row"
+    const val studyWriteThreadGrapheme = "study-write-thread-grapheme"
+    const val studyWriteThreadTyped = "study-write-thread-typed"
+    const val studyWriteThreadCurrent = "study-write-thread-current"
+    const val studyWriteThreadPending = "study-write-thread-pending"
+    const val studyWriteThreadSpace = "study-write-thread-space"
+    const val studyWriteThreadWrong = "study-write-thread-wrong"
+    const val studyWriteThreadInput = "study-write-thread-input"
+    const val studyWriteThreadDone = "study-write-thread-done"
     const val studyPracticeInputRow = "study-practice-input-row"
     const val studyPracticeRevealButton = "study-practice-reveal-button"
     const val studyPracticeHint = "study-practice-hint"
@@ -511,6 +527,7 @@ object Styles {
     const val studyRecallTimeUp = "study-recall-time-up"
     const val studyRecallProgress = "study-recall-progress"
     const val studyRecallScore = "study-recall-score"
+    const val studyRecallCueEnter = "study-recall-cue-enter"
     const val studyCuesShell = "study-cues-shell"
     const val studyCuesHeader = "study-cues-header"
     const val studyCuesTitle = "study-cues-title"
@@ -552,6 +569,22 @@ object Styles {
     const val studyPairsComplete = "study-pairs-complete"
     const val studyPairsCelebration = "study-pairs-celebration"
     const val studyPairsCompleteText = "study-pairs-complete-text"
+    const val studyExploreShell = "study-explore-shell"
+    const val studyExploreFullscreen = "study-explore-fullscreen"
+    const val studyExploreHeader = "study-explore-header"
+    const val studyExploreTitle = "study-explore-title"
+    const val studyExploreIconButton = "study-explore-icon-button"
+    const val studyExploreLegend = "study-explore-legend"
+    const val studyExploreLegendSwatch = "study-explore-legend-swatch"
+    const val studyExploreField = "study-explore-field"
+    const val studyExploreDot = "study-explore-dot"
+    const val studyExploreDotWord = "study-explore-dot-word"
+    const val studyExploreDotPhrase = "study-explore-dot-phrase"
+    const val studyExploreDotActive = "study-explore-dot-active"
+    const val studyExploreParticle = "study-explore-particle"
+    const val studyExploreParticleEmoji = "study-explore-particle-emoji"
+    const val studyExploreParticleMeaning = "study-explore-particle-meaning"
+    const val studyExploreParticleText = "study-explore-particle-text"
     const val studyVisualizeShell = "study-visualize-shell"
     const val studyVisualizeFullscreen = "study-visualize-fullscreen"
     const val studyVisualizeHeader = "study-visualize-header"
@@ -899,6 +932,7 @@ object Styles {
     const val studyTokenDetailEmojis = "study-token-detail-emojis"
     const val studyWordImage = "study-word-image"
     const val studyWordImagePlaceholder = "study-word-image-placeholder"
+    const val studyEmphasisSpeakMode = "study-emphasis-speak-mode"
     const val studyEmphasisSentence = "study-emphasis-sentence"
     const val studyEmphasisWord = "study-emphasis-word"
     const val studyEmphasisImage = "study-emphasis-image"
@@ -3795,14 +3829,37 @@ object Styles {
             gap: 12px;
             padding-bottom: 8px;
         }
+        .${studyLanguageBubbles} {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .${studyLanguageBubbles} .${chip} {
+            padding: 6px 12px;
+            font-size: 13px;
+        }
         .${studyExactRow} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px 16px;
+            margin-top: -4px;
+            font-size: 14px;
+            color: var(--md-sys-color-on-surface-variant);
+        }
+        .${studyExactLabel} {
             display: flex;
             align-items: center;
             gap: 8px;
-            margin-top: -4px;
             cursor: pointer;
-            font-size: 14px;
-            color: var(--md-sys-color-on-surface-variant);
+        }
+        .${studyInputHint} {
+            margin-left: auto;
+            font-size: 12px;
+            text-align: right;
+            opacity: 0.85;
         }
         .${savedPanelEmpty} {
             display: flex;
@@ -4375,6 +4432,97 @@ object Styles {
             line-height: 1.45;
             font-weight: 600;
         }
+        .${studyWritePromptDim} {
+            opacity: 0.5;
+        }
+        .${studyWriteKeyboard} {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 12px;
+            border-radius: 16px;
+            background: color-mix(in srgb, var(--md-sys-color-primary) 5%, var(--md-sys-color-surface));
+        }
+        .${studyWriteThreadStage} {
+            position: relative;
+            display: flex;
+            align-items: center;
+            height: 92px;
+            overflow: hidden;
+            border-radius: 12px;
+            border: 1px solid var(--md-sys-color-outline);
+            background: var(--md-sys-color-surface);
+        }
+        .${studyWriteThreadViewport} {
+            width: 100%;
+        }
+        .${studyWriteThreadRow} {
+            position: relative;
+            display: inline-flex;
+            flex-wrap: nowrap;
+            white-space: nowrap;
+            transition: transform 120ms ease;
+            will-change: transform;
+        }
+        .${studyWriteThreadGrapheme} {
+            display: inline-block;
+            white-space: pre;
+            font-size: 22px;
+            line-height: 1.5;
+            color: var(--md-sys-color-on-surface);
+        }
+        .${studyWriteThreadTyped} {
+            opacity: 1;
+        }
+        .${studyWriteThreadCurrent} {
+            border-radius: 6px;
+            background: color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
+            animation: study-write-blink 1s ease-in-out infinite;
+        }
+        .${studyWriteThreadPending} {
+            opacity: 0.5;
+        }
+        @keyframes study-write-blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.25; }
+        }
+        .${studyWriteThreadWrong} {
+            position: absolute;
+            top: 6px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--md-sys-color-error);
+            pointer-events: none;
+            animation: study-write-wrong-fade 2s ease forwards;
+        }
+        @keyframes study-write-wrong-fade {
+            0% { opacity: 1; }
+            70% { opacity: 1; }
+            100% { opacity: 0; }
+        }
+        .${studyWriteThreadInput} {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            border: none;
+            background: transparent;
+            opacity: 0;
+            font-size: 22px;
+            cursor: text;
+        }
+        .${studyWriteThreadDone} {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyWriteThreadCurrent} { animation: none; }
+            .${studyWriteThreadRow} { transition: none; }
+        }
         .${studySpeakBlock} {
             display: flex;
             flex-direction: column;
@@ -4594,6 +4742,12 @@ object Styles {
             max-height: 260px;
             object-fit: cover;
             border-radius: 14px;
+        }
+        .${studyRecallCueEnter} {
+            animation: study-cues-enter 520ms cubic-bezier(.2,.8,.25,1) both;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyRecallCueEnter} { animation: none; }
         }
         .${studyRecallPrompt}, .${studyRecallSource}, .${studyRecallAnswer}, .${studyRecallScore} {
             margin: 0;
@@ -4945,6 +5099,143 @@ object Styles {
             0% { transform: scale(0); opacity: 0; }
             60% { transform: scale(1.25); opacity: 1; }
             100% { transform: scale(1); opacity: 1; }
+        }
+        .${studyExploreShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            min-height: 300px;
+            padding: 16px;
+            overflow: hidden;
+            border-radius: 24px;
+            background: radial-gradient(circle at 50% 0%, #4f46e5 0, #18172d 48%, #10111b 100%);
+            color: #fff;
+            box-shadow: 0 16px 42px rgba(8, 8, 20, .28);
+        }
+        .${studyExploreFullscreen} {
+            position: fixed;
+            inset: 0;
+            z-index: 70;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            max-height: 100dvh;
+            min-height: 0;
+            box-sizing: border-box;
+            padding: 14px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+            overflow: auto;
+            border-radius: 0;
+        }
+        .${studyExploreHeader} {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 42px;
+        }
+        .${studyExploreTitle} {
+            flex: 1;
+            font-size: 17px;
+            font-weight: 800;
+            letter-spacing: .03em;
+        }
+        .${studyExploreIconButton} {
+            display: grid;
+            place-items: center;
+            min-width: 40px;
+            min-height: 40px;
+            padding: 0 10px;
+            border: 1px solid rgba(255,255,255,.2);
+            border-radius: 14px;
+            background: rgba(255,255,255,.1);
+            color: #fff;
+            font: inherit;
+            font-size: 20px;
+            cursor: pointer;
+            transition: transform 140ms ease, background 140ms ease;
+        }
+        .${studyExploreIconButton}:active { transform: scale(.94); }
+        .${studyExploreIconButton}:hover { background: rgba(255,255,255,.18); }
+        .${studyExploreShell} .${studySessionHint} { color: rgba(255,255,255,.72); }
+        .${studyExploreLegend} {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: rgba(255,255,255,.75);
+        }
+        .${studyExploreLegendSwatch} {
+            display: inline-block;
+            flex: none;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+        .${studyExploreField} {
+            position: relative;
+            min-height: 420px;
+            overflow: hidden;
+            border-radius: 18px;
+            background: linear-gradient(180deg, #0b1026 0%, #141b3a 55%, #1d2547 100%);
+        }
+        .${studyExploreFullscreen} .${studyExploreField} {
+            flex: 1;
+            min-height: 0;
+        }
+        .${studyExploreDot} {
+            position: absolute;
+            left: 0;
+            top: 0;
+            transform: translate(-50%, -50%);
+            margin: 0;
+            padding: 0;
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            touch-action: manipulation;
+            transition: transform 120ms ease, box-shadow 120ms ease, filter 120ms ease;
+        }
+        .${studyExploreDotWord} {
+            background: hsl(var(--explore-hue, 200), 70%, 62%);
+            box-shadow: 0 0 10px hsla(var(--explore-hue, 200), 70%, 62%, .45);
+        }
+        .${studyExploreDotPhrase} {
+            background: #fff;
+            box-shadow: 0 0 10px rgba(255,255,255,.4);
+        }
+        .${studyExploreDot}:hover { filter: brightness(1.15); }
+        .${studyExploreDot}:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 3px;
+        }
+        .${studyExploreDotActive} {
+            transform: translate(-50%, -50%) scale(1.12);
+            box-shadow: 0 0 22px rgba(255,255,255,.65);
+            filter: brightness(1.2);
+        }
+        .${studyExploreParticle} {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            white-space: nowrap;
+            color: #fff;
+            font-size: 11px;
+            line-height: 1.2;
+            text-shadow: 0 1px 4px rgba(0,0,0,.85);
+            z-index: 1;
+            animation: study-explore-particle-in 160ms ease;
+            transition: opacity 120ms ease, left 120ms ease, top 120ms ease;
+        }
+        .${studyExploreParticleEmoji} { font-size: 16px; }
+        .${studyExploreParticleMeaning} { color: rgba(255,255,255,.82); }
+        .${studyExploreParticleText} { font-size: 12.5px; font-weight: 700; }
+        @keyframes study-explore-particle-in {
+            from { transform: translate(-50%, -50%) scale(.6); }
+            to { transform: translate(-50%, -50%) scale(1); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .${studyExploreDot}, .${studyExploreIconButton} { transition: none; }
+            .${studyExploreParticle} { animation: none; transition: none; }
         }
         button.${studyCuesRevealed}:hover { filter: brightness(1.12); }
         button.${studyCuesRevealed}:active { transform: scale(.97); }
@@ -7929,6 +8220,17 @@ object Styles {
         }
         .${studyWordImagePlaceholder} .${materialSymbols} {
             animation: spin 1.2s linear infinite;
+        }
+        .${studyEmphasisSpeakMode} {
+            flex: 0 0 auto;
+            max-width: 280px;
+            padding: 8px 12px;
+            border: 1px solid var(--md-sys-color-outline);
+            border-radius: 999px;
+            color: var(--md-sys-color-on-surface);
+            background: var(--md-sys-color-surface);
+            font: inherit;
+            font-size: 13px;
         }
         .${studyEmphasisSentence} {
             box-sizing: border-box;
