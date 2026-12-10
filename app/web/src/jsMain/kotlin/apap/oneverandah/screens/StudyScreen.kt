@@ -3387,6 +3387,17 @@ private fun StudySessionContent(
                     },
                 )
             }
+            StudySessionMode.PAIRS -> {
+                StudyPairsTab(
+                    session = session,
+                    anyLoading = anyLoading,
+                    strings = strings,
+                    onPlayToken = { sentenceIndex, tokenIndex, tokenText ->
+                        selectedRef = StudyTokenRef(sentenceIndex, tokenIndex)
+                        playStudyToken(sentenceIndex, tokenIndex, tokenText)
+                    },
+                )
+            }
             StudySessionMode.READ -> {
                 val readClipUrls = speechItems.mapNotNull { (key, _) -> sentenceAudio[key]?.url }
                 val readAudioReady = speechItems.isNotEmpty() && readClipUrls.size == speechItems.size
@@ -3600,7 +3611,7 @@ internal fun StudySentenceVisual(
 internal enum class StudySessionMode {
     ALL, WATCH, QA, TRANSLATION, DESCRIBE, STUDY, STORY, ADVENTURE, WORDS, GROUPS, STRUCTURES, GARDEN, SCENES, READ, IDENTIFY,
     LISTEN, SPEAK, FLUENCY, ACT, RECALL, CUES, CHECK, WRITE, EXPRESS, EMPHASIS, VISUALIZE, BUBBLES, PLAY, TALK, COMPREHEND, TEST,
-    WALK, MESH,
+    WALK, MESH, PAIRS,
 }
 
 internal enum class StudySessionTabGroup { START, EXPOSURE, PRACTICE, CHALLENGE, FINISH, TOOLS }
@@ -3674,6 +3685,7 @@ internal fun studySessionModeGroups(): List<StudySessionModeGroup> = listOf(
             StudySessionMode.IDENTIFY,
             StudySessionMode.SCENES,
             StudySessionMode.MESH,
+            StudySessionMode.PAIRS,
         ),
     ),
     StudySessionModeGroup(
@@ -5119,6 +5131,7 @@ private fun StudySessionMode.tabEmoji(): String = when (this) {
     StudySessionMode.GARDEN -> "🌫️"
     StudySessionMode.SCENES -> "🗺️"
     StudySessionMode.MESH -> "🕸️"
+    StudySessionMode.PAIRS -> "🃏"
     StudySessionMode.STUDY -> "📚"
     StudySessionMode.WORDS -> "🔤"
     StudySessionMode.GROUPS -> "🧩"
@@ -5156,6 +5169,7 @@ private fun StudySessionMode.tabLabel(strings: UiStrings): String {
         StudySessionMode.GARDEN -> strings.chatGarden.tab
         StudySessionMode.SCENES -> strings.chatScenes.tab
         StudySessionMode.MESH -> strings.chatMesh.tab
+        StudySessionMode.PAIRS -> strings.chatPairs.tab
         StudySessionMode.STUDY -> strings.chatStudyTab
         StudySessionMode.WORDS -> strings.chatWordsTab
         StudySessionMode.GROUPS -> strings.chatGroups.tab
@@ -5194,6 +5208,7 @@ private fun StudySessionMode.skillPracticed(strings: UiStrings): String = when (
     StudySessionMode.GARDEN -> strings.chatGardenSkill
     StudySessionMode.SCENES -> strings.chatReadSkill
     StudySessionMode.MESH -> strings.chatReadSkill
+    StudySessionMode.PAIRS -> strings.chatPairsSkill
     StudySessionMode.STUDY -> strings.chatStudySkill
     StudySessionMode.WORDS -> strings.chatWordsSkill
     StudySessionMode.GROUPS -> strings.chatWordsSkill

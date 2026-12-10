@@ -539,6 +539,19 @@ object Styles {
     const val studyCheckMeaningLine = "study-check-meaning-line"
     const val studyCheckContextMeaning = "study-check-context-meaning"
     const val studyCheckNext = "study-check-next"
+    const val studyPairsShell = "study-pairs-shell"
+    const val studyPairsHeader = "study-pairs-header"
+    const val studyPairsTitle = "study-pairs-title"
+    const val studyPairsProgress = "study-pairs-progress"
+    const val studyPairsStage = "study-pairs-stage"
+    const val studyPairsWord = "study-pairs-word"
+    const val studyPairsOptions = "study-pairs-options"
+    const val studyPairsOption = "study-pairs-option"
+    const val studyPairsOptionEmojis = "study-pairs-option-emojis"
+    const val studyPairsOptionWrong = "study-pairs-option-wrong"
+    const val studyPairsComplete = "study-pairs-complete"
+    const val studyPairsCelebration = "study-pairs-celebration"
+    const val studyPairsCompleteText = "study-pairs-complete-text"
     const val studyVisualizeShell = "study-visualize-shell"
     const val studyVisualizeFullscreen = "study-visualize-fullscreen"
     const val studyVisualizeHeader = "study-visualize-header"
@@ -4832,6 +4845,106 @@ object Styles {
         .${studyCheckNext} {
             width: 100%;
             margin-top: 6px;
+        }
+        .${studyPairsShell} {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .${studyPairsHeader} {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .${studyPairsTitle} {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--md-sys-color-on-surface);
+        }
+        .${studyPairsProgress} {
+            font-size: 13px;
+            color: var(--md-sys-color-on-surface-variant);
+        }
+        .${studyPairsStage} {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+        }
+        .${studyPairsWord} {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 160px;
+            min-height: 64px;
+            margin: 0;
+            padding: 10px 22px;
+            border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent);
+            border-radius: 16px;
+            background: var(--md-sys-color-surface-variant);
+            color: var(--md-sys-color-on-surface);
+            font: inherit;
+            font-size: 26px;
+            font-weight: 700;
+            overflow-wrap: anywhere;
+            cursor: pointer;
+        }
+        .${studyPairsWord} .${materialSymbols} { font-size: 28px; }
+        .${studyPairsOptions} {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            width: 100%;
+        }
+        .${studyPairsOption} {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            width: 100%;
+            margin: 0;
+            padding: 12px 16px;
+            border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent);
+            border-radius: 14px;
+            background: var(--md-sys-color-surface-variant);
+            color: var(--md-sys-color-on-surface);
+            font: inherit;
+            font-size: 16px;
+            font-weight: 600;
+            overflow-wrap: anywhere;
+            cursor: pointer;
+        }
+        .${studyPairsOption} .${studyPairsOptionEmojis} {
+            margin: 0;
+            font-size: 20px;
+        }
+        .${studyPairsOptionWrong} {
+            border-color: rgba(251, 113, 133, .95);
+            color: rgba(251, 113, 133, .95);
+        }
+        .${studyPairsComplete} {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+        .${studyPairsComplete} .${chip} { margin-top: 10px; }
+        .${studyPairsCelebration} {
+            font-size: 42px;
+            line-height: 1;
+            animation: study-pairs-pop 700ms cubic-bezier(.2, .9, .3, 1.4);
+        }
+        .${studyPairsCompleteText} {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 700;
+            animation: study-pairs-pop 700ms cubic-bezier(.2, .9, .3, 1.4) 120ms backwards;
+        }
+        @keyframes study-pairs-pop {
+            0% { transform: scale(0); opacity: 0; }
+            60% { transform: scale(1.25); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
         }
         button.${studyCuesRevealed}:hover { filter: brightness(1.12); }
         button.${studyCuesRevealed}:active { transform: scale(.97); }

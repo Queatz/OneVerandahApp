@@ -43,6 +43,7 @@ class StudyStoryTabTest {
                 StudySessionMode.IDENTIFY,
                 StudySessionMode.SCENES,
                 StudySessionMode.MESH,
+                StudySessionMode.PAIRS,
             ),
             groups[1].modes,
         )
