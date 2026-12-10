@@ -4746,9 +4746,9 @@ object Styles {
             gap: 8px;
         }
         .${studyCheckWords} {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: flex-start;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            align-items: start;
             gap: 6px 8px;
         }
         .${studyCheckWord} {
@@ -4756,7 +4756,6 @@ object Styles {
             flex-direction: column;
             align-items: center;
             gap: 6px;
-            width: 160px;
         }
         .${studyCheckBlank} {
             display: inline-flex;
