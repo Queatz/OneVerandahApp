@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import apap.oneverandah.Styles
 import apap.oneverandah.api.StudySessionResponse
 import apap.oneverandah.i18n.UiStrings
+import kotlin.js.Date
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
@@ -41,6 +42,7 @@ internal data class StudyWalkProgress(
     val wordIndex: Int = 0,
     val elapsedMs: Long = 0L,
     val revealed: Boolean = false,
+    val jumpTargetMs: Long? = null,
 )
 
 internal data class StudyWalkTick(
@@ -54,6 +56,10 @@ internal const val STUDY_WALK_EXIT_OFFSET_PERCENT = -100.0
 internal const val STUDY_WALK_TOKEN_SPACING_PERCENT = 50.0
 internal const val STUDY_WALK_SPEED_PERCENT_PER_SECOND = 20.0 / 3.0
 internal const val STUDY_WALK_SPEED_BOOST_MULTIPLIER = 4L
+internal const val STUDY_WALK_JUMP_SPEED_MULTIPLIER = 24L
+internal const val STUDY_WALK_JUMP_EASE_MS = 1_500L
+internal const val STUDY_WALK_JUMP_MIN_MULTIPLIER = 2L
+internal const val STUDY_WALK_TAP_MAX_MS = 250L
 private const val STUDY_WALK_TICK_MS = 40L
 
 internal fun studyWalkStreamTokens(words: List<StudyWalkWord>): List<StudyWalkStreamToken> = buildList {
@@ -99,6 +105,12 @@ internal fun startStudyWalk(progress: StudyWalkProgress, wordCount: Int): StudyW
         progress
     }
 
+internal fun studyWalkJumpSpeedMultiplier(remainingMs: Long): Long {
+    if (remainingMs >= STUDY_WALK_JUMP_EASE_MS) return STUDY_WALK_JUMP_SPEED_MULTIPLIER
+    val eased = STUDY_WALK_JUMP_SPEED_MULTIPLIER * remainingMs.coerceAtLeast(0L) / STUDY_WALK_JUMP_EASE_MS
+    return eased.coerceAtLeast(STUDY_WALK_JUMP_MIN_MULTIPLIER)
+}
+
 internal fun advanceStudyWalk(
     progress: StudyWalkProgress,
     elapsedMs: Long,
@@ -108,7 +120,13 @@ internal fun advanceStudyWalk(
     if (words.isEmpty() || progress.phase !in setOf(StudyWalkPhase.PRACTICE, StudyWalkPhase.CHALLENGE)) {
         return StudyWalkTick(progress)
     }
-    val elapsed = progress.elapsedMs + elapsedMs.coerceAtLeast(0L) * speedMultiplier.coerceAtLeast(1L)
+    val jumpTargetMs = progress.jumpTargetMs
+    val remainingMs = jumpTargetMs?.let { (it - progress.elapsedMs).coerceAtLeast(0L) }
+    val effectiveMultiplier =
+        if (remainingMs != null) studyWalkJumpSpeedMultiplier(remainingMs) else speedMultiplier.coerceAtLeast(1L)
+    val scaledMs = elapsedMs.coerceAtLeast(0L) * effectiveMultiplier
+    val deltaMs = if (remainingMs != null) minOf(scaledMs, remainingMs) else scaledMs
+    val elapsed = progress.elapsedMs + deltaMs
     val stageEndMs = studyWalkStageEndMs(words)
     if (progress.phase == StudyWalkPhase.PRACTICE) {
         val midpointMs = studyWalkWordMidpointMs(words, progress.wordIndex)
@@ -120,6 +138,7 @@ internal fun advanceStudyWalk(
             progress.copy(
                 elapsedMs = elapsed,
                 wordIndex = if (speakWord) progress.wordIndex + 1 else progress.wordIndex,
+                jumpTargetMs = jumpTargetMs?.takeIf { elapsed < it },
             ),
             speakWord,
         )
@@ -134,12 +153,24 @@ internal fun advanceStudyWalk(
                 wordIndex = nextChallengeWordIndex,
                 elapsedMs = nextMidpointMs,
                 revealed = false,
+                jumpTargetMs = null,
             ),
         )
     }
 
     if (elapsed >= stageEndMs) return StudyWalkTick(StudyWalkProgress())
-    return StudyWalkTick(progress.copy(elapsedMs = elapsed))
+    return StudyWalkTick(progress.copy(elapsedMs = elapsed, jumpTargetMs = jumpTargetMs?.takeIf { elapsed < it }))
+}
+
+internal fun jumpStudyWalk(progress: StudyWalkProgress, words: List<StudyWalkWord>): StudyWalkProgress {
+    if (words.isEmpty()) return progress
+    val nextWordIndex = when (progress.phase) {
+        StudyWalkPhase.PRACTICE -> progress.wordIndex
+        StudyWalkPhase.CHALLENGE -> progress.wordIndex + if (progress.revealed) 1 else 0
+        else -> return progress
+    }
+    val targetMs = studyWalkWordMidpointMs(words, nextWordIndex) ?: studyWalkStageEndMs(words)
+    return if (targetMs > progress.elapsedMs) progress.copy(jumpTargetMs = targetMs) else progress
 }
 
 internal fun revealStudyWalkWord(progress: StudyWalkProgress): StudyWalkProgress =
@@ -160,8 +191,8 @@ internal fun StudyWalkTab(
 ) {
     val copy = strings.chatWalk
     val latestOnSpeakWord by rememberUpdatedState(onSpeakWord)
-    var speedingUp by remember(session.text) { mutableStateOf(false) }
-    val latestSpeedingUp by rememberUpdatedState(speedingUp)
+    var pressedAtMs by remember(session.text) { mutableStateOf<Long?>(null) }
+    val latestPressedAtMs by rememberUpdatedState(pressedAtMs)
     var progress by remember(session.text) { mutableStateOf(StudyWalkProgress()) }
     val streamTokens = studyWalkStreamTokens(words)
 
@@ -169,10 +200,24 @@ internal fun StudyWalkTab(
         while (progress.phase == StudyWalkPhase.PRACTICE || progress.phase == StudyWalkPhase.CHALLENGE) {
             delay(STUDY_WALK_TICK_MS)
             val previousIndex = progress.wordIndex
-            val speedMultiplier = if (latestSpeedingUp) STUDY_WALK_SPEED_BOOST_MULTIPLIER else 1L
+            val pressStart = latestPressedAtMs
+            val speedMultiplier =
+                if (pressStart != null && Date.now().toLong() - pressStart >= STUDY_WALK_TAP_MAX_MS) {
+                    STUDY_WALK_SPEED_BOOST_MULTIPLIER
+                } else {
+                    1L
+                }
             val tick = advanceStudyWalk(progress, STUDY_WALK_TICK_MS, words, speedMultiplier)
             progress = tick.progress
             if (tick.speakWord) words.getOrNull(previousIndex)?.let(latestOnSpeakWord)
+        }
+    }
+
+    fun releaseWalkPress() {
+        val pressStart = pressedAtMs
+        pressedAtMs = null
+        if (pressStart != null && Date.now().toLong() - pressStart < STUDY_WALK_TAP_MAX_MS) {
+            progress = jumpStudyWalk(progress, words)
         }
     }
 
@@ -220,12 +265,12 @@ internal fun StudyWalkTab(
                 }) {
                     Div(attrs = {
                         classes(Styles.studyWalkSky)
-                        onMouseDown { speedingUp = true }
-                        onMouseUp { speedingUp = false }
-                        onMouseLeave { speedingUp = false }
-                        onTouchStart { speedingUp = true }
-                        onTouchEnd { speedingUp = false }
-                        onTouchCancel { speedingUp = false }
+                        onMouseDown { pressedAtMs = Date.now().toLong() }
+                        onMouseUp { releaseWalkPress() }
+                        onMouseLeave { pressedAtMs = null }
+                        onTouchStart { pressedAtMs = Date.now().toLong() }
+                        onTouchEnd { releaseWalkPress() }
+                        onTouchCancel { pressedAtMs = null }
                     }) {
                         P(attrs = { classes(Styles.studyWalkStageLabel) }) {
                             Text(if (progress.phase == StudyWalkPhase.PRACTICE) copy.practice else copy.challenge)
@@ -247,15 +292,15 @@ internal fun StudyWalkTab(
                                     if (!isCurrentQuestion || progress.phase != StudyWalkPhase.WAITING) attr("disabled", "")
                                     onMouseDown {
                                         it.stopPropagation()
-                                        speedingUp = false
+                                        pressedAtMs = null
                                     }
                                     onTouchStart {
                                         it.stopPropagation()
-                                        speedingUp = false
+                                        pressedAtMs = null
                                     }
                                     onClick {
                                         it.stopPropagation()
-                                        speedingUp = false
+                                        pressedAtMs = null
                                         if (progress.phase == StudyWalkPhase.WAITING && isCurrentQuestion) {
                                             progress = revealStudyWalkWord(progress)
                                             words.getOrNull(progress.wordIndex)?.let(latestOnSpeakWord)

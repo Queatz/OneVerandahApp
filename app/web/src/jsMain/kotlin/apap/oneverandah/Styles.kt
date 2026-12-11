@@ -10461,6 +10461,7 @@ object Styles {
             letter-spacing: .07em;
             text-transform: uppercase;
             pointer-events: none;
+            user-select: none;
         }
         .${studyWalkToken} {
             position: absolute;
@@ -10478,8 +10479,8 @@ object Styles {
         .${studyWalkQuestion}, .${studyWalkWord} {
             min-width: 72px;
             padding: 12px 18px;
-            border: 1px solid rgba(255, 255, 255, .76);
-            border-radius: 18px;
+            border: 2px solid rgba(255, 255, 255, .76);
+            border-radius: 999px;
             background: rgba(255, 255, 255, .82);
             color: #1e3348;
             font: inherit;

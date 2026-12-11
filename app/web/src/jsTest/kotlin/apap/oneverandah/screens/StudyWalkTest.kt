@@ -114,6 +114,97 @@ class StudyWalkTest {
     }
 
     @Test
+    fun `tap jump in practice speeds up and lands exactly on the next word midpoint with speech`() {
+        val progress = StudyWalkProgress(phase = StudyWalkPhase.PRACTICE)
+        val jumped = jumpStudyWalk(progress, words)
+        val midpointMs = requireNotNull(studyWalkWordMidpointMs(words, 0))
+        assertEquals(midpointMs, jumped.jumpTargetMs)
+
+        val midFlight = advanceStudyWalk(jumped, elapsedMs = 40L, words = words)
+        assertEquals(40L * STUDY_WALK_JUMP_SPEED_MULTIPLIER, midFlight.progress.elapsedMs)
+        assertEquals(midpointMs, midFlight.progress.jumpTargetMs)
+        assertFalse(midFlight.speakWord)
+
+        val landed = advanceStudyWalk(
+            jumped.copy(elapsedMs = midpointMs - 40L),
+            elapsedMs = 40L,
+            words = words,
+        )
+        assertTrue(landed.speakWord)
+        assertEquals(midpointMs, landed.progress.elapsedMs)
+        assertEquals(null, landed.progress.jumpTargetMs)
+        assertEquals(1, landed.progress.wordIndex)
+    }
+
+    @Test
+    fun `tap jump in challenge pauses on the next question and after reveal targets the following word`() {
+        val challenge = StudyWalkProgress(phase = StudyWalkPhase.CHALLENGE)
+        val jumped = jumpStudyWalk(challenge, words)
+        val midpointMs = requireNotNull(studyWalkWordMidpointMs(words, 0))
+        assertEquals(midpointMs, jumped.jumpTargetMs)
+
+        val landed = advanceStudyWalk(
+            jumped.copy(elapsedMs = midpointMs - 40L),
+            elapsedMs = 40L,
+            words = words,
+        )
+        assertEquals(StudyWalkPhase.WAITING, landed.progress.phase)
+        assertEquals(midpointMs, landed.progress.elapsedMs)
+        assertEquals(null, landed.progress.jumpTargetMs)
+        assertFalse(landed.speakWord)
+
+        val revealed = revealStudyWalkWord(landed.progress)
+        val next = jumpStudyWalk(revealed, words)
+        assertEquals(studyWalkWordMidpointMs(words, 1), next.jumpTargetMs)
+    }
+
+    @Test
+    fun `jump is ignored outside the moving phases and finishes the stage when no words remain`() {
+        val ready = StudyWalkProgress()
+        assertEquals(ready, jumpStudyWalk(ready, words))
+        val waiting = StudyWalkProgress(phase = StudyWalkPhase.WAITING, elapsedMs = 1_000L)
+        assertEquals(waiting, jumpStudyWalk(waiting, words))
+        assertEquals(ready, jumpStudyWalk(ready, emptyList()))
+
+        val practiceDone = StudyWalkProgress(
+            phase = StudyWalkPhase.PRACTICE,
+            wordIndex = words.size,
+            elapsedMs = 100L,
+        )
+        val toStageEnd = jumpStudyWalk(practiceDone, words)
+        assertEquals(studyWalkStageEndMs(words), toStageEnd.jumpTargetMs)
+        val ended = advanceStudyWalk(
+            toStageEnd.copy(elapsedMs = studyWalkStageEndMs(words) - 40L),
+            elapsedMs = 40L,
+            words = words,
+        )
+        assertEquals(StudyWalkPhase.CHALLENGE, ended.progress.phase)
+        assertEquals(null, ended.progress.jumpTargetMs)
+    }
+
+    @Test
+    fun `jump speed eases out near the target and ignores the hold boost`() {
+        assertEquals(STUDY_WALK_JUMP_SPEED_MULTIPLIER, studyWalkJumpSpeedMultiplier(STUDY_WALK_JUMP_EASE_MS))
+        assertEquals(STUDY_WALK_JUMP_SPEED_MULTIPLIER, studyWalkJumpSpeedMultiplier(STUDY_WALK_JUMP_EASE_MS * 10))
+        assertEquals(12L, studyWalkJumpSpeedMultiplier(STUDY_WALK_JUMP_EASE_MS / 2))
+        assertEquals(STUDY_WALK_JUMP_MIN_MULTIPLIER, studyWalkJumpSpeedMultiplier(10L))
+        assertEquals(STUDY_WALK_JUMP_MIN_MULTIPLIER, studyWalkJumpSpeedMultiplier(0L))
+        val samples = listOf(2_000L, 1_500L, 1_000L, 500L, 100L, 10L, 0L)
+        samples.zipWithNext().forEach { (farther, nearer) ->
+            assertTrue(studyWalkJumpSpeedMultiplier(farther) >= studyWalkJumpSpeedMultiplier(nearer))
+        }
+
+        val jumped = jumpStudyWalk(StudyWalkProgress(phase = StudyWalkPhase.PRACTICE), words)
+        val boostedTick = advanceStudyWalk(
+            jumped,
+            elapsedMs = 40L,
+            words = words,
+            speedMultiplier = STUDY_WALK_SPEED_BOOST_MULTIPLIER,
+        )
+        assertEquals(40L * STUDY_WALK_JUMP_SPEED_MULTIPLIER, boostedTick.progress.elapsedMs)
+    }
+
+    @Test
     fun `practice keeps moving past the old six second cutoff until every token is off screen`() {
         val afterOldDuration = advanceStudyWalk(
             StudyWalkProgress(phase = StudyWalkPhase.PRACTICE),

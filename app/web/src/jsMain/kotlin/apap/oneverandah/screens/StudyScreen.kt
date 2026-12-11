@@ -3433,7 +3433,11 @@ private fun StudySessionContent(
                 strings = strings,
                 opened = mode == StudySessionMode.WALK,
                 onRetry = onRetryWordEmojis,
-                onSpeakWord = { word -> playStudyToken(word.sentenceIndex, word.tokenIndex, word.text) },
+                onSpeakWord = { word ->
+                    // Keep selection aligned so async token-TTS fallback still plays.
+                    selectedRef = StudyTokenRef(word.sentenceIndex, word.tokenIndex)
+                    playStudyToken(word.sentenceIndex, word.tokenIndex, word.text)
+                },
             )
             StudySessionMode.LISTEN -> {
                 StudyListenTab(
