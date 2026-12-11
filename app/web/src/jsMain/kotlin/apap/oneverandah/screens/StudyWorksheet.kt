@@ -205,8 +205,10 @@ internal fun buildStudyWorksheetHtml(
                 .prompt { margin: 0 0 2mm; }
                 .answer-line { border-bottom: 1px solid #777; height: 9mm; }
                 .phrase .answer-line + .answer-line { margin-top: 2mm; }
+                section + section { break-before: page; page-break-before: always; }
                 .answer-key { break-before: page; page-break-before: always; }
                 .answer { margin: 0 0 2mm; }
+                .cues-key { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 1mm 4mm; }
                 .subheading { font-weight: 700; margin: 3mm 0 1mm; }
                 .passage-text { line-height: 1.9; margin: 0 0 3mm; }
                 .hl { border-radius: 0.4em; padding: 0.08em 0.14em; box-decoration-break: clone;
@@ -452,9 +454,11 @@ private fun StringBuilder.appendWorksheetCuesSection(
 
 private fun StringBuilder.appendWorksheetCuesAnswerKey(cards: List<StudyCueCard>, labels: StudyWorksheetLabels) {
     appendLine("<h3>${labels.cues.escapeHtml()}</h3>")
+    appendLine("<div class=\"cues-key\">")
     cards.forEachIndexed { index, card ->
-        appendLine("<p class=\"answer\">${index + 1}. ${card.answer.escapeHtml()}</p>")
+        appendLine("<span class=\"cues-key-item\">${index + 1}. ${card.answer.escapeHtml()}</span>")
     }
+    appendLine("</div>")
 }
 
 private fun worksheetCueSentenceHtml(card: StudyCueCard): String = buildString {
