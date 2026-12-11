@@ -2372,6 +2372,66 @@ private fun StudySessionLanguageDialog(
 }
 
 @Composable
+private fun StudyWorksheetDialog(
+    visible: Boolean,
+    session: StudySessionResponse,
+    strings: UiStrings,
+    onDismiss: () -> Unit,
+    onPrint: (Set<StudyWorksheetSection>) -> Unit,
+) {
+    var selected by remember(visible, session) {
+        mutableStateOf(availableStudyWorksheetSections(session).toSet())
+    }
+    BottomDialog(
+        visible = visible,
+        closeLabel = strings.close,
+        onDismiss = onDismiss,
+    ) {
+        Div(attrs = { classes(Styles.dialogHeader) }) {
+            P(attrs = { classes(Styles.dialogTitle) }) { Text(strings.chatWorksheetPrint) }
+        }
+        Div(attrs = {
+            style {
+                property("display", "flex")
+                property("flex-direction", "column")
+                property("gap", "8px")
+            }
+        }) {
+            StudyWorksheetSection.entries.forEach { section ->
+                val available = studyWorksheetSectionAvailable(session, section)
+                Label(attrs = {
+                    classes(Styles.studyExactLabel)
+                    if (!available) style { property("opacity", "0.5") }
+                }) {
+                    Input(type = InputType.Checkbox) {
+                        if (section in selected) attr("checked", "true")
+                        if (!available) attr("disabled", "")
+                        onChange {
+                            val el = it.nativeEvent.target as? HTMLInputElement
+                            selected = if (el?.checked == true) selected + section else selected - section
+                        }
+                    }
+                    Text(section.label(strings))
+                }
+            }
+        }
+        Div(attrs = { classes(Styles.dialogActions) }) {
+            Button(attrs = {
+                classes(Styles.btnText)
+                attr("type", "button")
+                onClick { onDismiss() }
+            }) { Text(strings.close) }
+            Button(attrs = {
+                classes(Styles.btnPrimary)
+                attr("type", "button")
+                if (selected.isEmpty()) attr("disabled", "")
+                onClick { onPrint(selected) }
+            }) { Text(strings.chatWorksheetPrint) }
+        }
+    }
+}
+
+@Composable
 private fun StudySessionRemoveConfirmDialog(
     item: SavedStudySessionSummary?,
     strings: UiStrings,
@@ -2688,6 +2748,7 @@ private fun StudySessionContent(
     var selectedRef by remember(session.text) { mutableStateOf<StudyTokenRef?>(null) }
     var breakdownSentenceIndex by remember(session.text) { mutableStateOf<Int?>(null) }
     var mode by remember(session.text) { mutableStateOf(StudySessionMode.ALL) }
+    var worksheetDialogVisible by remember(session.text) { mutableStateOf(false) }
     var highlightedWord by remember(session.text) { mutableStateOf<String?>(null) }
     var examAttempt by remember(session.text) { mutableStateOf(StudyExamAttemptState()) }
     var comprehendWorld by remember(session.text, session.textLanguageTag) {
@@ -2957,23 +3018,7 @@ private fun StudySessionContent(
                 Button(attrs = {
                     classes(Styles.chip, Styles.studyWorksheetPrint)
                     attr("type", "button")
-                    onClick {
-                        val worksheet = buildStudyWorksheetHtml(
-                            session = session,
-                            labels = StudyWorksheetLabels(
-                                title = strings.chatWorksheetTitle,
-                                instructions = strings.chatWorksheetInstructions,
-                                vocabulary = strings.chatWorksheetVocabulary,
-                                phrases = strings.chatWorksheetPhrases,
-                                answerKey = strings.chatWorksheetAnswerKey,
-                            ),
-                        )
-                        if (worksheet == null) {
-                            Toaster.show(strings.chatWorksheetEmpty)
-                        } else if (!openStudyWorksheet(worksheet)) {
-                            Toaster.show(strings.chatWorksheetPopupBlocked)
-                        }
-                    }
+                    onClick { worksheetDialogVisible = true }
                 }) {
                     MaterialSymbol("print")
                     Text(strings.chatWorksheetPrint)
@@ -2994,6 +3039,22 @@ private fun StudySessionContent(
             }
         }
     }
+
+    StudyWorksheetDialog(
+        visible = worksheetDialogVisible,
+        session = session,
+        strings = strings,
+        onDismiss = { worksheetDialogVisible = false },
+        onPrint = { sections ->
+            worksheetDialogVisible = false
+            val worksheet = buildStudyWorksheetHtml(session, studyWorksheetLabels(strings), sections)
+            if (worksheet == null) {
+                Toaster.show(strings.chatWorksheetEmpty)
+            } else if (!openStudyWorksheet(worksheet)) {
+                Toaster.show(strings.chatWorksheetPopupBlocked)
+            }
+        },
+    )
 
     val modesToRender = if (mode == StudySessionMode.ALL) {
         tabGroups.flatMap { it.modes }.filter { tabMode ->
