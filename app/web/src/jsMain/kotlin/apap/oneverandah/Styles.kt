@@ -577,6 +577,7 @@ object Styles {
     const val studyExploreLegend = "study-explore-legend"
     const val studyExploreLegendSwatch = "study-explore-legend-swatch"
     const val studyExploreField = "study-explore-field"
+    const val studyExploreWorld = "study-explore-world"
     const val studyExploreDot = "study-explore-dot"
     const val studyExploreDotWord = "study-explore-dot-word"
     const val studyExploreDotPhrase = "study-explore-dot-phrase"
@@ -5176,11 +5177,19 @@ object Styles {
             min-height: 420px;
             overflow: hidden;
             border-radius: 18px;
+            touch-action: none;
             background: linear-gradient(180deg, #0b1026 0%, #141b3a 55%, #1d2547 100%);
         }
         .${studyExploreFullscreen} .${studyExploreField} {
             flex: 1;
             min-height: 0;
+        }
+        .${studyExploreWorld} {
+            position: absolute;
+            left: 0;
+            top: 0;
+            will-change: transform;
+            transition: transform 90ms ease;
         }
         .${studyExploreDot} {
             position: absolute;
@@ -5235,6 +5244,7 @@ object Styles {
         }
         @media (prefers-reduced-motion: reduce) {
             .${studyExploreDot}, .${studyExploreIconButton} { transition: none; }
+            .${studyExploreWorld} { transition: none; }
             .${studyExploreParticle} { animation: none; transition: none; }
         }
         button.${studyCuesRevealed}:hover { filter: brightness(1.12); }

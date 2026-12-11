@@ -53,6 +53,20 @@ internal data class StudyExploreDot(
 
 internal const val STUDY_EXPLORE_DOT_LIMIT = 64
 internal const val STUDY_EXPLORE_SPEECH_MS = 250L
+internal const val STUDY_EXPLORE_MIN_SPACING_PX = 144.0
+
+internal fun studyExploreGrid(count: Int): Pair<Int, Int> {
+    val cols = ceil(sqrt(count * 1.6)).toInt().coerceAtLeast(1)
+    val rows = ceil(count.toDouble() / cols).toInt().coerceAtLeast(1)
+    return cols to rows
+}
+
+internal fun studyExploreWorldSize(count: Int): Pair<Double, Double> {
+    if (count <= 0) return 0.0 to 0.0
+    val (cols, rows) = studyExploreGrid(count)
+    val cell = STUDY_EXPLORE_MIN_SPACING_PX * 1.4
+    return cols * cell to rows * cell
+}
 
 internal fun studyExploreDotSizePx(text: String, kind: StudyExploreDotKind): Double {
     val length = text.trim().length
@@ -91,24 +105,26 @@ internal fun buildStudyExploreDots(
     }.take(limit)
     if (entries.isEmpty()) return emptyList()
     val ordered = entries.shuffled(random)
-    val cols = ceil(sqrt(ordered.size * 1.6)).toInt().coerceAtLeast(1)
-    val rows = ceil(ordered.size.toDouble() / cols).toInt().coerceAtLeast(1)
-    val maxDiameter = (320.0 / cols - 8.0).coerceAtLeast(6.0)
+    val (cols, rows) = studyExploreGrid(ordered.size)
+    val (worldWidth, worldHeight) = studyExploreWorldSize(ordered.size)
+    val cellWidth = worldWidth / cols
+    val cellHeight = worldHeight / rows
+    val jitter = STUDY_EXPLORE_MIN_SPACING_PX * 0.15
     return ordered.mapIndexed { index, (kind, entry) ->
         val (text, hint, emojis) = entry
         val column = index % cols
         val row = index / cols
-        val cellWidth = 1.0 / cols
-        val cellHeight = 1.0 / rows
+        val wx = (column + 0.5) * cellWidth + random.nextDouble(-jitter, jitter)
+        val wy = (row + 0.5) * cellHeight + random.nextDouble(-jitter, jitter)
         StudyExploreDot(
             id = "${kind.name.lowercase()}:${text.lowercase()}",
             kind = kind,
             text = text,
             hint = hint,
             emojis = emojis,
-            x = ((column + 0.5 + random.nextDouble(-0.22, 0.22)) * cellWidth).coerceIn(0.04, 0.96),
-            y = ((row + 0.5 + random.nextDouble(-0.22, 0.22)) * cellHeight).coerceIn(0.04, 0.96),
-            sizePx = studyExploreDotSizePx(text, kind).coerceAtMost(maxDiameter),
+            x = (wx / worldWidth).coerceIn(0.0, 1.0),
+            y = (wy / worldHeight).coerceIn(0.0, 1.0),
+            sizePx = studyExploreDotSizePx(text, kind),
             hue = if (kind == StudyExploreDotKind.WORD) studyExploreWordHue(text) else 0,
         )
     }
@@ -179,6 +195,31 @@ internal fun studyExploreDriftParticle(particle: StudyExploreParticle, fade: Dou
     return particle.copy(dx = particle.dx * scale, dy = particle.dy * scale)
 }
 
+internal fun studyExplorePanAxis(fraction: Double, world: Double, viewport: Double): Double =
+    if (world <= viewport) (viewport - world) / 2.0
+    else 0.0 - fraction.coerceIn(0.0, 1.0) * (world - viewport)
+
+internal fun studyExplorePanOffset(
+    pointerFraction: Pair<Double, Double>?,
+    worldWidth: Double,
+    worldHeight: Double,
+    viewportWidth: Double,
+    viewportHeight: Double,
+): Pair<Double, Double> {
+    val fx = pointerFraction?.first ?: 0.5
+    val fy = pointerFraction?.second ?: 0.5
+    return studyExplorePanAxis(fx, worldWidth, viewportWidth) to
+        studyExplorePanAxis(fy, worldHeight, viewportHeight)
+}
+
+internal fun studyExploreDotScreenPosition(
+    dot: StudyExploreDot,
+    worldWidth: Double,
+    worldHeight: Double,
+    panX: Double,
+    panY: Double,
+): Pair<Double, Double> = (dot.x * worldWidth + panX) to (dot.y * worldHeight + panY)
+
 internal fun studyExplorePointerOffset(
     clientX: Double,
     clientY: Double,
@@ -194,12 +235,15 @@ internal fun studyExplorePointerOffset(
 internal fun studyExploreNearestRevealedDot(
     dots: List<StudyExploreDot>,
     pointerPx: Pair<Double, Double>?,
-    fieldWidth: Double,
-    fieldHeight: Double,
+    worldWidth: Double,
+    worldHeight: Double,
+    panX: Double,
+    panY: Double,
 ): StudyExploreDot? {
-    if (pointerPx == null || fieldWidth <= 0.0 || fieldHeight <= 0.0) return null
+    if (pointerPx == null || worldWidth <= 0.0 || worldHeight <= 0.0) return null
     return dots.mapNotNull { dot ->
-        val distance = hypot(pointerPx.first - dot.x * fieldWidth, pointerPx.second - dot.y * fieldHeight)
+        val screen = studyExploreDotScreenPosition(dot, worldWidth, worldHeight, panX, panY)
+        val distance = hypot(pointerPx.first - screen.first, pointerPx.second - screen.second)
         if (studyExploreRevealLevel(distance, dot.sizePx / 2.0) >= 3) dot to distance else null
     }.minByOrNull { it.second }?.first
 }
@@ -226,6 +270,12 @@ internal fun StudyExploreTab(
     var fieldElement by remember { mutableStateOf<HTMLElement?>(null) }
     var pointerPx by remember(session.text, dots) { mutableStateOf<Pair<Double, Double>?>(null) }
     var fieldSizePx by remember(session.text, dots) { mutableStateOf<Pair<Double, Double>?>(null) }
+    val worldSize = remember(dots.size) { studyExploreWorldSize(dots.size) }
+    val worldWidth = worldSize.first
+    val worldHeight = worldSize.second
+    var panPx by remember(session.text, dots) { mutableStateOf(0.0 to 0.0) }
+    var touchStart by remember { mutableStateOf<Triple<Double, Double, Pair<Double, Double>>?>(null) }
+    var touchMoved by remember { mutableStateOf(false) }
     var spokenDotIds by remember(session.text, dots) { mutableStateOf(emptySet<String>()) }
     val scope = rememberCoroutineScope()
     val latestOnSpeak by rememberUpdatedState(onSpeak)
@@ -234,11 +284,15 @@ internal fun StudyExploreTab(
     val hasPendingWords = session.sentences.any { sentence ->
         sentence.tokens.any { it.status == StudyTokenStatus.PENDING }
     }
+    val viewportWidth = fieldSizePx?.first ?: 0.0
+    val viewportHeight = fieldSizePx?.second ?: 0.0
     val activeDot = studyExploreNearestRevealedDot(
         dots,
         pointerPx,
-        fieldSizePx?.first ?: 0.0,
-        fieldSizePx?.second ?: 0.0,
+        worldWidth,
+        worldHeight,
+        panPx.first,
+        panPx.second,
     )
     fun speakDot(dot: StudyExploreDot) {
         speechJob?.cancel()
@@ -246,11 +300,20 @@ internal fun StudyExploreTab(
         speechJob = scope.launch { latestOnSpeak(dot.text) }
     }
 
+    fun clampPan(pan: Pair<Double, Double>): Pair<Double, Double> {
+        fun axis(value: Double, world: Double, viewport: Double): Double =
+            if (world <= viewport) (viewport - world) / 2.0
+            else value.coerceIn(-(world - viewport), 0.0)
+        return axis(pan.first, worldWidth, viewportWidth) to axis(pan.second, worldHeight, viewportHeight)
+    }
+
     fun revealDot(dot: StudyExploreDot) {
         val element = fieldElement ?: return
         val rect = element.getBoundingClientRect()
         fieldSizePx = rect.width to rect.height
-        pointerPx = (dot.x * rect.width) to (dot.y * rect.height)
+        val pan = studyExplorePanOffset(dot.x to dot.y, worldWidth, worldHeight, rect.width, rect.height)
+        panPx = pan
+        pointerPx = studyExploreDotScreenPosition(dot, worldWidth, worldHeight, pan.first, pan.second)
     }
 
     LaunchedEffect(activeDot?.id) {
@@ -348,6 +411,11 @@ internal fun StudyExploreTab(
                     classes(Styles.studyExploreField)
                     ref { element ->
                         fieldElement = element
+                        val rect = element.getBoundingClientRect()
+                        if (rect.width > 0.0 && rect.height > 0.0) {
+                            fieldSizePx = rect.width to rect.height
+                            panPx = studyExplorePanOffset(null, worldWidth, worldHeight, rect.width, rect.height)
+                        }
                         onDispose { if (fieldElement === element) fieldElement = null }
                     }
                     onMouseMove { event ->
@@ -362,22 +430,73 @@ internal fun StudyExploreTab(
                         fieldSizePx = rect.width to rect.height
                         val quantized = (round(offset.first / 3.0) * 3.0) to (round(offset.second / 3.0) * 3.0)
                         if (pointerPx != quantized) pointerPx = quantized
+                        if (rect.width > 0.0 && rect.height > 0.0) {
+                            panPx = studyExplorePanOffset(
+                                (quantized.first / rect.width) to (quantized.second / rect.height),
+                                worldWidth,
+                                worldHeight,
+                                rect.width,
+                                rect.height,
+                            )
+                        }
                     }
-                    onMouseLeave { pointerPx = null }
+                    onMouseLeave {
+                        pointerPx = null
+                        panPx = studyExplorePanOffset(null, worldWidth, worldHeight, viewportWidth, viewportHeight)
+                    }
                     onMouseDown { primeStudyAudioPlayback() }
-                    onTouchStart { primeStudyAudioPlayback() }
+                    onTouchStart { event ->
+                        primeStudyAudioPlayback()
+                        val touch = event.nativeEvent.asDynamic().touches[0] ?: return@onTouchStart
+                        touchStart = Triple(
+                            touch.clientX as Double,
+                            touch.clientY as Double,
+                            panPx,
+                        )
+                        touchMoved = false
+                    }
+                    onTouchMove { event ->
+                        val start = touchStart ?: return@onTouchMove
+                        val touch = event.nativeEvent.asDynamic().touches[0] ?: return@onTouchMove
+                        val dx = (touch.clientX as Double) - start.first
+                        val dy = (touch.clientY as Double) - start.second
+                        if (hypot(dx, dy) > 10.0) touchMoved = true
+                        pointerPx = null
+                        panPx = clampPan((start.third.first + dx) to (start.third.second + dy))
+                    }
+                    onTouchEnd { event ->
+                        val start = touchStart ?: return@onTouchEnd
+                        touchStart = null
+                        if (touchMoved) return@onTouchEnd
+                        val element = fieldElement ?: return@onTouchEnd
+                        val touch = event.nativeEvent.asDynamic().changedTouches[0] ?: return@onTouchEnd
+                        val rect = element.getBoundingClientRect()
+                        val offset = studyExplorePointerOffset(
+                            touch.clientX as Double,
+                            touch.clientY as Double,
+                            rect.left,
+                            rect.top,
+                        ) ?: return@onTouchEnd
+                        fieldSizePx = rect.width to rect.height
+                        pointerPx = offset
+                    }
                 }) {
+                    Div(attrs = {
+                        classes(Styles.studyExploreWorld)
+                        style {
+                            property("width", "${worldWidth}px")
+                            property("height", "${worldHeight}px")
+                            property("transform", "translate(${panPx.first}px, ${panPx.second}px)")
+                        }
+                    }) {
                     dots.forEach { dot ->
                         key(dot.id) {
                             val pointer = pointerPx
-                            val fieldSize = fieldSizePx
-                            val distance = if (pointer == null || fieldSize == null) {
+                            val screen = studyExploreDotScreenPosition(dot, worldWidth, worldHeight, panPx.first, panPx.second)
+                            val distance = if (pointer == null) {
                                 null
                             } else {
-                                hypot(
-                                    pointer.first - dot.x * fieldSize.first,
-                                    pointer.second - dot.y * fieldSize.second,
-                                )
+                                hypot(pointer.first - screen.first, pointer.second - screen.second)
                             }
                             val radius = dot.sizePx / 2.0
                             val level = if (distance == null) 0 else studyExploreRevealLevel(distance, radius)
@@ -442,6 +561,7 @@ internal fun StudyExploreTab(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

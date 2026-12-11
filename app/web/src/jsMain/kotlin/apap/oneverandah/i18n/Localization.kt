@@ -1440,55 +1440,55 @@ private fun studyPairsStrings(languageName: String): StudyPairsStrings = when (l
 private fun studyExploreStrings(languageName: String): StudyExploreStrings = when (languageName) {
     "Tiếng Việt" -> StudyExploreStrings(
         tab = "Khám phá",
-        hint = "Di chuyển chuột đến gần các chấm để lộ dần nội dung. Hãy đoán từ hoặc câu trước khi chạm vào chấm để xem và nghe.",
+        hint = "Di chuyển chuột để nhìn quanh (kéo trên màn hình cảm ứng). Đưa chuột đến gần chấm để lộ dần nội dung — hãy đoán từ hoặc câu trước khi chạm vào chấm để xem và nghe.",
         legendWords = "Chấm màu = từ", legendPhrases = "Chấm trắng = câu",
         empty = "Chưa có từ hoặc câu nào để khám phá.", hiddenDot = "chấm đã ẩn",
     )
     "中文" -> StudyExploreStrings(
         tab = "探索",
-        hint = "把鼠标移近圆点，逐步揭示内容。先猜出单词或句子，再移到圆点上查看并收听。",
+        hint = "移动鼠标环顾四周（触屏可拖动）。把鼠标移近圆点逐步揭示内容——先猜出单词或句子，再触碰圆点查看并收听。",
         legendWords = "彩色圆点 = 单词", legendPhrases = "白色圆点 = 句子",
         empty = "暂无可探索的单词或句子。", hiddenDot = "隐藏的圆点",
     )
     "日本語" -> StudyExploreStrings(
         tab = "探索",
-        hint = "マウスを点に近づけると、少しずつ中身が明らかになります。点にタッチして見て・聞く前に、単語や文を当ててみましょう。",
+        hint = "マウスを動かして見渡します（タッチではドラッグ）。点に近づけると少しずつ中身が明らかになります——タッチして見て・聞く前に、単語や文を当ててみましょう。",
         legendWords = "色のついた点 = 単語", legendPhrases = "白い点 = 文",
         empty = "探索できる単語や文がまだありません。", hiddenDot = "隠れた点",
     )
     "한국어" -> StudyExploreStrings(
         tab = "탐험",
-        hint = "마우스를 점에 가까이 가져가면 내용이 조금씩 드러납니다. 점을 터치해서 보고 듣기 전에 단어나 문장을 맞혀 보세요.",
+        hint = "마우스를 움직여 둘러보세요(터치에서는 드래그). 점에 가까이 가져가면 내용이 조금씩 드러납니다——점을 터치해서 보고 듣기 전에 단어나 문장을 맞혀 보세요.",
         legendWords = "색깔 점 = 단어", legendPhrases = "흰 점 = 문장",
         empty = "아직 탐험할 단어나 문장이 없습니다.", hiddenDot = "숨겨진 점",
     )
     "Русский" -> StudyExploreStrings(
         tab = "Исследование",
-        hint = "Подводите курсор ближе к точкам, чтобы постепенно раскрыть их содержимое. Угадайте слово или фразу, прежде чем навести курсор на точку, чтобы увидеть и услышать её.",
+        hint = "Двигайте мышь, чтобы осмотреться (на сенсорном экране — перетаскивайте). Подведите курсор ближе к точке, чтобы постепенно раскрыть её содержимое — угадайте слово или фразу, прежде чем коснуться точки, чтобы увидеть и услышать её.",
         legendWords = "Цветные точки = слова", legendPhrases = "Белые точки = фразы",
         empty = "Пока нет слов или фраз для исследования.", hiddenDot = "скрытая точка",
     )
     "Español" -> StudyExploreStrings(
         tab = "Explorar",
-        hint = "Acerca el ratón a los puntos para revelarlos poco a poco. Adivina la palabra o la frase antes de tocar un punto para verla y escucharla.",
+        hint = "Mueve el ratón para mirar alrededor (arrastra en táctil). Acerca el ratón a un punto para revelarlo poco a poco: adivina la palabra o la frase antes de tocarlo para verla y escucharla.",
         legendWords = "Puntos de color = palabras", legendPhrases = "Puntos blancos = frases",
         empty = "Todavía no hay palabras ni frases para explorar.", hiddenDot = "punto oculto",
     )
     "Deutsch" -> StudyExploreStrings(
         tab = "Entdecken",
-        hint = "Bewege die Maus näher an die Punkte, um sie nach und nach aufzudecken. Rate das Wort oder den Satz, bevor du einen Punkt berührst, um ihn zu sehen und zu hören.",
+        hint = "Bewege die Maus, um dich umzusehen (auf Touch ziehen). Bewege die Maus näher an einen Punkt, um ihn nach und nach aufzudecken – rate das Wort oder den Satz, bevor du ihn berührst, um ihn zu sehen und zu hören.",
         legendWords = "Farbige Punkte = Wörter", legendPhrases = "Weiße Punkte = Sätze",
         empty = "Noch keine Wörter oder Sätze zum Entdecken bereit.", hiddenDot = "versteckter Punkt",
     )
     "မြန်မာစာ" -> StudyExploreStrings(
         tab = "ရှာဖွေလေ့လာ",
-        hint = "အစက်များကို မောက်စ်ဖြင့် နီးကပ်စွာ ရွှေ့ကြည့်ပါ။ နီးလေ ပိုသိရလေ ဖြစ်သည်။ အစက်ကို တို့၍ ကြည့်ရှုနားထောင်မီ စကားလုံး သို့မဟုတ် စာကြောင်းကို မှန်းဆကြည့်ပါ။",
+        hint = "မောက်စ်ကို ရွှေ့၍ ပတ်ဝန်းကျင်ကို ကြည့်ပါ (ထိတွေ့မျက်နှာပြင်တွင် ဆွဲပါ)။ အစက်ကို နီးကပ်စွာ ရွှေ့ကြည့်ပါ၊ နီးလေ ပိုသိရလေ။ အစက်ကို တို့၍ ကြည့်ရှုနားထောင်မီ စကားလုံး သို့မဟုတ် စာကြောင်းကို မှန်းဆကြည့်ပါ။",
         legendWords = "အရောင်စက်များ = စကားလုံးများ", legendPhrases = "အဖြူစက်များ = စာကြောင်းများ",
         empty = "ရှာဖွေလေ့လာရန် စကားလုံး သို့မဟုတ် စာကြောင်း မရှိသေးပါ။", hiddenDot = "ဖျောက်ထားသော အစက်",
     )
     else -> StudyExploreStrings(
         tab = "Explore",
-        hint = "Move closer to the dots to reveal them. Guess the word or phrase before you touch a dot to see and hear it.",
+        hint = "Move the mouse to look around (drag on touch). Move closer to a dot to reveal it — guess the word or phrase before you touch it to see and hear it.",
         legendWords = "Colored dots = words", legendPhrases = "White dots = phrases",
         empty = "No words or phrases are ready to explore yet.", hiddenDot = "hidden dot",
     )

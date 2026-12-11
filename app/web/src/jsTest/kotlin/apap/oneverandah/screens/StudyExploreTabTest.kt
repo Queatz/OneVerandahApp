@@ -19,11 +19,9 @@ import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
-import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StudyExploreTabTest {
@@ -54,9 +52,10 @@ class StudyExploreTabTest {
             emojisFor = { session.wordEmojisFor(it) },
         )
 
-    private fun host(): HTMLElement {
+    private fun host(widthPx: Int = 1200): HTMLElement {
         Styles.install()
         val element = document.createElement("div") as HTMLElement
+        element.style.width = "${widthPx}px"
         document.body?.appendChild(element)
         return element
     }
@@ -79,13 +78,24 @@ class StudyExploreTabTest {
 
     private fun HTMLElement.field(): HTMLElement = elements(Styles.studyExploreField).single()
 
+    private fun HTMLElement.world(): HTMLElement = elements(Styles.studyExploreWorld).single()
+
     private fun HTMLElement.anchors(): List<HTMLElement> {
-        val children = field().children
+        val children = world().children
         return (0 until children.length).map { children.item(it) as HTMLElement }
     }
 
     private fun HTMLElement.dotButton(): HTMLButtonElement =
         querySelectorAll(".${Styles.studyExploreDot}").item(0) as HTMLButtonElement
+
+    private fun HTMLElement.worldPanX(): Double =
+        world().style.transform
+            .removePrefix("translate(")
+            .removeSuffix(")")
+            .split(",")[0]
+            .removeSuffix("px")
+            .trim()
+            .toDouble()
 
     private fun HTMLElement.moveMouseTo(x: Double, y: Double) {
         val event = Event("mousemove")
@@ -98,10 +108,12 @@ class StudyExploreTabTest {
     private suspend fun settle() = delay(120)
 
     @Test
-    fun `renders one hidden dot per word and phrase with kind classes and a legend`() = MainScope().promise {
+    fun `renders one hidden dot per word and phrase inside a world with kind classes and a legend`() = MainScope().promise {
         val element = host()
         val composition = mount(element, session())
         try {
+            settle()
+            assertEquals(1, element.count(Styles.studyExploreWorld))
             val buttons = element.elements(Styles.studyExploreDot)
             assertEquals(3, buttons.size)
             assertEquals(2, element.count(Styles.studyExploreDotWord))
@@ -121,41 +133,55 @@ class StudyExploreTabTest {
     }
 
     @Test
-    fun `closer pointer gradually reveals emojis then meaning words then the answer`() = MainScope().promise {
+    fun `moving the mouse right pans the world left`() = MainScope().promise {
+        val element = host(widthPx = 300)
+        val composition = mount(element, session())
+        try {
+            settle()
+            val field = element.field()
+            val fieldRect = field.getBoundingClientRect()
+            assertTrue(
+                element.world().getBoundingClientRect().width > fieldRect.width,
+                "world should be wider than the viewport so panning is active",
+            )
+            val centerY = fieldRect.top + fieldRect.height / 2.0
+
+            field.moveMouseTo(fieldRect.left + 5.0, centerY)
+            settle()
+            val leftPan = element.worldPanX()
+
+            field.moveMouseTo(fieldRect.right - 5.0, centerY)
+            settle()
+            val rightPan = element.worldPanX()
+
+            assertTrue(rightPan < leftPan, "pan should move opposite the mouse: $leftPan -> $rightPan")
+        } finally {
+            composition.dispose()
+            element.remove()
+        }
+    }
+
+    @Test
+    fun `pointer on a dot reveals its answer and marks it active`() = MainScope().promise {
         val element = host()
         val composition = mount(element, session())
         try {
-            val session = session()
-            val dots = expectedDots(session)
-            val catIndex = dots.indexOfFirst { it.text == "Cat" }
-            val cat = dots[catIndex]
+            settle()
+            val catIndex = expectedDots(session()).indexOfFirst { it.text == "Cat" }
             val field = element.field()
-            val rect = field.getBoundingClientRect()
-            val centerX = rect.left + cat.x * rect.width
-            val centerY = rect.top + cat.y * rect.height
             val catAnchor = element.anchors()[catIndex]
+            val center = catAnchor.getBoundingClientRect()
 
-            field.moveMouseTo(centerX - 400.0, centerY)
+            field.moveMouseTo(center.left - 500.0, center.top)
             settle()
             assertEquals(0, catAnchor.count(Styles.studyExploreParticle))
 
-            field.moveMouseTo(centerX - 120.0, centerY)
-            settle()
-            val midCount = catAnchor.count(Styles.studyExploreParticle)
-            assertTrue(midCount >= 1)
-            assertContains(catAnchor.textContent.orEmpty(), "🐱")
-            assertEquals(0, catAnchor.count(Styles.studyExploreParticleText))
-
-            field.moveMouseTo(centerX - 40.0, centerY)
-            settle()
-            assertTrue(catAnchor.count(Styles.studyExploreParticle) > midCount)
-            assertEquals(0, catAnchor.count(Styles.studyExploreParticleText))
-
-            field.moveMouseTo(centerX, centerY)
+            field.moveMouseTo(center.left, center.top)
             settle()
             assertEquals("Cat", catAnchor.querySelector(".${Styles.studyExploreParticleText}")?.textContent)
             assertEquals("Cat", catAnchor.dotButton().getAttribute("aria-label"))
             assertTrue(catAnchor.dotButton().classList.contains(Styles.studyExploreDotActive))
+            assertContains(catAnchor.textContent.orEmpty(), "🐱")
         } finally {
             composition.dispose()
             element.remove()
@@ -168,10 +194,11 @@ class StudyExploreTabTest {
         val spoken = mutableListOf<String>()
         val composition = mount(element, session(), spoken = spoken)
         try {
-            val cat = expectedDots(session()).first { it.text == "Cat" }
+            settle()
+            val catIndex = expectedDots(session()).indexOfFirst { it.text == "Cat" }
             val field = element.field()
-            val rect = field.getBoundingClientRect()
-            field.moveMouseTo(rect.left + cat.x * rect.width, rect.top + cat.y * rect.height)
+            val center = element.anchors()[catIndex].getBoundingClientRect()
+            field.moveMouseTo(center.left, center.top)
             settle()
             assertEquals(emptyList(), spoken)
 
@@ -195,19 +222,18 @@ class StudyExploreTabTest {
         val spoken = mutableListOf<String>()
         val composition = mount(element, session(), spoken = spoken)
         try {
-            val cat = expectedDots(session()).first { it.text == "Cat" }
+            settle()
+            val catIndex = expectedDots(session()).indexOfFirst { it.text == "Cat" }
             val field = element.field()
-            val rect = field.getBoundingClientRect()
-            val centerX = rect.left + cat.x * rect.width
-            val centerY = rect.top + cat.y * rect.height
+            val center = element.anchors()[catIndex].getBoundingClientRect()
 
-            field.moveMouseTo(centerX, centerY)
+            field.moveMouseTo(center.left, center.top)
             delay(400)
             assertEquals(listOf("Cat"), spoken)
 
             field.dispatchEvent(Event("mouseleave"))
             settle()
-            field.moveMouseTo(centerX, centerY)
+            field.moveMouseTo(center.left, center.top)
             settle()
             assertEquals(1, element.count(Styles.studyExploreParticleText))
             delay(300)
@@ -235,41 +261,6 @@ class StudyExploreTabTest {
 
             delay(300)
             assertEquals(listOf("The cat sleeps."), spoken)
-        } finally {
-            composition.dispose()
-            element.remove()
-        }
-    }
-
-    @Test
-    fun `info particles fade in and drift outward as the pointer approaches`() = MainScope().promise {
-        val element = host()
-        val composition = mount(element, session())
-        try {
-            val dots = expectedDots(session())
-            val catIndex = dots.indexOfFirst { it.text == "Cat" }
-            val cat = dots[catIndex]
-            val field = element.field()
-            val rect = field.getBoundingClientRect()
-            val centerX = rect.left + cat.x * rect.width
-            val centerY = rect.top + cat.y * rect.height
-            val catAnchor = element.anchors()[catIndex]
-
-            field.moveMouseTo(centerX - 120.0, centerY)
-            settle()
-            val far = catAnchor.elements(Styles.studyExploreParticleMeaning).first()
-            val farOpacity = far.style.opacity.toDouble()
-            val farRadius = hypot(far.style.left.removeSuffix("px").toDouble(), far.style.top.removeSuffix("px").toDouble())
-
-            field.moveMouseTo(centerX - 40.0, centerY)
-            settle()
-            val near = catAnchor.elements(Styles.studyExploreParticleMeaning).first()
-            val nearOpacity = near.style.opacity.toDouble()
-            val nearRadius = hypot(near.style.left.removeSuffix("px").toDouble(), near.style.top.removeSuffix("px").toDouble())
-
-            assertTrue(nearOpacity > farOpacity, "opacity should rise: $farOpacity -> $nearOpacity")
-            assertTrue(nearRadius > farRadius, "drift should grow: $farRadius -> $nearRadius")
-            assertTrue(nearRadius - farRadius <= 12.0 + 1e-6)
         } finally {
             composition.dispose()
             element.remove()

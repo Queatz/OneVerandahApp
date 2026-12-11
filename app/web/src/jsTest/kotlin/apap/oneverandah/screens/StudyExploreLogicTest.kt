@@ -16,8 +16,21 @@ class StudyExploreLogicTest {
     private fun word(text: String, meaning: String = "meaning of $text"): StudyVocabularyRow =
         StudyVocabularyRow(sentenceIndex = 0, tokenIndex = 0, word = text, meaning = meaning, literalMeaning = meaning)
 
+    private fun assertMinSpacing(dots: List<StudyExploreDot>) {
+        val (worldWidth, worldHeight) = studyExploreWorldSize(dots.size)
+        dots.forEachIndexed { i, a ->
+            dots.drop(i + 1).forEach { b ->
+                val distance = hypot((a.x - b.x) * worldWidth, (a.y - b.y) * worldHeight)
+                assertTrue(
+                    distance >= STUDY_EXPLORE_MIN_SPACING_PX - 1e-6,
+                    "dots ${a.id} and ${b.id} too close: $distance < $STUDY_EXPLORE_MIN_SPACING_PX",
+                )
+            }
+        }
+    }
+
     @Test
-    fun `builder is deterministic, mixes kinds, dots inside the field`() {
+    fun `builder is deterministic, mixes kinds, dots inside the world and spaced apart`() {
         val words = listOf(word("Cat"), word("sleeps"), word("bird"))
         val phrases = listOf(
             StudyExampleSentence("The cat sleeps.", "A cat is resting."),
@@ -34,10 +47,11 @@ class StudyExploreLogicTest {
         assertEquals(2, first.count { it.kind == StudyExploreDotKind.PHRASE })
         assertEquals(5, first.map { it.id }.toSet().size)
         first.forEach { dot ->
-            assertTrue(dot.x in 0.04..0.96, "x out of bounds: ${dot.x}")
-            assertTrue(dot.y in 0.04..0.96, "y out of bounds: ${dot.y}")
+            assertTrue(dot.x in 0.0..1.0, "x out of bounds: ${dot.x}")
+            assertTrue(dot.y in 0.0..1.0, "y out of bounds: ${dot.y}")
             assertTrue(dot.sizePx >= 6.0)
         }
+        assertMinSpacing(first)
         assertEquals(listOf("🐱"), first.first { it.text == "Cat" }.emojis)
         assertEquals(emptyList(), first.first { it.kind == StudyExploreDotKind.PHRASE }.emojis)
         assertEquals(0, first.first { it.kind == StudyExploreDotKind.PHRASE }.hue)
@@ -86,15 +100,22 @@ class StudyExploreLogicTest {
     }
 
     @Test
-    fun `dense fields cap dot diameter so dots never collide at minimum width`() {
+    fun `a full deck keeps every dot at least the minimum spacing apart in the world`() {
         val phrases = (1..64).map { StudyExampleSentence("a fairly long practice phrase number $it", "hint $it") }
         val dots = buildStudyExploreDots(emptyList(), phrases, { emptyList() })
-        val cols = ceil(sqrt(dots.size * 1.6)).toInt()
-        val maxDiameter = (320.0 / cols - 8.0).coerceAtLeast(6.0)
         assertEquals(64, dots.size)
-        dots.forEach { dot ->
-            assertTrue(dot.sizePx <= maxDiameter + 1e-9, "size ${dot.sizePx} exceeds cap $maxDiameter")
-        }
+        assertMinSpacing(dots)
+    }
+
+    @Test
+    fun `world size grows with the dot count using the spacing cell`() {
+        assertEquals(0.0 to 0.0, studyExploreWorldSize(0))
+        val cell = STUDY_EXPLORE_MIN_SPACING_PX * 1.4
+        val (cols, rows) = studyExploreGrid(64)
+        assertEquals(cols * cell to rows * cell, studyExploreWorldSize(64))
+        assertTrue(studyExploreWorldSize(64).first > studyExploreWorldSize(4).first)
+        assertTrue(studyExploreWorldSize(64).second > studyExploreWorldSize(4).second)
+        assertEquals(ceil(sqrt(64 * 1.6)).toInt(), cols)
     }
 
     @Test
@@ -122,21 +143,49 @@ class StudyExploreLogicTest {
     }
 
     @Test
-    fun `nearest revealed dot picks the closest on-dot match`() {
+    fun `pan centers small worlds and slides large worlds opposite the pointer`() {
+        assertEquals(150.0 to 150.0, studyExplorePanOffset(null, 100.0, 100.0, 400.0, 400.0))
+        assertEquals(150.0 to 150.0, studyExplorePanOffset(0.0 to 1.0, 100.0, 100.0, 400.0, 400.0))
+
+        assertEquals(0.0 to 0.0, studyExplorePanOffset(0.0 to 0.0, 1000.0, 800.0, 400.0, 400.0))
+        assertEquals(-600.0 to -400.0, studyExplorePanOffset(1.0 to 1.0, 1000.0, 800.0, 400.0, 400.0))
+        assertEquals(-300.0 to -200.0, studyExplorePanOffset(null, 1000.0, 800.0, 400.0, 400.0))
+        assertEquals(-600.0 to 0.0, studyExplorePanOffset(2.0 to -1.0, 1000.0, 800.0, 400.0, 400.0))
+    }
+
+    @Test
+    fun `the fixed point places a dot under the pointer at its own viewport fraction`() {
+        val dot = StudyExploreDot("w:cat", StudyExploreDotKind.WORD, "Cat", "m", emptyList(), 0.3, 0.7, 10.0, 200)
+        val worldWidth = 1000.0
+        val worldHeight = 800.0
+        val viewportWidth = 400.0
+        val viewportHeight = 300.0
+        val pan = studyExplorePanOffset(dot.x to dot.y, worldWidth, worldHeight, viewportWidth, viewportHeight)
+        val screen = studyExploreDotScreenPosition(dot, worldWidth, worldHeight, pan.first, pan.second)
+        assertEquals(dot.x * viewportWidth, screen.first, 1e-9)
+        assertEquals(dot.y * viewportHeight, screen.second, 1e-9)
+    }
+
+    @Test
+    fun `nearest revealed dot picks the closest on-dot match in screen space`() {
         val near = StudyExploreDot("word:a", StudyExploreDotKind.WORD, "a", "m", emptyList(), 0.5, 0.5, 200.0, 10)
         val far = StudyExploreDot("word:b", StudyExploreDotKind.WORD, "b", "m", emptyList(), 0.6, 0.5, 200.0, 20)
         val dots = listOf(near, far)
+        val worldWidth = 1000.0
+        val worldHeight = 400.0
 
-        assertEquals(near, studyExploreNearestRevealedDot(dots, 540.0 to 200.0, 1000.0, 400.0))
-        assertEquals(far, studyExploreNearestRevealedDot(dots, 594.0 to 200.0, 1000.0, 400.0))
-        assertNull(studyExploreNearestRevealedDot(dots, 550.0 to 10.0, 1000.0, 400.0))
-        assertNull(studyExploreNearestRevealedDot(dots, null, 1000.0, 400.0))
-        assertNull(studyExploreNearestRevealedDot(dots, 540.0 to 200.0, 0.0, 400.0))
-        assertNull(studyExploreNearestRevealedDot(emptyList(), 540.0 to 200.0, 1000.0, 400.0))
+        assertEquals(near, studyExploreNearestRevealedDot(dots, 540.0 to 200.0, worldWidth, worldHeight, 0.0, 0.0))
+        assertEquals(far, studyExploreNearestRevealedDot(dots, 594.0 to 200.0, worldWidth, worldHeight, 0.0, 0.0))
+        assertNull(studyExploreNearestRevealedDot(dots, 550.0 to 10.0, worldWidth, worldHeight, 0.0, 0.0))
+        assertNull(studyExploreNearestRevealedDot(dots, null, worldWidth, worldHeight, 0.0, 0.0))
+        assertNull(studyExploreNearestRevealedDot(dots, 540.0 to 200.0, 0.0, worldHeight, 0.0, 0.0))
+        assertNull(studyExploreNearestRevealedDot(emptyList(), 540.0 to 200.0, worldWidth, worldHeight, 0.0, 0.0))
+
+        assertEquals(near, studyExploreNearestRevealedDot(dots, 440.0 to 200.0, worldWidth, worldHeight, -100.0, 0.0))
 
         val small = listOf(near.copy(sizePx = 20.0), far.copy(sizePx = 20.0))
-        assertEquals(near.copy(sizePx = 20.0), studyExploreNearestRevealedDot(small, 505.0 to 200.0, 1000.0, 400.0))
-        assertNull(studyExploreNearestRevealedDot(small, 550.0 to 200.0, 1000.0, 400.0))
+        assertEquals(near.copy(sizePx = 20.0), studyExploreNearestRevealedDot(small, 505.0 to 200.0, worldWidth, worldHeight, 0.0, 0.0))
+        assertNull(studyExploreNearestRevealedDot(small, 550.0 to 200.0, worldWidth, worldHeight, 0.0, 0.0))
     }
 
     @Test
@@ -235,4 +284,3 @@ class StudyExploreLogicTest {
         assertEquals(zero, studyExploreDriftParticle(zero, 1.0))
     }
 }
-
